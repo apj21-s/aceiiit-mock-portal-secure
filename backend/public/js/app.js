@@ -4508,6 +4508,149 @@
     });
   }
 
+  // ---- Mentor launcher: the mentor speaks first ------------------------------------------------
+  // The pill's subtitle types short, personal lines built from the student's own results
+  // ("Last mock: 132/200. Want a breakdown?"), with thinking dots between them, and a sparkline
+  // of recent scores draws itself underneath. On phones (icon only) the first line peeks out in
+  // a small bubble once per session. One timer drives whichever pill is on the page, so
+  // re-rendering the shell never stacks timers.
+  var mentorPill = { timer: null, lines: [], index: 0, userId: null, sparkDrawn: false, peeked: false };
+
+  function mentorPillReduced() {
+    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function mentorPillAttempts(user) {
+    var list = store.listUserAttempts && user ? store.listUserAttempts(user.id) : [];
+    return (list || []).filter(function (a) {
+      return a && a.status === "submitted" && a.result && !a.resultsPending && isFinite(Number(a.result.score));
+    }).sort(function (a, b) {
+      return new Date(a.submittedAt || 0).getTime() - new Date(b.submittedAt || 0).getTime();
+    });
+  }
+
+  function mentorPillLines(user) {
+    var attempts = mentorPillAttempts(user);
+    var lines = [];
+    if (!attempts.length) {
+      lines.push("Hi " + (firstName(user && user.name) || "there") + ", I read every mock you take");
+      lines.push("Take a mock and I'll break it down");
+      lines.push("Ask me how to plan this week");
+    } else {
+      var last = attempts[attempts.length - 1].result;
+      var lastScore = Number(last.score);
+      var max = Number(last.maxScore) || 0;
+      lines.push("Last mock: " + formatMarks(lastScore) + (max ? "/" + formatMarks(max) : "") + ". Want a breakdown?");
+      if (attempts.length > 1) {
+        var diff = lastScore - Number(attempts[attempts.length - 2].result.score);
+        if (diff > 0) lines.push("Up " + formatMarks(diff) + " marks since your last mock");
+        else if (diff < 0) lines.push("Down " + formatMarks(-diff) + " marks. Let's find out why");
+        var best = Math.max.apply(null, attempts.map(function (a) { return Number(a.result.score); }));
+        if (best > lastScore) lines.push("Your best is " + formatMarks(best) + ". Let's beat it");
+      }
+      if (last.accuracy !== null && last.accuracy !== undefined && isFinite(Number(last.accuracy))) {
+        lines.push("Accuracy " + Math.round(Number(last.accuracy)) + "%. Ask where marks slipped");
+      }
+    }
+    lines.push("Ask about your performance");
+    return lines;
+  }
+
+  function mentorPillSparkHtml(user) {
+    var points = mentorPillAttempts(user).slice(-8).map(function (a) {
+      var max = Number(a.result.maxScore);
+      return max > 0 ? Number(a.result.score) / max : null;
+    }).filter(function (v) { return v !== null && isFinite(v); });
+    if (points.length < 2) return "";
+    var lo = Math.min.apply(null, points);
+    var span = (Math.max.apply(null, points) - lo) || 1;
+    var xy = points.map(function (v, i) {
+      return [2 + (i / (points.length - 1)) * 96, 10 - ((v - lo) / span) * 8];
+    });
+    var end = xy[xy.length - 1];
+    var drawn = mentorPill.sparkDrawn;
+    mentorPill.sparkDrawn = true;
+    return '<span class="support-chat-spark' + (drawn ? ' is-drawn' : '') + '" aria-hidden="true">' +
+      '<svg viewBox="0 0 100 12" preserveAspectRatio="none" focusable="false"><polyline pathLength="100" points="' +
+      xy.map(function (pt) { return pt[0].toFixed(1) + "," + pt[1].toFixed(1); }).join(" ") + '"/></svg>' +
+      '<i class="support-chat-spark-dot" style="left:' + end[0].toFixed(1) + '%;top:' + ((end[1] / 12) * 100).toFixed(1) + '%"></i>' +
+      '</span>';
+  }
+
+  function mentorPillSay(el, text) {
+    var button = el.closest(".support-chat-button");
+    var token = {};
+    el._mentorSay = token;
+    el.classList.remove("is-typing");
+    el.classList.add("is-thinking");
+    if (button) button.classList.add("is-thinking");
+    el.innerHTML = '<span class="support-chat-dots"><i></i><i></i><i></i></span>';
+    window.setTimeout(function () {
+      if (el._mentorSay !== token || !el.isConnected) return;
+      el.classList.remove("is-thinking");
+      if (button) button.classList.remove("is-thinking");
+      el.classList.add("is-typing");
+      var i = 0;
+      (function type() {
+        if (el._mentorSay !== token || !el.isConnected) return;
+        i += 1;
+        el.textContent = text.slice(0, i);
+        if (i < text.length) window.setTimeout(type, 24 + Math.random() * 34);
+        else window.setTimeout(function () { if (el._mentorSay === token) el.classList.remove("is-typing"); }, 1200);
+      })();
+    }, 1100);
+  }
+
+  // Phones show only the round thumbnail; let the mentor introduce itself once per session.
+  function mentorPillPeek() {
+    if (mentorPill.peeked) return;
+    var button = document.querySelector(".js-mentor-toggle:not(.is-morphed)");
+    var copy = button && button.querySelector(".support-chat-copy");
+    if (!button || !copy || window.getComputedStyle(copy).display !== "none") return;
+    try {
+      if (window.sessionStorage.getItem("aceMentorPeeked")) { mentorPill.peeked = true; return; }
+      window.sessionStorage.setItem("aceMentorPeeked", "1");
+    } catch (_e) { /* storage blocked: still peek once per page load */ }
+    mentorPill.peeked = true;
+    button.classList.add("is-peeking");
+    window.setTimeout(function () { button.classList.remove("is-peeking"); }, 5200);
+  }
+
+  function startMentorPill(user) {
+    if (!user) return;
+    if (mentorPill.userId !== user.id) mentorPill.index = 0;
+    mentorPill.userId = user.id;
+    mentorPill.lines = mentorPillLines(user);
+    window.setTimeout(mentorPillPeek, 1800);
+    if (mentorPill.timer || mentorPillReduced()) return;
+    var tick = function () {
+      mentorPill.timer = window.setTimeout(tick, 6500);
+      var el = document.querySelector(".js-mentor-toggle:not(.is-morphed) .support-chat-say");
+      if (!el || document.hidden || (mentorState && mentorState.open) || mentorPill.lines.length < 2) return;
+      if (window.getComputedStyle(el).display === "none") return;
+      mentorPill.index = (mentorPill.index + 1) % mentorPill.lines.length;
+      mentorPillSay(el, mentorPill.lines[mentorPill.index]);
+    };
+    mentorPill.timer = window.setTimeout(tick, 4000);
+  }
+
+  // The thumbnail: a coin whose front is a chat bubble with a live bar chart and an AI sparkle
+  // ("chat about your scores"), flipping now and then to the AceIIIT logo on the back, inside
+  // three orbiting electrons, one per UGEE section.
+  var MENTOR_THUMB_HTML =
+    '<span class="mentor-atom"><span class="mentor-orbit is-physics"><i></i></span><span class="mentor-orbit is-maths"><i></i></span><span class="mentor-orbit is-logic"><i></i></span></span>' +
+    '<span class="mentor-coin">' +
+    '<span class="mentor-face is-front">' +
+    '<svg viewBox="0 0 24 24" width="24" height="24" focusable="false">' +
+    '<path class="mentor-bubble-shape" d="M3.5 6A2.5 2.5 0 0 1 6 3.5h11A2.5 2.5 0 0 1 19.5 6v7.5A2.5 2.5 0 0 1 17 16h-6l-4 3.5V16H6a2.5 2.5 0 0 1-2.5-2.5z"/>' +
+    '<rect class="mentor-bar is-b1" x="7" y="9" width="2.2" height="4.5" rx="1.1"/>' +
+    '<rect class="mentor-bar is-b2" x="10.4" y="7" width="2.2" height="6.5" rx="1.1"/>' +
+    '<rect class="mentor-bar is-b3" x="13.8" y="5.5" width="2.2" height="8" rx="1.1"/>' +
+    '<path class="mentor-spark" d="M20.5 1.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/>' +
+    '</svg></span>' +
+    '<span class="mentor-face is-back"><img src="assets/favicon-current.jpeg" alt=""></span>' +
+    '</span>';
+
   function buildShell(content, options) {
     options = options || {};
     var shellClass = "page-shell";
@@ -4528,15 +4671,19 @@
     // The one floating help button: it opens ACEIIIT Mentor (WhatsApp support is linked inside).
     var currentUser = shellUser;
     var mentorOpen = Boolean(mentorState && mentorState.open);
+    var pillLines = currentUser ? mentorPillLines(currentUser) : [];
+    var pillLine = pillLines.length ? pillLines[mentorPill.userId === currentUser.id ? mentorPill.index % pillLines.length : 0] : "Ask about your performance";
     var supportChatHtml = options.hideSupportChat || !currentUser
       ? ""
       : (
         '<button type="button" class="support-chat-button js-mentor-toggle' + (mentorOpen ? ' is-morphed" inert="' : '') + '" aria-haspopup="dialog" aria-expanded="' + (mentorOpen ? "true" : "false") + '"' +
-        (mentorState && mentorState.el ? ' aria-controls="mentor-panel"' : '') + ' aria-label="ACEIIIT Mentor: ask about your performance">' +
-        '<span class="support-chat-icon" aria-hidden="true"><img src="assets/favicon-current.jpeg" alt=""></span>' +
-        '<span class="support-chat-copy" aria-hidden="true"><strong>ACEIIIT Mentor</strong><small>Ask about your performance</small></span>' +
+        (mentorState && mentorState.el ? ' aria-controls="mentor-panel"' : '') + ' aria-label="ACEIIIT Mentor: ask about your performance" title="Chat with ACEIIIT Mentor about your scores">' +
+        '<span class="support-chat-icon" aria-hidden="true">' + MENTOR_THUMB_HTML + '</span>' +
+        '<span class="support-chat-copy" aria-hidden="true"><strong>ACEIIIT Mentor</strong><small class="support-chat-say">' + escapeHtml(pillLine) + '</small>' + mentorPillSparkHtml(currentUser) + '</span>' +
+        '<span class="support-chat-peek" aria-hidden="true">' + escapeHtml(pillLine) + '</span>' +
         '</button>'
       );
+    if (currentUser && !options.hideSupportChat) startMentorPill(currentUser);
     if (options.fluid) {
       shellClass += " is-fluid";
     }
@@ -5544,6 +5691,16 @@
       '<nav class="mobile-drawer-nav" aria-label="Main navigation">' +
       drawerLinksHtml +
       '</nav>' +
+      (user
+        ? '<div class="mobile-drawer-quick">' +
+          '<p class="mobile-drawer-quick-label">Quick access</p>' +
+          '<a href="#updates/events" class="mobile-drawer-quick-card">' +
+          '<span class="mobile-drawer-quick-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M8 14h2M14 14h2M8 17h2"/></svg></span>' +
+          '<span class="mobile-drawer-quick-copy"><strong>Exam calendar</strong><small>Mock dates, your plans and reminders</small></span>' +
+          '<span class="mobile-drawer-quick-arrow" aria-hidden="true">&rarr;</span>' +
+          '</a>' +
+          '</div>'
+        : '') +
       (user
         ? '<div class="mobile-drawer-footer">' +
           '<span class="meta-chip user-chip">' + escapeHtml(name) + '</span>' +
