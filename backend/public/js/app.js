@@ -1650,6 +1650,17 @@
 
   var currentAdminModalCleanup = null;
 
+  // Dialogs with an active focus trap, oldest first. A card that left the page without being
+  // deactivated (its view was re-rendered) no longer counts as the top one.
+  var modalFocusStack = [];
+
+  function topModalFocusEntry() {
+    for (var i = modalFocusStack.length - 1; i >= 0; i -= 1) {
+      if (modalFocusStack[i].card && modalFocusStack[i].card.isConnected) return modalFocusStack[i];
+    }
+    return null;
+  }
+
   function activateModalFocus(modalCard, options) {
     options = options || {};
     // Where focus returns on close: an explicit opener (touch taps don't always focus the
@@ -1688,7 +1699,14 @@
       try { initialFocus.focus(); } catch (_e) { }
     }
 
+    var stackEntry = { card: modalCard };
+    modalFocusStack.push(stackEntry);
+
     function onKeydown(event) {
+      // Only the topmost open dialog handles keys (e.g. a confirm opened over the planner).
+      if (topModalFocusEntry() !== stackEntry) {
+        return;
+      }
       if (event.key === "Escape" && options.onEscape) {
         event.preventDefault();
         event.stopPropagation();
@@ -1723,10 +1741,234 @@
 
     return function deactivate() {
       window.removeEventListener("keydown", onKeydown, true);
+      var stackIndex = modalFocusStack.indexOf(stackEntry);
+      if (stackIndex !== -1) modalFocusStack.splice(stackIndex, 1);
       if (triggerEl && typeof triggerEl.focus === "function" && document.body.contains(triggerEl)) {
         try { triggerEl.focus(); } catch (_e) { }
       }
     };
+  }
+
+  // ---- In-page dialogs (replace window.alert / confirm / prompt) ---------------------------
+  // uiAlert(message, options) -> Promise<void>
+  // uiConfirm(message, options) -> Promise<boolean>
+  // uiPrompt(message, options) -> Promise<string|null> (null when cancelled, like window.prompt)
+  // A message's first paragraph becomes the title when no options.title is given and the message
+  // has more than one paragraph ("\n\n"). Options: title, confirmLabel, cancelLabel, destructive
+  // (red primary button), tone ("info" | "success" | "warning" | "error" | "danger"),
+  // inputType ("text" | "password"), inputLabel, defaultValue, placeholder, requireText (the
+  // primary button stays disabled until the input equals it), key (a second request with the same
+  // key while one is open or queued gets the same answer instead of a second dialog).
+  // One dialog shows at a time; later requests wait their turn. Esc / backdrop = cancel, Enter =
+  // primary, focus is trapped and restored. Phones get a bottom sheet (CSS).
+  var uiDialogState = { queue: [], active: null, seq: 0, keyed: {} };
+
+  var UI_DIALOG_ICONS = {
+    info: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.4" r="1.25" fill="currentColor"/></svg>',
+    success: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.8 12.4l2.8 2.8 5.6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    warning: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M12 3.6L2.9 19.4h18.2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 9.6v4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.2" fill="currentColor"/></svg>',
+    error: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.4v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.25" fill="currentColor"/></svg>',
+    danger: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M4.5 7h15M9.5 7V4.8h5V7M6.6 7l.9 12.2h9l.9-12.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.2 10.6v5.2M13.8 10.6v5.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'
+  };
+
+  function uiDialogParagraphs(text) {
+    return String(text == null ? "" : text).split(/\n{2,}/).map(function (part) {
+      return part.trim();
+    }).filter(Boolean);
+  }
+
+  function uiDialogParagraphHtml(text) {
+    return '<p>' + escapeHtml(text).replace(/\n/g, "<br>") + '</p>';
+  }
+
+  function uiDialogCancelValue(kind) {
+    if (kind === "confirm") return false;
+    if (kind === "prompt") return null;
+    return undefined;
+  }
+
+  function openUiDialog(kind, message, options) {
+    options = options || {};
+    var key = options.key ? kind + ":" + options.key : "";
+    if (key && uiDialogState.keyed[key]) {
+      return uiDialogState.keyed[key];
+    }
+    var request = { kind: kind, message: message, options: options };
+    var promise = new Promise(function (resolve) {
+      request.resolve = resolve;
+    });
+    if (key) {
+      uiDialogState.keyed[key] = promise;
+      promise.then(function () { delete uiDialogState.keyed[key]; });
+    }
+    uiDialogState.queue.push(request);
+    if (!uiDialogState.active) {
+      showNextUiDialog();
+    }
+    return promise;
+  }
+
+  function showNextUiDialog() {
+    var request = uiDialogState.queue.shift();
+    if (!request) {
+      uiDialogState.active = null;
+      return;
+    }
+    if (!document.body) {
+      request.resolve(uiDialogCancelValue(request.kind));
+      showNextUiDialog();
+      return;
+    }
+    uiDialogState.active = request;
+    uiDialogState.seq += 1;
+
+    var kind = request.kind;
+    var options = request.options;
+    var paragraphs = uiDialogParagraphs(request.message);
+    var title = options.title ? String(options.title) : "";
+    if (!title && paragraphs.length > 1) {
+      title = paragraphs.shift();
+    }
+    var tone = options.tone || (options.destructive ? "danger" : kind === "alert" ? "info" : "warning");
+    if (!UI_DIALOG_ICONS[tone]) tone = "info";
+    var idBase = "ui-dialog-" + uiDialogState.seq;
+    var titleId = idBase + "-title";
+    var messageId = idBase + "-message";
+    var inputId = idBase + "-input";
+    var hasMessage = !!(title && paragraphs.length);
+    var confirmLabel = options.confirmLabel || "OK";
+    var cancelLabel = options.cancelLabel || "Cancel";
+    var inputHtml = "";
+    if (kind === "prompt") {
+      var inputType = options.inputType === "password" ? "password" : "text";
+      var inputLabel = options.inputLabel || "";
+      inputHtml =
+        '<div class="ui-dialog-field">' +
+        (inputLabel ? '<label class="ui-dialog-label" for="' + inputId + '">' + escapeHtml(inputLabel) + '</label>' : '') +
+        '<input class="ui-dialog-input" id="' + inputId + '" type="' + inputType + '"' +
+        (inputLabel ? '' : ' aria-labelledby="' + titleId + '"') +
+        ' value="' + escapeAttribute(options.defaultValue == null ? "" : String(options.defaultValue)) + '"' +
+        (options.placeholder ? ' placeholder="' + escapeAttribute(options.placeholder) + '"' : '') +
+        (inputType === "password" ? ' autocomplete="current-password"' : ' autocomplete="off" spellcheck="false"') +
+        ' />' +
+        (options.requireText ? '<p class="ui-dialog-hint">Type <strong>' + escapeHtml(options.requireText) + '</strong> exactly to continue.</p>' : '') +
+        '</div>';
+    }
+
+    var overlay = document.createElement("div");
+    overlay.className = "ui-dialog-overlay";
+    overlay.setAttribute("data-ui-dialog", String(uiDialogState.seq));
+    overlay.setAttribute("data-dialog-kind", kind);
+    overlay.innerHTML =
+      '<div class="ui-dialog is-' + tone + (options.destructive ? ' is-destructive' : '') + '" role="alertdialog" aria-modal="true">' +
+      '<div class="ui-dialog-head">' +
+      '<span class="ui-dialog-icon">' + UI_DIALOG_ICONS[tone] + '</span>' +
+      (title
+        ? '<h2 class="ui-dialog-title" id="' + titleId + '">' + escapeHtml(title) + '</h2>'
+        : '<div class="ui-dialog-title is-message" id="' + titleId + '">' + paragraphs.map(uiDialogParagraphHtml).join("") + '</div>') +
+      '</div>' +
+      (hasMessage || inputHtml
+        ? '<div class="ui-dialog-body">' +
+          (hasMessage ? '<div class="ui-dialog-message" id="' + messageId + '">' + paragraphs.map(uiDialogParagraphHtml).join("") + '</div>' : '') +
+          inputHtml +
+          '</div>'
+        : '') +
+      '<div class="ui-dialog-actions">' +
+      (kind !== "alert" ? '<button type="button" class="button button-secondary ui-dialog-button" data-dialog-action="cancel">' + escapeHtml(cancelLabel) + '</button>' : '') +
+      '<button type="button" class="button button-primary ui-dialog-button' + (options.destructive ? ' ui-dialog-button-danger' : '') + '" data-dialog-action="confirm">' + escapeHtml(confirmLabel) + '</button>' +
+      '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+
+    var card = overlay.querySelector(".ui-dialog");
+    var input = overlay.querySelector(".ui-dialog-input");
+    var confirmButton = overlay.querySelector('[data-dialog-action="confirm"]');
+    var cancelButton = overlay.querySelector('[data-dialog-action="cancel"]');
+    var settled = false;
+    var pressStartedOnBackdrop = false;
+    var releaseFocus = function () { };
+
+    function syncConfirmState() {
+      if (input && options.requireText) {
+        confirmButton.disabled = input.value !== String(options.requireText);
+      }
+    }
+
+    function finish(accepted) {
+      if (settled) return;
+      settled = true;
+      var value = uiDialogCancelValue(kind);
+      if (kind === "confirm") value = !!accepted;
+      else if (kind === "prompt" && accepted) value = input.value;
+      overlay.setAttribute("data-dialog-state", "closing");
+      overlay.classList.add("is-closing");
+      releaseFocus();
+      var reduceMotion = false;
+      try { reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (_e) { }
+      window.setTimeout(function () {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+      }, reduceMotion ? 0 : 160);
+      uiDialogState.active = null;
+      request.resolve(value);
+      showNextUiDialog();
+    }
+
+    overlay.addEventListener("keydown", function (event) {
+      if (settled) return;
+      if (event.key === "Enter" && !event.isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        var target = event.target;
+        // Enter on Cancel keeps meaning Cancel; anywhere else it is the primary action.
+        if (!(target && target.tagName === "BUTTON" && target !== confirmButton)) {
+          event.preventDefault();
+          if (!confirmButton.disabled) finish(true);
+        }
+      }
+      // Keys typed in the dialog must not reach page shortcuts (exam navigation and the like).
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.stopPropagation();
+      }
+    });
+    if (input) {
+      input.addEventListener("input", syncConfirmState);
+    }
+    confirmButton.addEventListener("click", function () {
+      if (!confirmButton.disabled) finish(true);
+    });
+    if (cancelButton) {
+      cancelButton.addEventListener("click", function () { finish(false); });
+    }
+    overlay.addEventListener("pointerdown", function (event) {
+      pressStartedOnBackdrop = event.target === overlay;
+    });
+    overlay.addEventListener("click", function (event) {
+      // Only a press that started and ended on the backdrop (not a drag out of the text).
+      if (event.target === overlay && pressStartedOnBackdrop) finish(false);
+      pressStartedOnBackdrop = false;
+    });
+
+    syncConfirmState();
+    releaseFocus = activateModalFocus(card, {
+      titleId: titleId,
+      descriptionId: hasMessage ? messageId : "",
+      initialFocusEl: input || confirmButton,
+      onEscape: function () { finish(false); }
+    });
+    if (input && input.type !== "password") {
+      try { input.select(); } catch (_e) { }
+    }
+    overlay.setAttribute("data-dialog-state", "open");
+  }
+
+  function uiAlert(message, options) {
+    return openUiDialog("alert", message, options);
+  }
+
+  function uiConfirm(message, options) {
+    return openUiDialog("confirm", message, options);
+  }
+
+  function uiPrompt(message, options) {
+    return openUiDialog("prompt", message, options);
   }
 
   // Mobile browsers size fixed elements to the layout viewport. When the page is zoomed in or an

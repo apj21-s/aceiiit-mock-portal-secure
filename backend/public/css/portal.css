@@ -19112,3 +19112,316 @@ body[data-theme="dark"] .karvon-credit__mark [data-tone='charcoal'] { fill: #f3e
 @media (prefers-reduced-motion: reduce) {
   .karvon-credit__mark polygon { animation: none !important; opacity: 1 !important; transform: none !important; }
 }
+
+/* ---- In-page dialogs (uiAlert / uiConfirm / uiPrompt in app.js) ------------------------------
+   Replaces the browser's alert/confirm/prompt. Same card language as What's New; a bottom sheet
+   on phones. Sits above every other layer, including the exam integrity notices. */
+html:has(.ui-dialog-overlay),
+body:has(.ui-dialog-overlay) {
+  overflow: hidden !important;
+}
+
+.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483600;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  padding-top: max(24px, var(--safe-top));
+  padding-bottom: max(24px, var(--safe-bottom));
+  background: rgba(20, 17, 15, 0.46);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  overscroll-behavior: contain;
+  animation: ui-dialog-fade-in 200ms var(--ease-out) backwards;
+}
+
+.ui-dialog-overlay.is-closing {
+  pointer-events: none;
+  animation: ui-dialog-fade-out 160ms var(--ease-out) forwards;
+}
+
+.ui-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  max-height: calc(var(--app-vh) - 48px);
+  overflow: hidden;
+  border: 1px solid #e3d3b5;
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 30px 80px rgba(20, 17, 15, 0.28);
+  animation: ui-dialog-pop-in 240ms var(--ease-out) backwards;
+}
+
+.ui-dialog-overlay.is-closing .ui-dialog {
+  animation: ui-dialog-pop-out 160ms var(--ease-out) forwards;
+}
+
+.ui-dialog:focus {
+  outline: none;
+}
+
+.ui-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 22px 24px 0;
+}
+
+.ui-dialog-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--gold-strong);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+}
+
+.ui-dialog.is-success .ui-dialog-icon {
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
+
+.ui-dialog.is-warning .ui-dialog-icon {
+  color: var(--wine);
+  background: color-mix(in srgb, var(--wine) 12%, transparent);
+}
+
+.ui-dialog.is-error .ui-dialog-icon,
+.ui-dialog.is-danger .ui-dialog-icon {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+
+.ui-dialog-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-top: 8px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+/* A one-paragraph message with no separate title reads as the dialog's text. */
+.ui-dialog-title.is-message {
+  padding-top: 9px;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0;
+  text-wrap: pretty;
+  max-height: calc(var(--app-vh) * 0.55);
+  overflow-y: auto;
+}
+
+.ui-dialog-title.is-message p,
+.ui-dialog-message p {
+  margin: 0;
+}
+
+.ui-dialog-title.is-message p + p,
+.ui-dialog-message p + p {
+  margin-top: 10px;
+}
+
+.ui-dialog-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 24px 0 78px;
+}
+
+.ui-dialog-message {
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.ui-dialog-field {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.ui-dialog-message + .ui-dialog-field {
+  margin-top: 16px;
+}
+
+.ui-dialog-body > .ui-dialog-field:first-child {
+  margin-top: 4px;
+}
+
+.ui-dialog-label {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.ui-dialog-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid rgba(20, 17, 15, 0.16);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.ui-dialog-input:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.ui-dialog-hint {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+.ui-dialog-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 20px 24px 22px;
+}
+
+.ui-dialog-button {
+  min-width: 104px;
+  min-height: 44px;
+}
+
+.ui-dialog-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.ui-dialog-button-danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+body[data-theme="dark"] .ui-dialog {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: #1f1f1f;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+}
+
+body[data-theme="dark"] .ui-dialog-overlay {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+body[data-theme="dark"] .ui-dialog-input {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: #161616;
+}
+
+body[data-theme="dark"] .ui-dialog-button-danger {
+  color: #1b0f0d;
+}
+
+/* Phones: a bottom sheet with full-width, thumb-sized buttons (primary on top). */
+@media (max-width: 560px) {
+  .ui-dialog-overlay {
+    place-items: end stretch;
+    padding: 0;
+    padding-top: max(16px, var(--safe-top));
+  }
+
+  .ui-dialog {
+    width: 100%;
+    max-height: calc(var(--app-vh) - 16px - var(--safe-top));
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+    animation-name: ui-dialog-sheet-in;
+    animation-duration: 320ms;
+    animation-timing-function: var(--ease-drawer);
+  }
+
+  .ui-dialog::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 18%, transparent);
+  }
+
+  .ui-dialog-overlay.is-closing .ui-dialog {
+    animation: ui-dialog-sheet-out 200ms var(--ease-out) forwards;
+  }
+
+  .ui-dialog-head {
+    padding: 26px 20px 0;
+  }
+
+  .ui-dialog-body {
+    padding: 10px 20px 0;
+  }
+
+  .ui-dialog-actions {
+    flex-direction: column-reverse;
+    padding: 20px 20px calc(16px + var(--safe-bottom));
+  }
+
+  .ui-dialog-button {
+    width: 100%;
+    min-height: 50px;
+    font-size: 0.9rem;
+  }
+}
+
+@keyframes ui-dialog-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes ui-dialog-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes ui-dialog-pop-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+}
+
+@keyframes ui-dialog-pop-out {
+  to { opacity: 0; transform: translateY(6px) scale(0.98); }
+}
+
+@keyframes ui-dialog-sheet-in {
+  from { transform: translateY(100%); }
+}
+
+@keyframes ui-dialog-sheet-out {
+  to { transform: translateY(100%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog-overlay,
+  .ui-dialog-overlay.is-closing,
+  .ui-dialog,
+  .ui-dialog-overlay.is-closing .ui-dialog {
+    animation: none !important;
+  }
+}
