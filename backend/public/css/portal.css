@@ -19112,3 +19112,216 @@ body[data-theme="dark"] .karvon-credit__mark [data-tone='charcoal'] { fill: #f3e
 @media (prefers-reduced-motion: reduce) {
   .karvon-credit__mark polygon { animation: none !important; opacity: 1 !important; transform: none !important; }
 }
+
+/* ---- ACEIIIT Mentor launcher pill: animated ------------------------------------
+   Layers (all CSS, no layout changes, so the morph into the Mentor panel is unaffected):
+   - ::before  a comet of gold light circling the border (conic gradient, masked to a ring)
+   - ::after   a glossy sweep crossing the pill every few seconds
+   - the pill  breathes a soft gold glow
+   - the icon  sends out radar pings, wiggles now and then, and carries a live "online" dot
+   - the title shines as a gold highlight runs through the text
+   The morph clone (.mentor-skin) and the hidden button (.is-morphed) stay still. */
+@property --mentor-pill-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.support-chat-button {
+  isolation: isolate;
+  border-color: transparent;
+  animation: mentor-pill-glow 3.2s ease-in-out infinite;
+}
+
+.support-chat-button::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  z-index: -1;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--mentor-pill-angle),
+    rgba(197, 160, 40, 0.3) 0deg,
+    rgba(197, 160, 40, 0.3) 100deg,
+    rgba(255, 140, 60, 0.5) 130deg,
+    rgba(197, 160, 40, 0.3) 160deg,
+    rgba(197, 160, 40, 0.3) 210deg,
+    rgba(255, 236, 170, 0.6) 260deg,
+    #ffffff 302deg,
+    #f2c443 320deg,
+    rgba(197, 160, 40, 0.3) 360deg
+  );
+  filter: drop-shadow(0 0 3px rgba(242, 196, 67, 0.9)) drop-shadow(0 0 8px rgba(242, 196, 67, 0.5));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: mentor-pill-orbit 3s linear infinite;
+  pointer-events: none;
+}
+
+.support-chat-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(
+    110deg,
+    transparent 0%,
+    transparent 38%,
+    rgba(255, 244, 205, 0.16) 46%,
+    rgba(255, 250, 230, 0.42) 50%,
+    rgba(255, 244, 205, 0.16) 54%,
+    transparent 62%,
+    transparent 100%
+  ) no-repeat;
+  background-size: 260% 100%;
+  background-position: 160% 0;
+  animation: mentor-pill-sheen 4.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.support-chat-icon {
+  position: relative;
+  animation: mentor-pill-ping 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+
+.support-chat-icon img {
+  animation: mentor-pill-wiggle 7s ease-in-out infinite;
+  transform-origin: 50% 60%;
+}
+
+/* "Mentor is online" dot */
+.support-chat-icon::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #34d399;
+  border: 2px solid #1d1815;
+  animation: mentor-pill-online 1.8s ease-in-out infinite;
+}
+
+.support-chat-copy strong {
+  background: linear-gradient(
+    90deg,
+    #fff9ef 0%,
+    #fff9ef 38%,
+    #f6cf5a 46%,
+    #fff3c4 50%,
+    #f6cf5a 54%,
+    #fff9ef 62%,
+    #fff9ef 100%
+  );
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  animation: mentor-pill-text 4.5s linear infinite;
+}
+
+.support-chat-button:hover {
+  transform: translateY(-3px) scale(1.035);
+  filter: brightness(1.06) saturate(1.08);
+}
+
+.support-chat-button:hover::before {
+  animation-duration: 1.4s;
+}
+
+.support-chat-button:hover .support-chat-icon img {
+  animation: mentor-pill-spin 0.9s cubic-bezier(0.3, 1.4, 0.5, 1) 1;
+}
+
+/* Keep the morph clone and the hidden button still. */
+.support-chat-button.mentor-skin,
+.support-chat-button.is-morphed,
+.support-chat-button.mentor-skin::before,
+.support-chat-button.is-morphed::before,
+.support-chat-button.mentor-skin::after,
+.support-chat-button.is-morphed::after,
+.support-chat-button.mentor-skin *,
+.support-chat-button.is-morphed *,
+.support-chat-button.mentor-skin .support-chat-icon::after,
+.support-chat-button.is-morphed .support-chat-icon::after {
+  animation: none;
+}
+
+body[data-theme="dark"] .support-chat-icon::after {
+  border-color: #141414;
+}
+
+@keyframes mentor-pill-orbit {
+  to { --mentor-pill-angle: 360deg; }
+}
+
+@keyframes mentor-pill-sheen {
+  0%, 55% { background-position: 160% 0; }
+  85%, 100% { background-position: -60% 0; }
+}
+
+@keyframes mentor-pill-text {
+  0% { background-position: 130% 0; }
+  100% { background-position: -130% 0; }
+}
+
+@keyframes mentor-pill-glow {
+  0%, 100% { box-shadow: 0 18px 40px rgba(20, 17, 15, 0.26), 0 0 0 rgba(242, 196, 67, 0); }
+  50% { box-shadow: 0 18px 40px rgba(20, 17, 15, 0.26), 0 0 34px 2px rgba(242, 196, 67, 0.5); }
+}
+
+@keyframes mentor-pill-ping {
+  0% {
+    box-shadow: inset 0 1px 0 rgba(255, 249, 239, 0.36), 0 8px 18px rgba(20, 17, 15, 0.18),
+      0 0 0 0 rgba(242, 196, 67, 0.6), 0 0 0 0 rgba(242, 196, 67, 0.35);
+  }
+  70% {
+    box-shadow: inset 0 1px 0 rgba(255, 249, 239, 0.36), 0 8px 18px rgba(20, 17, 15, 0.18),
+      0 0 0 10px rgba(242, 196, 67, 0), 0 0 0 18px rgba(242, 196, 67, 0);
+  }
+  100% {
+    box-shadow: inset 0 1px 0 rgba(255, 249, 239, 0.36), 0 8px 18px rgba(20, 17, 15, 0.18),
+      0 0 0 0 rgba(242, 196, 67, 0), 0 0 0 0 rgba(242, 196, 67, 0);
+  }
+}
+
+@keyframes mentor-pill-wiggle {
+  0%, 84%, 100% { transform: rotate(0) scale(1); }
+  87% { transform: rotate(-14deg) scale(1.08); }
+  90% { transform: rotate(12deg) scale(1.08); }
+  93% { transform: rotate(-8deg) scale(1.04); }
+  96% { transform: rotate(4deg) scale(1.02); }
+}
+
+@keyframes mentor-pill-spin {
+  0% { transform: rotate(0) scale(1); }
+  60% { transform: rotate(380deg) scale(1.15); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes mentor-pill-online {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); }
+  70% { box-shadow: 0 0 0 6px rgba(52, 211, 153, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .support-chat-button,
+  .support-chat-button::before,
+  .support-chat-button::after,
+  .support-chat-icon,
+  .support-chat-icon img,
+  .support-chat-icon::after,
+  .support-chat-copy strong {
+    animation: none !important;
+  }
+
+  .support-chat-button:hover {
+    transform: none;
+  }
+}
