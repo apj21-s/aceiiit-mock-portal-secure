@@ -167,7 +167,14 @@ function fakeMentor() {
       return { count: all.length, tag: b.tagName, text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), expanded: b.getAttribute("aria-expanded"), fixed: getComputedStyle(b).position, waFloating: document.querySelectorAll("a.support-chat-button, a[href*='wa.me'][class*='float']").length };
     });
     check(button.count === 1 && button.tag === "BUTTON" && button.waFloating === 0, `exactly one floating button, and it's a button (${button.count}, ${button.tag})`);
-    check(/ACEIIIT Mentor/.test(button.text) && /Ask about your performance/.test(button.text), `it reads "ACEIIIT Mentor / Ask about your performance" (${button.text})`);
+    // The subtitle speaks first: personal lines built from the student's results (a student with
+    // no results yet is greeted by name), ending in "Ask about your performance".
+    check(/ACEIIIT Mentor/.test(button.text) && /(Hi .+, I read every mock you take|Ask about your performance)/.test(button.text), `it reads "ACEIIIT Mentor" plus a mentor line (${button.text})`);
+    const thumb = await page.evaluate(() => {
+      const b = document.querySelector(".support-chat-button");
+      return { bubble: Boolean(b.querySelector(".mentor-face.is-front svg .mentor-bubble-shape")), bars: b.querySelectorAll(".mentor-face.is-front .mentor-bar").length, logo: Boolean(b.querySelector(".mentor-face.is-back img")), orbits: b.querySelectorAll(".mentor-orbit").length, title: b.getAttribute("title") || "" };
+    });
+    check(thumb.bubble && thumb.bars === 3 && thumb.logo && thumb.orbits === 3 && /Mentor/.test(thumb.title), `the thumbnail explains itself: chat bubble with a chart, logo on the back, orbits, tooltip (${JSON.stringify(thumb)})`);
     check(/ACEIIIT Mentor/.test(button.label || "") && button.expanded === "false" && button.fixed === "fixed", "it has an accessible name with the visible text and aria-expanded=false");
 
     // ---- Real server, no Gemini key: not set up, nothing to send ----
