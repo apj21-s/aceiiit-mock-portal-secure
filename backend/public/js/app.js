@@ -675,7 +675,12 @@
     var gcalDisconnectBtn = e.target ? e.target.closest(".js-gcal-disconnect") : null;
     if (gcalDisconnectBtn) {
       e.preventDefault();
-      if (window.confirm("Are you sure you want to disconnect your Google Calendar?")) {
+      uiConfirm("Are you sure you want to disconnect your Google Calendar? You can connect it again at any time.", {
+        title: "Disconnect Google Calendar?",
+        confirmLabel: "Disconnect",
+        cancelLabel: "Keep connected"
+      }).then(function (confirmed) {
+        if (!confirmed) return;
         runtime.googleCalendarState = { status: "syncing", autoAddEnabled: false };
         renderRoute();
         store.disconnectCalendar().then(function () {
@@ -685,7 +690,7 @@
           runtime.googleCalendarState = { status: "error", autoAddEnabled: false };
           renderRoute();
         });
-      }
+      });
       return;
     }
 
@@ -703,12 +708,12 @@
           store.toggleCalendarAutoAdd(true).then(function () {
             runtime.googleCalendarState.autoAddEnabled = true;
             renderRoute();
-            window.alert("Automatic Google Calendar sync is now enabled.");
+            uiAlert("Automatic Google Calendar sync is now enabled.", { tone: "success" });
           }).catch(function (err) {
             console.error(err);
           });
         } else {
-          window.alert("Your Google Calendar is already connected and syncing automatically.");
+          uiAlert("Your Google Calendar is already connected and syncing automatically.", { tone: "success" });
         }
       } else {
         runtime.googleCalendarState = { status: "syncing", autoAddEnabled: false };
@@ -758,11 +763,11 @@
 
       try {
         await auth.updatePassword({ currentPassword: currentPwd, newPassword: newPwd });
-        window.alert("Password updated successfully! You can now use it to log in.");
+        await uiAlert("You can now use it to log in.", { title: "Password updated", tone: "success" });
         e.target.reset();
       } catch (err) {
         var msg = (err.response && err.response.error) || err.message || "Failed to update password";
-        window.alert(msg);
+        await uiAlert(msg, { title: "Password not updated", tone: "error" });
       } finally {
         if (btn) {
           btn.disabled = false;
@@ -1598,7 +1603,7 @@
 
   function openBuySeries() {
     if (!BUY_SERIES_URL || BUY_SERIES_URL.indexOf("example.com") !== -1) {
-      window.alert("Set your course purchase URL in js/app.js (BUY_SERIES_URL) to enable redirection.");
+      uiAlert("Set your course purchase URL in js/app.js (BUY_SERIES_URL) to enable redirection.");
       return;
     }
     try {
@@ -2294,10 +2299,12 @@
       .catch(function (error) {
         hideOverlayLoader();
         if (error && error.code === "PRACTICE_LIMIT") {
-          if (window.confirm(error.message + "\n\nOpen the test series page now?")) openBuySeries();
+          uiConfirm(error.message + "\n\nOpen the test series page now?", { title: "Practice limit reached", confirmLabel: "Open test series", cancelLabel: "Not now", tone: "info" }).then(function (open) {
+            if (open) openBuySeries();
+          });
           return;
         }
-        window.alert(error && error.message ? error.message : "Could not build a practice paper.");
+        uiAlert(error && error.message ? error.message : "Could not build a practice paper.", { tone: "error" });
       });
   }
 
@@ -2333,7 +2340,7 @@
       Promise.resolve(store.getWhatsNew(false)).then(function (note) {
         if (!note || whatsNewShownThisSession(note.id)) return;
         var current = routeParts()[0] || "";
-        var busy = document.querySelector("[data-admin-modal='true'], [data-whats-new], [data-quick-search], .sync-overlay, .question-editor-modal") ||
+        var busy = document.querySelector("[data-admin-modal='true'], [data-whats-new], [data-quick-search], .sync-overlay, .question-editor-modal, .ui-dialog-overlay") ||
           (document.getElementById("mentor-panel") && !document.getElementById("mentor-panel").hidden);
         if (busy || isExamLikeRoute(current) || current === "instructions" || document.hidden) {
           whatsNewCheckedFor = ""; // try again on the next page
@@ -2635,7 +2642,7 @@
           window.setTimeout(function () { var m = document.querySelector("[data-reports-message]"); if (m) m.focus(); }, 300);
         }).catch(function (error) {
           button.disabled = false;
-          window.alert((error && error.message) || "Couldn't resolve.");
+          uiAlert((error && error.message) || "Couldn't resolve.", { tone: "error" });
         });
       });
     });
@@ -2844,7 +2851,7 @@
     });
     Array.prototype.forEach.call(root.querySelectorAll("[data-wn-delete]"), function (button) {
       button.addEventListener("click", async function () {
-        if (!window.confirm("Delete this note? It can't be undone.")) return;
+        if (!(await uiConfirm("It can't be undone.", { title: "Delete this note?", confirmLabel: "Delete", destructive: true }))) return;
         try {
           var id = button.getAttribute("data-wn-delete");
           await store.deleteReleaseNote(id);
@@ -4569,7 +4576,7 @@
   async function launchExam(user, testId) {
     var local = store.getInProgressAttempt(user.id, testId);
     if (local && isAttemptExpired(local, store.getTestById(testId))) {
-      window.alert("Time is over for this attempt. Your saved answers were submitted automatically.");
+      await uiAlert("Your saved answers were submitted automatically.", { title: "Time is over for this attempt", key: "time-over" });
       var finalized = await store.resolveExpiredAttempt(local.id).catch(function () { return null; });
       navigate(finalized ? "results/" + finalized.id : "dashboard");
       return null;
@@ -4584,7 +4591,11 @@
           throw error;
         }
         hideOverlayLoader();
-        var proceed = window.confirm("This exam is already open in another tab or device.\n\nContinue here? The other window will stop saving answers. Your timer and saved answers carry over.");
+        var proceed = await uiConfirm("This exam is already open in another tab or device.\n\nContinue here? The other window will stop saving answers. Your timer and saved answers carry over.", {
+          confirmLabel: "Continue here",
+          cancelLabel: "Not now",
+          key: "exam-elsewhere"
+        });
         if (!proceed) {
           return null;
         }
@@ -4594,7 +4605,8 @@
       navigate("test/" + attempt.id);
       return attempt;
     } catch (error) {
-      window.alert(error && error.message ? error.message : "Could not start this exam. Please try again.");
+      hideOverlayLoader();
+      await uiAlert(error && error.message ? error.message : "Could not start this exam. Please try again.", { tone: "error" });
       return null;
     } finally {
       hideOverlayLoader();
@@ -6299,9 +6311,14 @@
         var isPaid = !!user.isPaid;
         if (!isPaid) {
           if (practiceTests.length >= 1) {
-            if (window.confirm("You have used your 1 free custom practice session.\n\nWould you like to upgrade to the Premium Test Series to unlock unlimited Custom Practice Sessions?")) {
-              openBuySeries();
-            }
+            uiConfirm("Would you like to upgrade to the Premium Test Series to unlock unlimited Custom Practice Sessions?", {
+              title: "You have used your 1 free custom practice session",
+              confirmLabel: "See Premium Test Series",
+              cancelLabel: "Not now",
+              tone: "info"
+            }).then(function (upgrade) {
+              if (upgrade) openBuySeries();
+            });
             return;
           }
         }
@@ -6316,12 +6333,12 @@
             .catch(function (error) {
               hideOverlayLoader();
               if (error && error.code === "PRACTICE_LIMIT") {
-                if (window.confirm(error.message + "\n\nOpen the test series page now?")) {
-                  openBuySeries();
-                }
+                uiConfirm(error.message + "\n\nOpen the test series page now?", { title: "Practice limit reached", confirmLabel: "Open test series", cancelLabel: "Not now", tone: "info" }).then(function (open) {
+                  if (open) openBuySeries();
+                });
                 return;
               }
-              window.alert(error && error.message ? error.message : "Could not build a practice paper.");
+              uiAlert(error && error.message ? error.message : "Could not build a practice paper.", { tone: "error" });
             });
         } else {
           if (snapshot.tests[0]) renderInstructions(user, snapshot.tests[0].id);
@@ -6684,14 +6701,14 @@
           link.remove();
           setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
         } catch (error) {
-          window.alert(error && error.message ? error.message : "Could not export your data.");
+          uiAlert(error && error.message ? error.message : "Could not export your data.", { tone: "error" });
         }
       });
     }
     var logoutAllBtn = document.getElementById("account-logout-all-btn");
     if (logoutAllBtn) {
       logoutAllBtn.addEventListener("click", async function () {
-        if (!window.confirm("Sign out of every device, including this one?")) return;
+        if (!(await uiConfirm("You will need to sign in again everywhere, including on this device.", { title: "Sign out of every device, including this one?", confirmLabel: "Sign out everywhere" }))) return;
         try {
           await store.logoutAllDevices();
         } finally {
@@ -6702,16 +6719,28 @@
     var deleteBtn = document.getElementById("account-delete-btn");
     if (deleteBtn) {
       deleteBtn.addEventListener("click", async function () {
-        var typed = window.prompt('This closes your account and signs you out everywhere. It is permanently deleted after 30 days, and your exam history is kept only in anonymized form.\n\nType DELETE MY ACCOUNT to confirm.');
+        var typed = await uiPrompt("This closes your account and signs you out everywhere. It is permanently deleted after 30 days, and your exam history is kept only in anonymized form.", {
+          title: "Delete your account?",
+          inputLabel: "Type DELETE MY ACCOUNT to confirm",
+          requireText: "DELETE MY ACCOUNT",
+          confirmLabel: "Delete account",
+          destructive: true
+        });
         if (typed !== "DELETE MY ACCOUNT") return;
-        var password = user.hasPassword ? window.prompt("Enter your password to confirm:") : undefined;
+        var password = user.hasPassword ? await uiPrompt("Enter your password to confirm.", {
+          title: "Confirm with your password",
+          inputType: "password",
+          inputLabel: "Password",
+          confirmLabel: "Delete account",
+          destructive: true
+        }) : undefined;
         if (user.hasPassword && !password) return;
         try {
           await store.deleteMyAccount({ confirm: typed, password: password });
-          window.alert("Your account has been deleted.");
+          await uiAlert("Your account has been deleted.", { tone: "success" });
           navigate("login");
         } catch (error) {
-          window.alert(error && error.message ? error.message : "Could not delete your account.");
+          uiAlert(error && error.message ? error.message : "Could not delete your account.", { tone: "error" });
         }
       });
     }
@@ -7578,20 +7607,25 @@
         if (!attemptId) {
           return;
         }
-        var shouldQuit = window.confirm("Quit this unfinished test?\n\nIt will be submitted with the answers saved so far and counted as an attempt.");
-        if (!shouldQuit) {
-          return;
-        }
-        if (runtime.attemptId === attemptId) {
-          stopRuntime(true);
-        }
-        Promise.resolve(store.discardAttempt(attemptId))
-          .catch(function (error) {
-            window.alert(error && error.message ? error.message : "Could not quit this test. Please try again.");
-          })
-          .finally(function () {
-            renderDashboard(user);
-          });
+        uiConfirm("Quit this unfinished test?\n\nIt will be submitted with the answers saved so far and counted as an attempt.", {
+          confirmLabel: "Quit test",
+          cancelLabel: "Keep it",
+          destructive: true
+        }).then(function (shouldQuit) {
+          if (!shouldQuit) {
+            return;
+          }
+          if (runtime.attemptId === attemptId) {
+            stopRuntime(true);
+          }
+          Promise.resolve(store.discardAttempt(attemptId))
+            .catch(function (error) {
+              return uiAlert(error && error.message ? error.message : "Could not quit this test. Please try again.", { tone: "error" });
+            })
+            .finally(function () {
+              renderDashboard(user);
+            });
+        });
       });
     });
 
@@ -7599,20 +7633,24 @@
       button.addEventListener("click", function () {
         var attemptId = button.dataset.attempt;
         var testId = button.dataset.id;
-        var shouldRestart = window.confirm("Restart this test?\n\nThe unfinished attempt will be submitted with the answers saved so far, and a fresh attempt will begin.");
-        if (!shouldRestart) {
-          return;
-        }
-        if (attemptId && runtime.attemptId === attemptId) {
-          stopRuntime(true);
-        }
-        Promise.resolve(attemptId ? store.discardAttempt(attemptId) : null)
-          .then(function () {
-            navigate("instructions/" + testId);
-          })
-          .catch(function (error) {
-            window.alert(error && error.message ? error.message : "Could not restart this test. Please try again.");
-          });
+        uiConfirm("Restart this test?\n\nThe unfinished attempt will be submitted with the answers saved so far, and a fresh attempt will begin.", {
+          confirmLabel: "Restart test",
+          cancelLabel: "Keep it"
+        }).then(function (shouldRestart) {
+          if (!shouldRestart) {
+            return;
+          }
+          if (attemptId && runtime.attemptId === attemptId) {
+            stopRuntime(true);
+          }
+          Promise.resolve(attemptId ? store.discardAttempt(attemptId) : null)
+            .then(function () {
+              navigate("instructions/" + testId);
+            })
+            .catch(function (error) {
+              uiAlert(error && error.message ? error.message : "Could not restart this test. Please try again.", { tone: "error" });
+            });
+        });
       });
     });
 
@@ -7760,7 +7798,11 @@
             plannerEvent.id !== (editingReminder && editingReminder.id);
         });
         if (duplicatePlan) {
-          var allowDuplicate = window.confirm("This mock is already planned at the same time. Do you still want to save another plan?");
+          var allowDuplicate = await uiConfirm("Do you still want to save another plan?", {
+            title: "This mock is already planned at the same time",
+            confirmLabel: "Save another plan",
+            cancelLabel: "Go back"
+          });
           if (!allowDuplicate) {
             return;
           }
@@ -7812,7 +7854,8 @@
           console.error("Failed to save plan:", err);
           var msg = err.error || err.message || "Failed to save plan. Please check your inputs.";
           if (err.response && err.response.error) msg = err.response.error;
-          window.alert(msg);
+          hideOverlayLoader();
+          await uiAlert(msg, { title: "Plan not saved", tone: "error" });
         } finally {
           hideOverlayLoader();
         }
@@ -7867,7 +7910,7 @@
     });
     app.querySelectorAll(".js-delete-reminder").forEach(function (button) {
       button.addEventListener("click", async function () {
-        var confirmed = window.confirm("Delete this scheduled mock plan?");
+        var confirmed = await uiConfirm("Delete this scheduled mock plan?", { confirmLabel: "Delete plan", destructive: true });
         if (!confirmed) {
           return;
         }
@@ -8149,7 +8192,7 @@
 
     beginButton.addEventListener("click", async function () {
       if (!canLaunchTest) {
-        window.alert("This test has no questions yet. It cannot be launched right now.");
+        uiAlert("This test has no questions yet. It cannot be launched right now.");
         return;
       }
       beginButton.disabled = true;
@@ -8193,18 +8236,20 @@
     }
     if (attempt.status === "in_progress" && !attempt.sessionId) {
       // Attempts from older builds weren't bound to a server session.
-      window.alert("This unfinished attempt was started on an older version of the portal. Please start the test again.");
-      stopRuntime(false);
-      store.discardAttempt(attempt.id);
-      navigate("dashboard");
+      uiAlert("This unfinished attempt was started on an older version of the portal. Please start the test again.", { key: "legacy-attempt-" + attempt.id }).then(function () {
+        stopRuntime(false);
+        store.discardAttempt(attempt.id);
+        navigate("dashboard");
+      });
       return;
     }
 
     var test = store.getTestById(attempt.testId);
     if (isAttemptExpired(attempt, test)) {
       stopRuntime(false);
-      window.alert("Time is over for this attempt. Your saved answers were submitted automatically.");
-      Promise.resolve(store.resolveExpiredAttempt(attempt.id)).then(function (finalized) {
+      uiAlert("Your saved answers were submitted automatically.", { title: "Time is over for this attempt", key: "time-over" }).then(function () {
+        return store.resolveExpiredAttempt(attempt.id);
+      }).then(function (finalized) {
         navigate(finalized ? "results/" + finalized.id : "dashboard");
       }).catch(function () {
         navigate("dashboard");
@@ -8228,8 +8273,9 @@
             launchExam(user, attempt.testId);
             return;
           }
-          window.alert(error && error.message ? error.message : "Could not load this test.");
-          navigate("dashboard");
+          return uiAlert(error && error.message ? error.message : "Could not load this test.", { tone: "error" }).then(function () {
+            navigate("dashboard");
+          });
         });
       return;
     }
@@ -8258,7 +8304,7 @@
             throw bindingError;
           }
           hideOverlayLoader();
-          if (!window.confirm("This exam was opened in another tab or device. Submit it from this window instead?")) {
+          if (!(await uiConfirm("Submit it from this window instead?", { title: "This exam was opened in another tab or device", confirmLabel: "Submit from here", cancelLabel: "Not now" }))) {
             return;
           }
           showOverlayLoader("Submitting your paper.");
@@ -8275,7 +8321,11 @@
         navigate("dashboard");
       } catch (submitError) {
         console.error("AceIIIT submit error:", submitError);
-        window.alert((submitError && submitError.message ? submitError.message + "\n\n" : "") + "Your answers are saved on the server. Please check your connection and press Submit again.");
+        hideOverlayLoader();
+        await uiAlert((submitError && submitError.message ? submitError.message + "\n\n" : "") + "Your answers are saved on the server. Please check your connection and press Submit again.", {
+          title: "Your paper was not submitted yet",
+          tone: "error"
+        });
       } finally {
         runtime.submittingAttemptId = null;
         hideOverlayLoader();
@@ -8296,7 +8346,7 @@
         await store.advanceSection(attempt.id);
       } catch (advanceError) {
         hideOverlayLoader();
-        window.alert(advanceError && advanceError.message ? advanceError.message : "Could not start REAP. Please try again.");
+        await uiAlert(advanceError && advanceError.message ? advanceError.message : "Could not start REAP. Please try again.", { tone: "error" });
         return null;
       }
       hideOverlayLoader();
@@ -8987,28 +9037,34 @@
       if (saveState && saveState.closedAttemptId) {
         // The server closed this session (deadline reached); show the finalized result.
         stopRuntime(false);
-        window.alert("Time is over. Your saved answers were submitted automatically.");
-        if (saveState.closedAttemptId !== "pending") {
-          Promise.resolve(store.getAttemptResult(saveState.closedAttemptId)).finally(function () {
-            store.resolveExpiredAttempt(liveAttempt.id).catch(function () {});
-            navigate("results/" + saveState.closedAttemptId);
-          });
-        } else {
-          Promise.resolve(store.resolveExpiredAttempt(liveAttempt.id)).then(function (finalized) {
-            navigate(finalized ? "results/" + finalized.id : "dashboard");
-          });
-        }
+        uiAlert("Your saved answers were submitted automatically.", { title: "Time is over", key: "time-over" }).then(function () {
+          if (saveState.closedAttemptId !== "pending") {
+            Promise.resolve(store.getAttemptResult(saveState.closedAttemptId)).finally(function () {
+              store.resolveExpiredAttempt(liveAttempt.id).catch(function () {});
+              navigate("results/" + saveState.closedAttemptId);
+            });
+          } else {
+            Promise.resolve(store.resolveExpiredAttempt(liveAttempt.id)).then(function (finalized) {
+              navigate(finalized ? "results/" + finalized.id : "dashboard");
+            });
+          }
+        });
         return;
       }
       if (saveState && saveState.bindingLost && !runtime.bindingPromptShown) {
         runtime.bindingPromptShown = true;
         stopRuntime(true);
-        if (window.confirm("This exam was opened in another tab or device, so this window stopped saving.\n\nContinue in this window instead?")) {
-          runtime.bindingPromptShown = false;
-          launchExam(user, liveAttempt.testId);
-        } else {
-          navigate("dashboard");
-        }
+        uiConfirm("This exam was opened in another tab or device, so this window stopped saving.\n\nContinue in this window instead?", {
+          confirmLabel: "Continue here",
+          cancelLabel: "Go to dashboard"
+        }).then(function (continueHere) {
+          if (continueHere) {
+            runtime.bindingPromptShown = false;
+            launchExam(user, liveAttempt.testId);
+          } else {
+            navigate("dashboard");
+          }
+        });
         return;
       }
 
@@ -11822,7 +11878,16 @@
   function deleteMentorConversationById(conversationId) {
     var s = mentorState;
     var item = (s.conversations || []).filter(function (c) { return c.id === conversationId; })[0];
-    if (!window.confirm("Delete “" + ((item && item.title) || "this conversation") + "”? This can't be undone.")) return;
+    uiConfirm("This can't be undone.", {
+      title: "Delete “" + ((item && item.title) || "this conversation") + "”?",
+      confirmLabel: "Delete",
+      destructive: true
+    }).then(function (confirmed) {
+      if (confirmed) removeMentorConversation(s, conversationId);
+    });
+  }
+
+  function removeMentorConversation(s, conversationId) {
     Promise.resolve(store.deleteMentorConversation(conversationId)).then(function () {
       if (mentorState !== s) return;
       s.conversations = (s.conversations || []).filter(function (c) { return c.id !== conversationId; });
@@ -11842,7 +11907,7 @@
     }).catch(function (error) {
       if (mentorState !== s) return;
       s.conversationsError = (error && error.message) || "Couldn't delete it.";
-      window.alert("Couldn't delete the conversation. " + s.conversationsError);
+      uiAlert("Couldn't delete the conversation. " + s.conversationsError, { tone: "error" });
     });
   }
 
@@ -12377,10 +12442,22 @@
       renderMaterialUploadPanel();
     } else if (action === "close") {
       var running = materialUploads.items.filter(function (item) { return item.status === "waiting" || isUploadActive(item); });
-      if (running.length && !window.confirm("Cancel " + running.length + (running.length === 1 ? " upload" : " uploads") + " in progress?")) return;
-      running.forEach(function (item) { cancelMaterialUpload(item.id); });
-      materialUploads.items = materialUploads.items.filter(function (item) { return item.status === "finishing"; });
-      renderMaterialUploadPanel();
+      var closePanel = function () {
+        running.forEach(function (item) { cancelMaterialUpload(item.id); });
+        materialUploads.items = materialUploads.items.filter(function (item) { return item.status === "finishing"; });
+        renderMaterialUploadPanel();
+      };
+      if (!running.length) {
+        closePanel();
+        return;
+      }
+      uiConfirm("Cancel " + running.length + (running.length === 1 ? " upload" : " uploads") + " in progress?", {
+        confirmLabel: running.length === 1 ? "Cancel upload" : "Cancel uploads",
+        cancelLabel: "Keep uploading",
+        destructive: true
+      }).then(function (confirmed) {
+        if (confirmed) closePanel();
+      });
     } else if (action === "cancel") {
       cancelMaterialUpload(id);
     } else if (action === "retry") {
@@ -12766,7 +12843,7 @@
   }
 
   function driveFail(error) {
-    window.alert((error && error.message) || "That didn't work. Try again.");
+    uiAlert((error && error.message) || "That didn't work. Try again.", { tone: "error" });
   }
 
   // ---- the "More actions" menu (admins) ----
@@ -12868,13 +12945,16 @@
 
   function runDriveItemAction(what, item) {
     if (what === "rename") {
-      var name = window.prompt("Rename “" + item.name + "”", item.name);
-      if (name === null || !name.trim() || name.trim() === item.name) return;
-      Promise.resolve(store.updateMaterialItem(item.id, { name: name.trim() })).then(function () { afterDriveChange("Renamed to " + name.trim() + "."); }).catch(driveFail);
+      uiPrompt("", { title: "Rename “" + item.name + "”", inputLabel: "New name", defaultValue: item.name, confirmLabel: "Rename" }).then(function (name) {
+        if (name === null || !name.trim() || name.trim() === item.name) return;
+        Promise.resolve(store.updateMaterialItem(item.id, { name: name.trim() })).then(function () { afterDriveChange("Renamed to " + name.trim() + "."); }).catch(driveFail);
+      });
     } else if (what === "delete") {
       var noun = item.kind === "folder" ? "the folder “" + item.name + "” and everything in it" : "“" + item.name + "”";
-      if (!window.confirm("Delete " + noun + "?\n\nIt moves to Google Drive's trash (restorable there for 30 days) and students won't see it.")) return;
-      Promise.resolve(store.deleteMaterialItem(item.id)).then(function () { afterDriveChange(item.name + " deleted."); }).catch(driveFail);
+      uiConfirm("Delete " + noun + "?\n\nIt moves to Google Drive's trash (restorable there for 30 days) and students won't see it.", { confirmLabel: "Delete", destructive: true }).then(function (confirmed) {
+        if (!confirmed) return;
+        Promise.resolve(store.deleteMaterialItem(item.id)).then(function () { afterDriveChange(item.name + " deleted."); }).catch(driveFail);
+      });
     } else if (what === "move") {
       openDriveMovePicker(item);
     }
@@ -12956,8 +13036,12 @@
       if (max && file.size > max) tooBig.push(file.name);
       else accepted.push(file);
     });
-    if (tooBig.length) window.alert("Too large to upload (max " + formatBytes(max) + "):\n" + tooBig.join("\n"));
-    if (accepted.length) queueMaterialUploads({ id: targetId, name: targetName }, accepted);
+    var tooBigNotice = tooBig.length
+      ? uiAlert(tooBig.join("\n"), { title: "Too large to upload (max " + formatBytes(max) + ")", tone: "warning" })
+      : Promise.resolve();
+    tooBigNotice.then(function () {
+      if (accepted.length) queueMaterialUploads({ id: targetId, name: targetName }, accepted);
+    });
   }
 
   function bindMaterialsBrowser(root) {
@@ -12988,22 +13072,30 @@
             driveFail(error);
           });
         } else if (name === "disconnect") {
-          if (!window.confirm("Disconnect Google Drive?\n\nStudents won't see study material until you connect again. Nothing is deleted from your Drive.")) return;
-          Promise.resolve(store.disconnectDrive()).then(function () {
-            driveUi.status = null;
-            invalidateDriveCache();
-            loadDriveStatus();
-            loadDriveFolder(currentDriveFolderId(), true);
-          }).catch(driveFail);
+          uiConfirm("Disconnect Google Drive?\n\nStudents won't see study material until you connect again. Nothing is deleted from your Drive.", { confirmLabel: "Disconnect", destructive: true }).then(function (confirmed) {
+            if (!confirmed) return;
+            Promise.resolve(store.disconnectDrive()).then(function () {
+              driveUi.status = null;
+              invalidateDriveCache();
+              loadDriveStatus();
+              loadDriveFolder(currentDriveFolderId(), true);
+            }).catch(driveFail);
+          });
         } else if (name === "change-root") {
-          var link = window.prompt("Paste the link of the Google Drive folder to use for study material:");
-          if (!link || !link.trim()) return;
-          Promise.resolve(store.setDriveRoot(link.trim())).then(function () {
-            driveUi.status = null;
-            loadDriveStatus();
-            openDriveFolder("");
-            afterDriveChange("Study material now uses the new folder.");
-          }).catch(driveFail);
+          uiPrompt("Paste the link of the Google Drive folder to use for study material.", {
+            title: "Change study material folder",
+            inputLabel: "Google Drive folder link",
+            placeholder: "https://drive.google.com/drive/folders/…",
+            confirmLabel: "Use this folder"
+          }).then(function (link) {
+            if (!link || !link.trim()) return;
+            Promise.resolve(store.setDriveRoot(link.trim())).then(function () {
+              driveUi.status = null;
+              loadDriveStatus();
+              openDriveFolder("");
+              afterDriveChange("Study material now uses the new folder.");
+            }).catch(driveFail);
+          });
         } else if (name === "status-retry") {
           loadDriveStatus();
         } else if (name === "retry") {
@@ -13014,11 +13106,12 @@
             afterDriveChange("Refreshed from Google Drive.");
           });
         } else if (name === "new-folder") {
-          var folderName = window.prompt("New folder name");
-          if (!folderName || !folderName.trim()) return;
-          var listing = currentDriveListing();
-          var parentId = listing && listing.folder && !listing.folder.isRoot ? listing.folder.id : null;
-          Promise.resolve(store.createMaterialFolder(parentId, folderName.trim())).then(function () { afterDriveChange("Folder " + folderName.trim() + " created."); }).catch(driveFail);
+          uiPrompt("", { title: "New folder", inputLabel: "Folder name", confirmLabel: "Create folder" }).then(function (folderName) {
+            if (!folderName || !folderName.trim()) return;
+            var listing = currentDriveListing();
+            var parentId = listing && listing.folder && !listing.folder.isRoot ? listing.folder.id : null;
+            Promise.resolve(store.createMaterialFolder(parentId, folderName.trim())).then(function () { afterDriveChange("Folder " + folderName.trim() + " created."); }).catch(driveFail);
+          });
         } else if (name === "upload") {
           var picker = root.querySelector("[data-drive-file]");
           if (picker) picker.click();
@@ -14630,14 +14723,14 @@
               button.addEventListener("click", async function () {
                 var id = button.getAttribute("data-delete-user");
                 if (!id) return;
-                if (!window.confirm("Move this user to recycle bin? They will not be able to log in.")) return;
+                if (!(await uiConfirm("They will not be able to log in.", { title: "Move this user to recycle bin?", confirmLabel: "Move to recycle bin", destructive: true }))) return;
                 showOverlayLoader("Deleting user.");
                 try {
                   await store.deleteUser(id);
                   hideAdminModal();
                   rerenderAdminPreserveScroll(user, selectedTestId);
                 } catch (error) {
-                  window.alert(error && error.message ? error.message : "Could not delete user.");
+                  uiAlert(error && error.message ? error.message : "Could not delete user.", { tone: "error" });
                 } finally {
                   hideOverlayLoader();
                 }
@@ -14684,7 +14777,7 @@
               });
             }
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not load results.");
+            uiAlert(error && error.message ? error.message : "Could not load results.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15004,7 +15097,7 @@
                       hideAdminModal();
                       rerenderAdminPreserveScroll(user, selectedTestId);
                     } catch (error) {
-                      window.alert(error && error.message ? error.message : "Could not restore.");
+                      uiAlert(error && error.message ? error.message : "Could not restore.", { tone: "error" });
                     } finally {
                       hideOverlayLoader();
                     }
@@ -15014,14 +15107,14 @@
                   btn.addEventListener("click", async function () {
                     var parts = String(btn.getAttribute("data-trash-purge") || "").split(":");
                     if (parts.length !== 2) return;
-                    if (!window.confirm("Permanently delete this item now?")) return;
+                    if (!(await uiConfirm("This can't be undone.", { title: "Permanently delete this item now?", confirmLabel: "Delete permanently", destructive: true }))) return;
                     showOverlayLoader("Deleting item.");
                     try {
                       await store.purgeTrash(parts[0], parts[1]);
                       hideAdminModal();
                       rerenderAdminPreserveScroll(user, selectedTestId);
                     } catch (error) {
-                      window.alert(error && error.message ? error.message : "Could not delete.");
+                      uiAlert(error && error.message ? error.message : "Could not delete.", { tone: "error" });
                     } finally {
                       hideOverlayLoader();
                     }
@@ -15034,7 +15127,7 @@
             overlay.querySelector("#trash-search").addEventListener("input", rerenderTrash);
             rerenderTrash();
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not load recycle bin.");
+            uiAlert(error && error.message ? error.message : "Could not load recycle bin.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15182,7 +15275,7 @@
             var localWhen = String(form.get("publishAt") || "");
             var whenDate = localWhen ? new Date(localWhen) : null;
             if (!whenDate || Number.isNaN(whenDate.getTime())) {
-              window.alert("Pick the date and time the test should go live.");
+              uiAlert("Pick the date and time the test should go live.", { tone: "warning" });
               return;
             }
             payload.publishAt = whenDate.toISOString();
@@ -15193,7 +15286,7 @@
             var resultsLocal = String(form.get("eventResultsAt") || "");
             var resultsDate = resultsLocal ? new Date(resultsLocal) : null;
             if (!resultsDate || Number.isNaN(resultsDate.getTime())) {
-              window.alert("Pick when the live event's results come out.");
+              uiAlert("Pick when the live event's results come out.", { tone: "warning" });
               return;
             }
             payload.event = { enabled: true, joinMinutes: Math.max(5, Math.min(180, Number(form.get("eventJoinMinutes") || 15))), resultsAt: resultsDate.toISOString() };
@@ -15215,7 +15308,7 @@
             clearLocalDraft(ADMIN_TEST_DRAFT_KEY);
             rerenderAdminPreserveScroll(user, savedTest ? savedTest.id : selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Test could not be saved.");
+            uiAlert(error && error.message ? error.message : "Test could not be saved.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15373,7 +15466,7 @@
           // Images were uploaded when they were added; the working copy is saved as it stands.
           var imageDraft = runtime.questionImageDraft;
           if (imageDraft && imageDraft.items.some(function (item) { return item.busy; })) {
-            window.alert("An image is still uploading. Save again once it has finished.");
+            uiAlert("An image is still uploading. Save again once it has finished.", { tone: "warning" });
             if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = originalSaveText; }
             if (saveNextBtn) { saveNextBtn.disabled = false; saveNextBtn.textContent = originalNextText; }
             return;
@@ -15437,7 +15530,7 @@
                   : rawMessage.indexOf("LIMIT_FILE_SIZE") !== -1
                     ? "Image is too large. Max allowed size is 4MB."
                     : "Question could not be saved with this image.";
-            window.alert(friendly + (rawMessage ? " " + rawMessage : ""));
+            uiAlert(friendly + (rawMessage ? " " + rawMessage : ""), { tone: "error" });
           } finally {
             if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = originalSaveText || "Save Question"; }
             if (saveNextBtn) { saveNextBtn.disabled = false; saveNextBtn.textContent = originalNextText || "⚡ Save & Add Next (Ctrl+Enter)"; }
@@ -15523,7 +15616,7 @@
             link.click();
             window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not prepare the backup.");
+            uiAlert(error && error.message ? error.message : "Could not prepare the backup.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15758,7 +15851,7 @@
             prSay("Fix the blocking issues first.", true);
             return;
           }
-          if (!window.confirm("Publish “" + selectedTest.title + "” now? Students can start it straight away.")) return;
+          if (!(await uiConfirm("Students can start it straight away.", { title: "Publish “" + selectedTest.title + "” now?", confirmLabel: "Publish now" }))) return;
           button.disabled = true;
           button.textContent = "Publishing…";
           try {
@@ -15806,7 +15899,7 @@
             });
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not update the test.");
+            uiAlert(error && error.message ? error.message : "Could not update the test.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15826,7 +15919,7 @@
             }
             rerenderAdminPreserveScroll(user);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not delete the test.");
+            uiAlert(error && error.message ? error.message : "Could not delete the test.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15859,7 +15952,7 @@
             }
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not delete the question.");
+            uiAlert(error && error.message ? error.message : "Could not delete the question.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15873,7 +15966,7 @@
             await store.attachQuestionToTest(selectedTestId, button.dataset.question);
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not attach the question.");
+            uiAlert(error && error.message ? error.message : "Could not attach the question.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15890,7 +15983,7 @@
             await store.detachQuestionFromTest(selectedTestId, button.dataset.id);
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Could not remove the question.");
+            uiAlert(error && error.message ? error.message : "Could not remove the question.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -15994,7 +16087,7 @@
             runtime.adminStudioTab = "questions";
             rerenderAdminPreserveScroll(user, newTest.id);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Failed to duplicate test.");
+            uiAlert(error && error.message ? error.message : "Failed to duplicate test.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16064,7 +16157,7 @@
       if (confirmRandomGenBtn) {
         confirmRandomGenBtn.addEventListener("click", async function () {
           if (!selectedTestId) {
-            window.alert("Please select or create a test first.");
+            uiAlert("Please select or create a test first.", { tone: "warning" });
             return;
           }
           var suprCount = parseInt(document.getElementById("random-supr-count").value, 10) || 0;
@@ -16088,7 +16181,7 @@
             rerenderAdminPreserveScroll(user, selectedTestId);
             showSaveChip("Attached " + (genRes ? genRes.attachedCount : 0) + " questions randomly ✓", "saved");
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Failed to generate random questions.");
+            uiAlert(error && error.message ? error.message : "Failed to generate random questions.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16098,7 +16191,7 @@
       app.querySelectorAll(".js-undo-random-batch").forEach(function (undoBtn) {
         undoBtn.addEventListener("click", async function () {
           if (!runtime.lastRandomBatch || !selectedTestId) return;
-          if (!window.confirm("Are you sure you want to undo the last random question generation? This will restore your test to its exact state before the generation.")) {
+          if (!(await uiConfirm("This will restore your test to its exact state before the generation.", { title: "Undo the last random question generation?", confirmLabel: "Undo generation" }))) {
             return;
           }
           showOverlayLoader("Undoing random question generation...", { delayMs: 200 });
@@ -16112,7 +16205,7 @@
             rerenderAdminPreserveScroll(user, selectedTestId);
             showSaveChip("Undid random generation ✓", "saved");
           } catch (err) {
-            window.alert(err && err.message ? err.message : "Failed to undo random generation.");
+            uiAlert(err && err.message ? err.message : "Failed to undo random generation.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16153,7 +16246,7 @@
             runtime.adminBankModalOpen = false;
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Failed to bulk attach questions.");
+            uiAlert(error && error.message ? error.message : "Failed to bulk attach questions.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16233,7 +16326,7 @@
       if (detachSelectedBulkBtn) {
         detachSelectedBulkBtn.addEventListener("click", async function () {
           if (!selectedTestId || !runtime.adminCheckedTestQuestionIds.length) return;
-          if (!window.confirm("Remove " + runtime.adminCheckedTestQuestionIds.length + " questions from this test?")) return;
+          if (!(await uiConfirm("Remove " + runtime.adminCheckedTestQuestionIds.length + " questions from this test?", { confirmLabel: "Remove questions", destructive: true }))) return;
           showOverlayLoader("Removing selected questions...", { delayMs: 200 });
           try {
             if (typeof store.detachQuestionsBulk === "function") {
@@ -16246,7 +16339,7 @@
             runtime.adminCheckedTestQuestionIds = [];
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (error) {
-            window.alert(error && error.message ? error.message : "Failed to bulk remove questions.");
+            uiAlert(error && error.message ? error.message : "Failed to bulk remove questions.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16335,14 +16428,14 @@
             });
             if (form.get("verifyNow") === "on" && created && created.payment) {
               await store.verifyPaymentNew(created.payment.id, true);
-              window.alert("Payment recorded and verified. Access is granted.");
+              uiAlert("Payment recorded and verified. Access is granted.", { tone: "success" });
             } else {
-              window.alert("Payment recorded as pending. Verify it from the payments list to grant access.");
+              uiAlert("Payment recorded as pending. Verify it from the payments list to grant access.");
             }
             await store.refreshFromRemote();
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert(err && err.message ? err.message : "Could not record the payment.");
+            uiAlert(err && err.message ? err.message : "Could not record the payment.", { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16365,7 +16458,7 @@
             hideOverlayLoader();
             showAdminModal(details.user.name || details.user.email || "Student", buildAdminUserDetailsHtml(details, loaded[1]), true);
           } catch (err) {
-            window.alert("Failed to load user details: " + (err.message || String(err)));
+            uiAlert("Failed to load user details: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16376,15 +16469,15 @@
         btn.addEventListener("click", async function () {
           var userId = btn.dataset.id;
           var email = btn.dataset.email;
-          if (!window.confirm("Verify payment and activate Paid Access for " + email + "?\nA confirmation email will be sent automatically.")) return;
+          if (!(await uiConfirm("A confirmation email will be sent automatically.", { title: "Verify payment and activate Paid Access for " + email + "?", confirmLabel: "Verify and activate" }))) return;
           showOverlayLoader("Verifying payment...", { delayMs: 200 });
           try {
             await store.verifyUserPayment(userId);
-            window.alert("Payment verified! Paid Access activated and confirmation email dispatched to " + email);
+            uiAlert("Paid Access activated and confirmation email dispatched to " + email, { title: "Payment verified", tone: "success" });
             runtime.adminUsersList = null;
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to verify user payment: " + (err.message || String(err)));
+            uiAlert("Failed to verify user payment: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16394,14 +16487,14 @@
       app.querySelectorAll(".js-revoke-user-payment").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           var userId = btn.dataset.id;
-          if (!window.confirm("Revoke Paid Access for this user? They will revert to Free tier.")) return;
+          if (!(await uiConfirm("They will revert to Free tier.", { title: "Revoke Paid Access for this user?", confirmLabel: "Revoke access", destructive: true }))) return;
           showOverlayLoader("Revoking access...", { delayMs: 200 });
           try {
             await store.revokeUserPayment(userId);
             runtime.adminUsersList = null;
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to revoke access: " + (err.message || String(err)));
+            uiAlert("Failed to revoke access: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16411,7 +16504,7 @@
       app.querySelectorAll(".js-activate-season").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           var sId = btn.dataset.id;
-          if (!window.confirm("Activate this season as default?")) return;
+          if (!(await uiConfirm("Activate this season as default?", { confirmLabel: "Activate" }))) return;
           showOverlayLoader("Activating season...", { delayMs: 200 });
           try {
             await store.activateSeason(sId);
@@ -16419,7 +16512,7 @@
             runtime.adminSeasonsList = sRes.seasons || [];
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to activate season: " + (err.message || String(err)));
+            uiAlert("Failed to activate season: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16429,7 +16522,7 @@
       app.querySelectorAll(".js-archive-season").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           var sId = btn.dataset.id;
-          if (!window.confirm("Archive this season?")) return;
+          if (!(await uiConfirm("Archive this season?", { confirmLabel: "Archive" }))) return;
           showOverlayLoader("Archiving season...", { delayMs: 200 });
           try {
             await store.archiveSeason(sId);
@@ -16437,7 +16530,7 @@
             runtime.adminSeasonsList = sRes.seasons || [];
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to archive season: " + (err.message || String(err)));
+            uiAlert("Failed to archive season: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16447,7 +16540,7 @@
       app.querySelectorAll(".js-duplicate-season").forEach(function (btn) {
         btn.addEventListener("click", async function () {
           var sId = btn.dataset.id;
-          var newName = window.prompt("Enter name for duplicated season:", "UGEE 2027");
+          var newName = await uiPrompt("", { title: "Duplicate season", inputLabel: "Name for the duplicated season", defaultValue: "UGEE 2027", confirmLabel: "Duplicate" });
           if (!newName) return;
           showOverlayLoader("Duplicating season & tests...", { delayMs: 200 });
           try {
@@ -16456,7 +16549,7 @@
             runtime.adminSeasonsList = sRes.seasons || [];
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to duplicate season: " + (err.message || String(err)));
+            uiAlert("Failed to duplicate season: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16466,9 +16559,9 @@
       var createSeasonBtn = document.getElementById("create-season-btn");
       if (createSeasonBtn) {
         createSeasonBtn.addEventListener("click", async function () {
-          var name = window.prompt("Enter Season Name (e.g. UGEE 2026 Phase 2):");
+          var name = await uiPrompt("", { title: "New season", inputLabel: "Season name", placeholder: "e.g. UGEE 2026 Phase 2", confirmLabel: "Next" });
           if (!name) return;
-          var yearStr = window.prompt("Enter Year:", String(new Date().getFullYear()));
+          var yearStr = await uiPrompt("", { title: "New season: " + name, inputLabel: "Year", defaultValue: String(new Date().getFullYear()), confirmLabel: "Create season" });
           if (!yearStr) return;
           showOverlayLoader("Creating season...", { delayMs: 200 });
           try {
@@ -16477,7 +16570,7 @@
             runtime.adminSeasonsList = sRes.seasons || [];
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to create season: " + (err.message || String(err)));
+            uiAlert("Failed to create season: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16511,7 +16604,7 @@
             runtime.adminAuditLogsError = "";
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
-            window.alert("Failed to load audit logs: " + (err.message || String(err)));
+            uiAlert("Failed to load audit logs: " + (err.message || String(err)), { tone: "error" });
           } finally {
             hideOverlayLoader();
           }
@@ -16779,19 +16872,19 @@
           (info.invalidated ? "\nINVALIDATED: " + (info.invalidatedReason || "") : "") + "\n\n" +
           (lines.length ? lines.slice(0, 40).join("\n") : "No integrity events recorded.");
         if (info.invalidated) {
-          if (window.confirm(summary + "\n\nRestore this attempt to the rankings?")) {
-            var why = window.prompt("Reason for restoring (recorded in the audit log):", "Reviewed: false positive");
+          if (await uiConfirm(summary + "\n\nRestore this attempt to the rankings?", { title: "Integrity review", confirmLabel: "Restore attempt", tone: "info" })) {
+            var why = await uiPrompt("", { title: "Restore this attempt", inputLabel: "Reason for restoring (recorded in the audit log)", defaultValue: "Reviewed: false positive", confirmLabel: "Restore" });
             if (why) await store.invalidateAttempt(attemptId, why, true);
           }
-        } else if (window.confirm(summary + "\n\nInvalidate this attempt? It will be removed from rankings (reversible, audited).")) {
-          var reason = window.prompt("Reason for invalidating (recorded in the audit log):", "");
+        } else if (await uiConfirm(summary + "\n\nInvalidate this attempt? It will be removed from rankings (reversible, audited).", { title: "Integrity review", confirmLabel: "Invalidate attempt", destructive: true })) {
+          var reason = await uiPrompt("At least 3 characters.", { title: "Invalidate this attempt", inputLabel: "Reason for invalidating (recorded in the audit log)", defaultValue: "", confirmLabel: "Invalidate", destructive: true });
           if (reason && reason.trim().length >= 3) {
             await store.invalidateAttempt(attemptId, reason.trim(), false);
-            window.alert("Attempt invalidated.");
+            uiAlert("Attempt invalidated.", { tone: "success" });
           }
         }
       } catch (error) {
-        window.alert(error && error.message ? error.message : "Could not load integrity details.");
+        uiAlert(error && error.message ? error.message : "Could not load integrity details.", { tone: "error" });
       }
     }
 
@@ -17136,17 +17229,44 @@
     navigate(user ? "dashboard" : "login");
   }
 
+  // A pending "Leave the exam?" question: where the hash change wanted to go.
+  var leaveExamPrompt = { pending: false, targetHref: "" };
+
+  function replaceUrlKeepingState(href) {
+    try { history.replaceState(history.state, "", href); } catch (_e) { }
+  }
+
   window.addEventListener("hashchange", function () {
     var nextView = routeParts()[0] || "";
     // Leaving an active exam (Back, or any hash change) needs confirmation. Leaving never
     // abandons it: the server session, deadline and saved answers stay authoritative.
     var activeAttempt = runtime.attemptId && store.getAttemptById ? store.getAttemptById(runtime.attemptId) : null;
     if (activeAttempt && activeAttempt.status === "in_progress" && runtime.lastRouteView === "test" && nextView !== "test") {
-      if (!window.confirm("Leave the exam?\n\nYour answers are saved and the timer keeps running. You can resume from the dashboard.")) {
-        window.location.hash = runtime.lastRouteHash;
-        return;
-      }
+      // While the question is open the address keeps showing the exam, so nothing re-renders
+      // the next page underneath it. The answer then plays out as the blocking confirm did.
+      leaveExamPrompt.targetHref = window.location.href;
+      var examHref = window.location.href.split("#")[0] + runtime.lastRouteHash;
+      replaceUrlKeepingState(examHref);
+      if (leaveExamPrompt.pending) return;
+      leaveExamPrompt.pending = true;
+      uiConfirm("Leave the exam?\n\nYour answers are saved and the timer keeps running. You can resume from the dashboard.", {
+        confirmLabel: "Leave exam",
+        cancelLabel: "Stay in exam"
+      }).then(function (leave) {
+        leaveExamPrompt.pending = false;
+        replaceUrlKeepingState(leaveExamPrompt.targetHref);
+        if (!leave) {
+          window.location.hash = runtime.lastRouteHash;
+          return;
+        }
+        continueHashChange();
+      });
+      return;
     }
+    continueHashChange();
+  });
+
+  function continueHashChange() {
     resetNavDrawerState();
     overlayHistory.clear();
     var currentView = routeParts()[0] || "";
@@ -17160,7 +17280,7 @@
       return;
     }
     syncAndRenderCurrentRoute({ navigation: true });
-  });
+  }
   window.addEventListener("focus", function () {
     updateKeepAliveState();
     var parts = routeParts();
@@ -17205,7 +17325,7 @@
     var autohideBars = document.querySelectorAll(".autohide-bar");
     
     // Scrolling inside the mentor, a dialog or a scroll box isn't the page moving: leave the header.
-    if (e.target && e.target.closest && e.target.closest(".mentor-root, [data-admin-modal], [data-whats-new], .admin-modal-overlay, .import-table-wrap, .pr-topics-wrap")) return;
+    if (e.target && e.target.closest && e.target.closest(".mentor-root, [data-admin-modal], [data-whats-new], .admin-modal-overlay, .ui-dialog-overlay, .planner-modal-overlay, .import-table-wrap, .pr-topics-wrap")) return;
     var currentScrollY = window.scrollY || document.documentElement.scrollTop || document.body.scrollTop;
     if (e.target && e.target.scrollTop !== undefined && e.target !== document && e.target !== document.body && e.target !== document.documentElement) {
        currentScrollY = e.target.scrollTop;
