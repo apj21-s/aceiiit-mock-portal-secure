@@ -20368,7 +20368,6 @@ body[data-theme="dark"] .portal-empty-card {
 .bmx-hero-title { margin: 0; font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; color: var(--ink); }
 .bmx-hero-sub { margin: 0; color: var(--ink-soft); font-size: 0.95rem; }
 .bmx-hero-sub .bmx-linkbtn { min-height: 44px; }
-.bmx-start { min-width: 168px; min-height: 48px; }
 
 .bmx-countdown {
   display: inline-flex;
@@ -20928,7 +20927,6 @@ body[data-theme="dark"] .bmx-card.bookmark-card.bmx-paper {
 
 .bmx-card.is-session .bmx-stamp { margin-bottom: 0; }
 .bmx-stamp { width: fit-content; }
-body[data-theme="dark"] .bmx-start { color: #14110f; }
 
 /* "Mastered" seal in the panel; stamps in right after marking */
 .bmx-seal-slot { display: flex; justify-content: flex-end; height: 0; }
