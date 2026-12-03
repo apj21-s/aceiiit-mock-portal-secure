@@ -1598,7 +1598,10 @@
     try {
       reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     } catch (_err) { }
-    return reduce ? "assets/favicon-round.svg" : "assets/aceiiit_reference_exact_solid_loader.svg?t=" + ts;
+    if (reduce) return "assets/favicon-round.svg";
+    // Dark theme: a copy with a cream clipboard; the brand colours stay as they are.
+    var dark = document.body ? document.body.getAttribute("data-theme") === "dark" : getEffectiveTheme() === "dark";
+    return "assets/aceiiit_reference_exact_solid_loader" + (dark ? "-dark" : "") + ".svg?t=" + ts;
   }
 
   function renderLoadingScreen(label) {

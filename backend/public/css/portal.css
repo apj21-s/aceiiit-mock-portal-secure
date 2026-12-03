@@ -371,9 +371,8 @@ body.is-syncing #app {
   object-fit: contain;
 }
 
-body[data-theme="dark"] .app-loading-screen__animation {
-  filter: invert(1) hue-rotate(180deg);
-}
+/* Dark theme: the loader has its own dark SVG (see loaderSrc in app.js), so no filter here;
+   inverting it turned the brand gold brown and the red pink. */
 
 .app-loading-screen__content {
   max-width: calc(100vw - 32px);
@@ -468,6 +467,14 @@ body[data-theme="dark"] .app-loading-screen__animation {
   background: rgba(243, 236, 223, 0.42);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
+}
+
+/* Dark theme: a dark ink veil (the cream one turned the dark page grey), with a soft gold glow
+   behind the loader like the light theme's warm wash. */
+body[data-theme="dark"] .sync-overlay {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(216, 177, 61, 0.12), transparent 42%),
+    rgba(14, 12, 10, 0.62);
 }
 
 @keyframes dashboardReveal {
