@@ -2,6 +2,7 @@ const { verifyPassword } = require("../utils/password");
 const { z } = require("zod");
 
 const Attempt = require("../models/Attempt");
+const Bookmark = require("../models/Bookmark");
 const Entitlement = require("../models/Entitlement");
 const IntegrityEvent = require("../models/IntegrityEvent");
 const PaymentRecord = require("../models/PaymentRecord");
@@ -23,7 +24,7 @@ async function exportMyData(req, res, next) {
     const user = await User.findById(userId).select("+passwordHash").lean();
     if (!user) return res.status(404).json({ error: "User not found" });
     const email = String(user.normalizedEmail || user.email || "").toLowerCase();
-    const [attempts, reminders, entitlements, payments, integrityEvents, mentorConversations, mentorMessages, mentorUsage] = await Promise.all([
+    const [attempts, reminders, entitlements, payments, integrityEvents, mentorConversations, mentorMessages, mentorUsage, bookmarks] = await Promise.all([
       Attempt.find({ userId })
         .select("testId attemptNumber score accuracy correctCount wrongCount skippedCount timeTakenSeconds submittedAt submittedReason isPractice integrity sectionWise topicWise")
         .sort({ submittedAt: -1 })
@@ -35,6 +36,11 @@ async function exportMyData(req, res, next) {
       MentorConversation.find({ userId }).select("title attemptId createdAt lastMessageAt").sort({ createdAt: 1 }).lean(),
       MentorMessage.find({ userId }).select("conversationId role content status createdAt").sort({ createdAt: 1 }).limit(20000).lean(),
       MentorUsage.find({ userId }).select("period used").sort({ period: 1 }).lean(),
+      Bookmark.find({ userId, deletedAt: null })
+        .select("questionId snapshot sources reasons note collections srs masteredAt archivedAt createdAt updatedAt -_id")
+        .sort({ createdAt: 1 })
+        .limit(5000)
+        .lean(),
     ]);
     const messagesByConversation = mentorMessages.reduce((acc, m) => {
       (acc[String(m.conversationId)] = acc[String(m.conversationId)] || []).push({ role: m.role, content: m.content, status: m.status, createdAt: m.createdAt });
@@ -53,6 +59,7 @@ async function exportMyData(req, res, next) {
       },
       attempts,
       reminders,
+      bookmarks,
       entitlements,
       payments,
       examIntegrityEvents: integrityEvents,

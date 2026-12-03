@@ -7,6 +7,15 @@ const Question = require("../models/Question");
 const Attempt = require("../models/Attempt");
 const { canAccessTest, getEntitledSeasonIds, isTestAccessible, lockedQuestionIds } = require("../services/entitlementService");
 const { getActiveSeason } = require("../services/seasonService");
+const {
+  PRACTICE_LIMIT_ERROR,
+  createPracticePaper,
+  freePracticeLimitReached,
+  practiceTestView,
+  sectionOf,
+  shuffleInPlace,
+  splitPracticeMinutes,
+} = require("../services/practicePaperService");
 const { heldTestIds } = require("../services/liveEventService");
 const {
   getCatalogPayload,
@@ -351,9 +360,6 @@ async function submitQotdAttempt(req, res, next) {
 // student can already access. Scored by the same server-authoritative session flow,
 // and excluded from ranks and leaderboards.
 // ---------------------------------------------------------------------------
-// Untimed papers show no countdown, but the server still closes them at this cap.
-const UNTIMED_PRACTICE_MINUTES = 300;
-const FREE_PRACTICE_LIMIT = 1;
 const PRACTICE_LIST_LIMIT = 30;
 // Students pick a paper size, never see how many questions exist: exact counts make topics look
 // thin and give the bank away. A subject is offered only if it can fill the smallest size, and
@@ -377,15 +383,6 @@ const practiceOptionsSchema = z.object({
   difficulty: z.enum(["all", "easy", "medium", "hard"]).default("all"),
 });
 
-function shuffleInPlace(items) {
-  for (let i = items.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [items[i], items[j]] = [items[j], items[i]];
-  }
-  return items;
-}
-
-const sectionOf = (question) => (question.section === "REAP" ? "REAP" : "SUPR");
 const topicKey = (topic) => String(topic || "").trim().toLowerCase();
 
 /** Questions this student may practise: those in live tests they can access. */
@@ -413,37 +410,6 @@ function filterBySubject(pool, subject) {
   }
   const needle = topicKey(subject);
   return pool.filter((q) => topicKey(q.topic).includes(needle));
-}
-
-/**
- * Splits a paper's minutes between its sections by question count. A section with no
- * questions gets 0 (the session then skips it); each present section gets at least a minute.
- */
-function splitPracticeMinutes(totalMinutes, counts) {
-  if (!counts.SUPR) return { SUPR: 0, REAP: totalMinutes };
-  if (!counts.REAP) return { SUPR: totalMinutes, REAP: 0 };
-  const total = Math.max(2, totalMinutes);
-  const supr = Math.min(total - 1, Math.max(1, Math.round((total * counts.SUPR) / (counts.SUPR + counts.REAP))));
-  return { SUPR: supr, REAP: total - supr };
-}
-
-function practiceTestView(test) {
-  return {
-    id: String(test._id),
-    title: test.title,
-    subtitle: test.subtitle,
-    series: test.series,
-    isPractice: true,
-    isFree: true,
-    status: "live",
-    untimed: Boolean(test.untimed),
-    createdBy: String(test.ownerUserId),
-    questionIds: [],
-    questionCount: Array.isArray(test.questionIds) ? test.questionIds.length : 0,
-    sectionDurations: test.sectionDurations,
-    durationMinutes: test.durationMinutes,
-    createdAt: test.createdAt,
-  };
 }
 
 /** The student's own practice papers, newest first, so they follow the account across devices. */
@@ -501,39 +467,6 @@ async function getPracticeOptions(req, res, next) {
     next(err);
   }
 }
-
-/** Saves a private practice paper: SUPR first, then REAP, minutes split by question count. */
-async function createPracticePaper(ownerUserId, selected, label, timerMinutes) {
-  selected.sort((a, b) => (sectionOf(a) === sectionOf(b) ? 0 : sectionOf(a) === "SUPR" ? -1 : 1));
-  const counts = { SUPR: 0, REAP: 0 };
-  selected.forEach((q) => { counts[sectionOf(q)] += 1; });
-  const untimed = timerMinutes === 0;
-  const totalMinutes = untimed ? UNTIMED_PRACTICE_MINUTES : timerMinutes;
-  const sectionDurations = splitPracticeMinutes(totalMinutes, counts);
-  const questionWord = selected.length === 1 ? "Question" : "Questions";
-  return Test.create({
-    title: `Practice: ${label}`.slice(0, 120),
-    subtitle: `${selected.length} ${questionWord} • ${untimed ? "Untimed" : `${totalMinutes} Mins`}`,
-    series: "Practice",
-    type: "practice",
-    isFree: true,
-    isPractice: true,
-    status: "practice",
-    untimed,
-    ownerUserId,
-    sectionDurations,
-    durationMinutes: sectionDurations.SUPR + sectionDurations.REAP,
-    questionIds: selected.map((q) => q._id),
-  });
-}
-
-async function freePracticeLimitReached(req, isAdmin, entitledSeasonIds) {
-  if (isAdmin || entitledSeasonIds.size > 0) return false;
-  const used = await Test.countDocuments({ ownerUserId: req.auth.userId, status: "practice" });
-  return used >= FREE_PRACTICE_LIMIT;
-}
-
-const PRACTICE_LIMIT_ERROR = { error: "Free accounts include one custom practice session. Buy the test series for unlimited practice.", code: "PRACTICE_LIMIT" };
 
 // ---------------------------------------------------------------------------
 // Mistake practice: questions whose latest answer (in any mock or practice paper) was wrong

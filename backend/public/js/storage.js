@@ -67,6 +67,7 @@
     state.db.reminders = Array.isArray(state.db.reminders) ? state.db.reminders : [];
     state.db.appConfig = Object.assign({ ugeeExamDate: null, featuredTestId: "", noticeTitle: "", noticeBody: "" }, state.db.appConfig || {});
     state.db.bookmarks = state.db.bookmarks || {};
+    state.db.bookmarksMigrated = state.db.bookmarksMigrated || {};
     // Study materials now live in Google Drive and are fetched per folder; drop old caches.
     delete state.db.studyMaterials;
     delete state.db.legacyStudyMaterials;
@@ -91,6 +92,8 @@
   function clearSession() {
     state.session = { user: null };
     saveState();
+    // Never keep (or show) one user's bookmarks after sign-out; unsent changes stay queued.
+    if (typeof bmOnSignOut === "function") bmOnSignOut();
   }
 
   function isAdmin(user) {
@@ -586,6 +589,8 @@
     if (!state.session.user) {
       return { changed: false };
     }
+    // Bookmarks sync in the background (throttled); sign-in never waits for them.
+    bmStart(false);
     return isAdmin(state.session.user) ? refreshAdminData() : refreshStudentData();
   }
 
@@ -2133,37 +2138,1054 @@
     return api("/api/admin/audit-logs" + (q ? "?" + q : ""), { method: "GET" });
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // Bookmarks: account-backed (/api/bookmarks), offline-first.
+  //
+  // Model: `base` is the server's list as last seen (mirrored to localStorage per user for
+  // instant first paint and offline use). `queue` holds the user's unsynced changes (persisted
+  // per user). What the UI sees is base with the queue replayed on top, so every change shows
+  // at once and survives reloads; the queue flushes in order when online. On refetch the
+  // server wins and only the still-queued changes are replayed. Old browser-only bookmarks
+  // (state.db.bookmarks[userId]) keep showing until /api/bookmarks/import confirms them.
+  // Only the signed-in user's bookmarks are ever loaded, shown or sent.
+  // ---------------------------------------------------------------------------------------------
+  var BM_CACHE_PREFIX = "aceiiit.bookmarks.v2.";
+  var BM_QUEUE_PREFIX = "aceiiit.bookmarks.queue.v2.";
+  var BM_LOCK_PREFIX = "aceiiit.bookmarks.lock.v2.";
+  var BM_REFRESH_MIN_MS = 30 * 1000;
+  var BM_IMPORT_CHUNK = 200;
+  var BM_IMPORT_CHUNK_BYTES = 1500 * 1024;
+  var BM_REASONS = ["silly", "concept", "formula", "tricky", "revisit"];
+  var BM_SRS_DAYS = [0, 1, 3, 7, 14, 30];
+  var BM_DAY_MS = 24 * 60 * 60 * 1000;
+  var BM_IST_OFFSET_MS = 330 * 60 * 1000;
+  var BM_OBJECT_ID = /^[a-f0-9]{24}$/i;
+  var bmTabId = "t" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+  var bm = {
+    userId: null,
+    base: [],
+    lastSyncedAt: null,
+    queue: [],
+    items: [],
+    view: null,
+    listeners: [],
+    waiters: {},
+    trash: {},
+    chain: Promise.resolve(),
+    retryTimer: null,
+    backoffMs: 0,
+    saveTimer: null,
+    offline: false,
+    lastError: null,
+    lastRefreshAt: 0,
+    migrating: false,
+    serverOffsetMs: 0,
+  };
+
+  function bmSessionUserId() {
+    return state.session.user && state.session.user.id ? String(state.session.user.id) : null;
+  }
+
+  function bmNow() {
+    return Date.now() + bm.serverOffsetMs;
+  }
+
+  function bmOpId() {
+    return "bm" + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+  }
+
+  function bmLoadQueue(userId) {
+    var q = loadJson(BM_QUEUE_PREFIX + userId, []);
+    return Array.isArray(q) ? q.filter(function (op) { return op && op.opId && op.type; }) : [];
+  }
+
+  function bmSaveQueue(userId, queue) {
+    try {
+      if (queue.length) saveJson(BM_QUEUE_PREFIX + userId, queue);
+      else localStorage.removeItem(BM_QUEUE_PREFIX + userId);
+    } catch (_err) {
+      // Storage full: the queue still lives in memory for this tab.
+    }
+  }
+
+  /** Read-modify-write of the persisted queue in one synchronous step (other tabs share it). */
+  function bmMutateQueue(fn) {
+    if (!bm.userId) return;
+    var queue = bmLoadQueue(bm.userId);
+    queue = fn(queue) || queue;
+    bmSaveQueue(bm.userId, queue);
+    bm.queue = queue;
+  }
+
+  function bmWriteBase() {
+    if (bm.saveTimer) { window.clearTimeout(bm.saveTimer); bm.saveTimer = null; }
+    if (!bm.userId) return;
+    try {
+      saveJson(BM_CACHE_PREFIX + bm.userId, { items: bm.base, lastSyncedAt: bm.lastSyncedAt });
+    } catch (_err) {
+      // Storage full: the mirror is only a cache; the server keeps the bookmarks.
+      try { localStorage.removeItem(BM_CACHE_PREFIX + bm.userId); } catch (_e) { /* ignore */ }
+    }
+  }
+
+  function bmScheduleBaseWrite() {
+    if (bm.saveTimer) window.clearTimeout(bm.saveTimer);
+    bm.saveTimer = window.setTimeout(bmWriteBase, 300);
+  }
+
+  /** Points the in-memory store at this user (loading their mirror + queue). False if not signed in as them. */
+  function bmEnsure(userId) {
+    var current = bmSessionUserId();
+    if (!userId || !current || String(userId) !== current) return false;
+    if (bm.userId === current) return true;
+    bmResetMemory();
+    bm.userId = current;
+    var cached = loadJson(BM_CACHE_PREFIX + current, null);
+    bm.base = cached && Array.isArray(cached.items) ? cached.items.map(bmNormalize).filter(Boolean) : [];
+    bm.lastSyncedAt = cached && cached.lastSyncedAt ? cached.lastSyncedAt : null;
+    bm.queue = bmLoadQueue(current);
+    bmRecompute(false);
+    return true;
+  }
+
+  function bmResetMemory() {
+    if (bm.retryTimer) window.clearTimeout(bm.retryTimer);
+    if (bm.saveTimer) { window.clearTimeout(bm.saveTimer); bmWriteBase(); }
+    Object.keys(bm.waiters).forEach(function (opId) {
+      var err = new Error("Signed out before this bookmark change was sent. It will be sent next time you sign in.");
+      err.code = "SIGNED_OUT";
+      bm.waiters[opId].reject(err);
+    });
+    bm.userId = null;
+    bm.base = [];
+    bm.queue = [];
+    bm.items = [];
+    bm.view = null;
+    bm.waiters = {};
+    bm.trash = {};
+    bm.retryTimer = null;
+    bm.backoffMs = 0;
+    bm.lastSyncedAt = null;
+    bm.lastError = null;
+    bm.lastRefreshAt = 0;
+    bm.offline = false;
+  }
+
+  /** Sign-out: forget this user's bookmarks in memory and drop the mirror (unsent changes stay queued). */
+  function bmOnSignOut() {
+    var userId = bm.userId;
+    bmResetMemory();
+    if (userId) {
+      try { localStorage.removeItem(BM_CACHE_PREFIX + userId); } catch (_err) { /* ignore */ }
+    }
+    bmNotify(userId);
+  }
+
+  function bmNotify(userId) {
+    bm.listeners.slice().forEach(function (fn) {
+      try { fn({ userId: userId || bm.userId }); } catch (_err) { /* a listener's bug must not break sync */ }
+    });
+  }
+
+  function bmStr(value, max) {
+    return typeof value === "string" ? value.slice(0, max) : (value === null || value === undefined ? "" : String(value).slice(0, max));
+  }
+
+  function bmNumOrNull(value) {
+    if (value === null || value === undefined || value === "") return null;
+    var n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  /** The normalized bookmark object every list/get function returns. */
+  function bmNormalize(raw) {
+    if (!raw || typeof raw !== "object" || !raw.id || !raw.questionId) return null;
+    var s = raw.snapshot || {};
+    var srs = raw.srs || {};
+    return {
+      id: String(raw.id),
+      questionId: String(raw.questionId),
+      seasonId: raw.seasonId || null,
+      snapshot: {
+        section: bmStr(s.section, 10),
+        topic: bmStr(s.topic, 200),
+        prompt: bmStr(s.prompt, 50000),
+        passage: bmStr(s.passage, 100000),
+        options: Array.isArray(s.options) ? s.options.map(function (o) { return bmStr(o, 10000); }) : [],
+        correctOption: bmNumOrNull(s.correctOption),
+        imageUrls: Array.isArray(s.imageUrls) ? s.imageUrls.map(function (u) { return bmStr(u, 2000); }) : [],
+        imageWidths: Array.isArray(s.imageWidths) ? s.imageWidths.map(function (w) { return Number(w) || 0; }) : [],
+        explanation: bmStr(s.explanation, 50000),
+      },
+      sources: Array.isArray(raw.sources) ? raw.sources.map(function (src) {
+        return {
+          attemptId: src && src.attemptId ? String(src.attemptId) : null,
+          testId: src && src.testId ? String(src.testId) : null,
+          testTitle: bmStr(src && src.testTitle, 200),
+          questionNumber: bmNumOrNull(src && src.questionNumber),
+          selectedOption: bmNumOrNull(src && src.selectedOption),
+          status: src && (src.status === "correct" || src.status === "wrong") ? src.status : "skipped",
+          timeSpent: Number(src && src.timeSpent) || 0,
+          marks: bmNumOrNull(src && src.marks),
+          negativeMarks: bmNumOrNull(src && src.negativeMarks),
+          at: (src && src.at) || null,
+        };
+      }) : [],
+      reasons: Array.isArray(raw.reasons) ? raw.reasons.filter(function (r) { return BM_REASONS.indexOf(r) !== -1; }) : [],
+      note: bmStr(raw.note, 1000),
+      collections: Array.isArray(raw.collections) ? raw.collections.map(function (c) { return bmStr(c, 40); }) : [],
+      srs: {
+        box: Number(srs.box) || 0,
+        dueAt: srs.dueAt || null,
+        lastReviewedAt: srs.lastReviewedAt || null,
+        reviews: Number(srs.reviews) || 0,
+        correctStreak: Number(srs.correctStreak) || 0,
+        lapses: Number(srs.lapses) || 0,
+      },
+      masteredAt: raw.masteredAt || null,
+      archivedAt: raw.archivedAt || null,
+      createdAt: raw.createdAt || null,
+      updatedAt: raw.updatedAt || null,
+      pending: !!raw.pending,
+    };
+  }
+
+  function bmFind(list, target) {
+    if (!target) return -1;
+    for (var i = 0; i < list.length; i += 1) {
+      if ((target.id && list[i].id === target.id) || (target.questionId && list[i].questionId === target.questionId)) return i;
+    }
+    return -1;
+  }
+
+  function bmUniq(list) {
+    return list.filter(function (v, i) { return list.indexOf(v) === i; });
+  }
+
+  function bmStartOfTomorrowIst(ms) {
+    var local = ms + BM_IST_OFFSET_MS;
+    return new Date(Math.floor(local / BM_DAY_MS) * BM_DAY_MS + BM_DAY_MS - BM_IST_OFFSET_MS).toISOString();
+  }
+
+  /** Same Leitner step as the server (controllers/bookmarkController.js nextSrs). */
+  function bmNextSrs(srs, result, ms) {
+    var box = Math.min(5, Math.max(0, Number(srs && srs.box) || 0));
+    var reviews = (Number(srs && srs.reviews) || 0) + 1;
+    var at = new Date(ms).toISOString();
+    if (result === "again") {
+      return { box: 1, dueAt: bmStartOfTomorrowIst(ms), lastReviewedAt: at, reviews: reviews, correctStreak: 0, lapses: (Number(srs && srs.lapses) || 0) + 1 };
+    }
+    var next = Math.min(5, box + 1);
+    return { box: next, dueAt: new Date(ms + BM_SRS_DAYS[next] * BM_DAY_MS).toISOString(), lastReviewedAt: at, reviews: reviews, correctStreak: (Number(srs && srs.correctStreak) || 0) + 1, lapses: Number(srs && srs.lapses) || 0 };
+  }
+
+  function bmApplyPatch(item, patch, at) {
+    if (Array.isArray(patch.reasons)) item.reasons = bmUniq(patch.reasons);
+    if (patch.note !== undefined) item.note = String(patch.note);
+    if (Array.isArray(patch.collections)) item.collections = bmUniq(patch.collections.map(function (c) { return String(c).trim(); }));
+    if (patch.mastered !== undefined) item.masteredAt = patch.mastered ? (item.masteredAt || at) : null;
+    if (patch.archived !== undefined) item.archivedAt = patch.archived ? (item.archivedAt || at) : null;
+  }
+
+  /** Optimistically applies one queued change to the list (mutates it). */
+  function bmApplyOp(list, op) {
+    var at = op.at || nowIso();
+    var idx;
+    var item;
+    if (op.type === "save") {
+      idx = bmFind(list, { questionId: op.questionId });
+      if (idx === -1) {
+        if (!op.local) return;
+        item = bmNormalize(op.local);
+        list.push(item);
+      } else {
+        item = list[idx];
+        if (op.attemptId && !item.sources.some(function (s) { return s.attemptId === op.attemptId; }) && op.local && op.local.sources) {
+          item.sources = item.sources.concat(op.local.sources);
+        }
+      }
+      if (op.reasons) item.reasons = bmUniq(item.reasons.concat(op.reasons));
+      if (op.note !== undefined) item.note = op.note;
+    } else if (op.type === "update") {
+      idx = bmFind(list, op.target);
+      if (idx === -1) return;
+      item = list[idx];
+      bmApplyPatch(item, op.patch || {}, at);
+    } else if (op.type === "review") {
+      idx = bmFind(list, op.target);
+      if (idx === -1) return;
+      item = list[idx];
+      item.srs = bmNextSrs(item.srs, op.result, Date.parse(at) || bmNow());
+    } else if (op.type === "delete") {
+      idx = bmFind(list, op.target);
+      if (idx !== -1) list.splice(idx, 1);
+      return;
+    } else if (op.type === "restore") {
+      if (bmFind(list, op.target) === -1 && op.local) list.push(bmNormalize(op.local));
+      idx = bmFind(list, op.target);
+      if (idx === -1) return;
+      item = list[idx];
+    } else if (op.type === "bulk") {
+      (op.targets || []).forEach(function (target) {
+        var i = bmFind(list, target);
+        if (op.op === "restore") {
+          if (i === -1 && target.local) { list.push(bmNormalize(target.local)); i = list.length - 1; }
+          if (i !== -1) list[i].pending = true;
+          return;
+        }
+        if (i === -1) return;
+        var it = list[i];
+        if (op.op === "delete") { list.splice(i, 1); return; }
+        if (op.op === "addReason") it.reasons = bmUniq(it.reasons.concat([op.value]));
+        if (op.op === "removeReason") it.reasons = it.reasons.filter(function (r) { return r !== op.value; });
+        if (op.op === "addCollection" && it.collections.length < 20) it.collections = bmUniq(it.collections.concat([String(op.value).trim()]));
+        if (op.op === "removeCollection") it.collections = it.collections.filter(function (c) { return c !== String(op.value).trim(); });
+        if (op.op === "master") bmApplyPatch(it, { mastered: true }, at);
+        if (op.op === "unmaster") bmApplyPatch(it, { mastered: false }, at);
+        if (op.op === "archive") bmApplyPatch(it, { archived: true }, at);
+        if (op.op === "unarchive") bmApplyPatch(it, { archived: false }, at);
+        it.pending = true;
+        it.updatedAt = at;
+      });
+      return;
+    } else {
+      return;
+    }
+    if (item) {
+      item.pending = true;
+      item.updatedAt = at;
+    }
+  }
+
+  function bmRecompute(notify) {
+    var list = bm.base.map(function (b) { return Object.assign({}, b, { pending: false }); });
+    bm.queue.forEach(function (op) {
+      try { bmApplyOp(list, op); } catch (_err) { /* a malformed op must not hide the rest */ }
+    });
+    bm.items = list;
+    bm.view = null;
+    if (notify !== false) bmNotify();
+  }
+
+  function bmUpsertBase(docs) {
+    (docs || []).forEach(function (doc) {
+      var item = bmNormalize(doc);
+      if (!item) return;
+      bm.base = bm.base.filter(function (b) { return b.id !== item.id && b.questionId !== item.questionId; });
+      bm.base.push(item);
+    });
+  }
+
+  function bmRemoveBase(ids) {
+    var drop = {};
+    (ids || []).forEach(function (id) { drop[String(id)] = true; });
+    bm.base = bm.base.filter(function (b) { return !drop[b.id]; });
+  }
+
+  // ---- Legacy (browser-only) bookmarks -----------------------------------------------------------
+  function bmLegacyList(userId) {
+    var list = state.db.bookmarks && state.db.bookmarks[userId];
+    return Array.isArray(list) ? list.filter(function (b) { return b && typeof b === "object"; }) : [];
+  }
+
+  function bmIsMigrated(userId) {
+    return !bmLegacyList(userId).length || !!(state.db.bookmarksMigrated && state.db.bookmarksMigrated[userId]);
+  }
+
+  /** Legacy items not (yet) on the server, shown as pending bookmarks so nothing disappears. */
+  function bmLegacyAsItems(userId) {
+    if (bmIsMigrated(userId)) return [];
+    return bmLegacyList(userId).map(function (b, index) {
+      var qid = bmStr(b.id, 100);
+      return {
+        id: "legacy-local:" + (qid || index),
+        questionId: qid,
+        seasonId: null,
+        snapshot: {
+          section: bmStr(b.section, 10),
+          topic: bmStr(b.topic, 200),
+          prompt: bmStr(b.prompt, 50000),
+          passage: bmStr(b.passage, 100000),
+          options: Array.isArray(b.options) ? b.options.map(function (o) { return bmStr(o, 10000); }) : [],
+          correctOption: bmNumOrNull(b.correctOption),
+          imageUrls: Array.isArray(b.imageUrls) ? b.imageUrls.map(function (u) { return bmStr(u, 2000); }) : [],
+          imageWidths: Array.isArray(b.imageWidths) ? b.imageWidths.map(function (w) { return Number(w) || 0; }) : [],
+          explanation: bmStr(b.explanation, 50000),
+        },
+        sources: [{ attemptId: b.attemptId ? String(b.attemptId) : null, testId: b.testId ? String(b.testId) : null, testTitle: bmStr(b.testTitle, 200), questionNumber: bmNumOrNull(b.questionNumber), selectedOption: null, status: "skipped", timeSpent: 0, marks: null, negativeMarks: null, at: b.createdAt || null }],
+        reasons: [],
+        note: "",
+        collections: [],
+        srs: { box: 0, dueAt: null, lastReviewedAt: null, reviews: 0, correctStreak: 0, lapses: 0 },
+        masteredAt: null,
+        archivedAt: null,
+        createdAt: b.createdAt || null,
+        updatedAt: b.createdAt || null,
+        pending: true,
+        legacy: true,
+      };
+    });
+  }
+
+  /** Every bookmark the UI should show: synced + queued + not-yet-imported legacy ones. */
+  function bmView(userId) {
+    if (bm.view && bm.view.userId === userId) return bm.view.items;
+    var items = bm.items.slice();
+    var known = {};
+    items.forEach(function (b) { known[b.questionId] = true; });
+    bmLegacyAsItems(userId).forEach(function (b) {
+      if (!b.questionId || !known[b.questionId]) items.push(b);
+    });
+    items.sort(function (a, b) { return String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")); });
+    bm.view = { userId: userId, items: items };
+    return items;
+  }
+
+  function bmImportChunks(items) {
+    var chunks = [];
+    var current = [];
+    var bytes = 0;
+    items.forEach(function (item) {
+      var size = JSON.stringify(item).length;
+      if (current.length && (current.length >= BM_IMPORT_CHUNK || bytes + size > BM_IMPORT_CHUNK_BYTES)) {
+        chunks.push(current);
+        current = [];
+        bytes = 0;
+      }
+      current.push(item);
+      bytes += size;
+    });
+    if (current.length) chunks.push(current);
+    return chunks;
+  }
+
+  /** One-time import of browser-only bookmarks. Marked migrated only after every chunk is accepted. */
+  async function bmMigrate(userId) {
+    if (bmIsMigrated(userId) || bm.migrating) return;
+    bm.migrating = true;
+    try {
+      var legacy = bmLegacyList(userId);
+      var chunks = bmImportChunks(legacy);
+      for (var i = 0; i < chunks.length; i += 1) {
+        if (bmSessionUserId() !== userId) return;
+        var res = await api("/api/bookmarks/import", { method: "POST", body: JSON.stringify({ items: chunks[i] }) });
+        if (bm.userId === userId) bmUpsertBase(res && res.bookmarks);
+      }
+      if (bmSessionUserId() !== userId) return;
+      // Only the items that were sent are dropped (by identity); anything else stays.
+      state.db.bookmarks[userId] = bmLegacyList(userId).filter(function (b) { return legacy.indexOf(b) === -1; });
+      if (!state.db.bookmarks[userId].length) {
+        delete state.db.bookmarks[userId];
+        state.db.bookmarksMigrated = state.db.bookmarksMigrated || {};
+        state.db.bookmarksMigrated[userId] = nowIso();
+      }
+      saveState();
+    } finally {
+      bm.migrating = false;
+    }
+  }
+
+  // ---- Sending queued changes -------------------------------------------------------------------
+  function bmRun(task) {
+    var run = bm.chain.then(task, task);
+    bm.chain = run.catch(function () {});
+    return run;
+  }
+
+  /** Cross-tab lock so two open tabs don't send the same queued change twice. */
+  function bmTakeLock(userId) {
+    var key = BM_LOCK_PREFIX + userId;
+    try {
+      var lock = loadJson(key, null);
+      if (lock && lock.tab !== bmTabId && Number(lock.until) > Date.now()) return false;
+      saveJson(key, { tab: bmTabId, until: Date.now() + 15000 });
+      var check = loadJson(key, null);
+      return !!check && check.tab === bmTabId;
+    } catch (_err) {
+      return true;
+    }
+  }
+
+  function bmReleaseLock(userId) {
+    try {
+      var lock = loadJson(BM_LOCK_PREFIX + userId, null);
+      if (lock && lock.tab === bmTabId) localStorage.removeItem(BM_LOCK_PREFIX + userId);
+    } catch (_err) { /* ignore */ }
+  }
+
+  function bmServerId(target) {
+    var list = bm.base;
+    var idx = bmFind(list, target && target.id && BM_OBJECT_ID.test(target.id) ? { id: target.id } : null);
+    if (idx === -1 && target && target.questionId) idx = bmFind(list, { questionId: target.questionId });
+    return idx === -1 ? null : list[idx].id;
+  }
+
+  function bmUrl(id, suffix) {
+    return "/api/bookmarks/" + encodeURIComponent(id) + (suffix || "");
+  }
+
+  /** Sends one queued change. Resolves with the server's answer, or null when it no longer applies. */
+  async function bmSend(op) {
+    var post = function (url, body, headers) {
+      return api(url, { method: "POST", body: JSON.stringify(body || {}), headers: headers || {} });
+    };
+    var id;
+    if (op.type === "save") {
+      if (op.importItem) {
+        var imported = await post("/api/bookmarks/import", { items: [op.importItem] });
+        bmUpsertBase(imported && imported.bookmarks);
+        return imported;
+      }
+      var body = { questionId: op.questionId, attemptId: op.attemptId };
+      if (op.reasons) body.reasons = op.reasons;
+      if (op.note !== undefined) body.note = op.note;
+      var saved = await post("/api/bookmarks", body);
+      bmUpsertBase([saved.bookmark]);
+      return saved;
+    }
+    if (op.type === "fromAttempt") {
+      var bulkSaved = await post("/api/bookmarks/from-attempt", { attemptId: op.attemptId, status: op.status });
+      bmUpsertBase(bulkSaved && bulkSaved.bookmarks);
+      return bulkSaved;
+    }
+    if (op.type === "bulk") {
+      var ids = (op.targets || []).map(function (t) {
+        if (op.op === "restore") return t.id && BM_OBJECT_ID.test(t.id) ? t.id : bmServerId(t);
+        return bmServerId(t);
+      }).filter(Boolean);
+      if (!ids.length) return null;
+      var bulk = await post("/api/bookmarks/bulk", op.value !== undefined ? { ids: ids, op: op.op, value: op.value } : { ids: ids, op: op.op });
+      if (op.op === "delete") bmRemoveBase(bulk.ids);
+      else bmUpsertBase(bulk.bookmarks);
+      return bulk;
+    }
+    id = op.type === "restore" && op.target && op.target.id && BM_OBJECT_ID.test(op.target.id) ? op.target.id : bmServerId(op.target);
+    if (!id) return null;
+    if (op.type === "update") {
+      var updated = await api(bmUrl(id), { method: "PATCH", body: JSON.stringify(op.patch || {}) });
+      bmUpsertBase([updated.bookmark]);
+      return updated;
+    }
+    if (op.type === "review") {
+      var reviewed = await post(bmUrl(id, "/review"), { result: op.result }, { "Idempotency-Key": op.opId });
+      bmUpsertBase([reviewed.bookmark]);
+      return reviewed;
+    }
+    if (op.type === "delete") {
+      var deleted = await api(bmUrl(id), { method: "DELETE" });
+      bmRemoveBase([id]);
+      return deleted;
+    }
+    if (op.type === "restore") {
+      var restored = await post(bmUrl(id, "/restore"), {});
+      bmUpsertBase([restored.bookmark]);
+      return restored;
+    }
+    return null;
+  }
+
+  function bmIsRetryable(err) {
+    var status = err && err.status;
+    if (!status) return true; // network failure / offline
+    if (status === 408 || status === 429 || status >= 500) return true;
+    return status === 409 && (err.code === "IDEMPOTENCY_IN_PROGRESS" || err.code === "REVIEW_CONFLICT");
+  }
+
+  function bmScheduleRetry() {
+    if (bm.retryTimer) window.clearTimeout(bm.retryTimer);
+    bm.backoffMs = Math.min(60000, bm.backoffMs ? bm.backoffMs * 2 : 2000);
+    bm.retryTimer = window.setTimeout(function () {
+      bm.retryTimer = null;
+      bmFlush();
+    }, bm.backoffMs + Math.floor(Math.random() * 500));
+  }
+
+  function bmSettle(opId, ok, value) {
+    var waiter = bm.waiters[opId];
+    if (!waiter) return;
+    delete bm.waiters[opId];
+    if (ok) waiter.resolve(value);
+    else waiter.reject(value);
+  }
+
+  /** Sends queued changes in order. Stops (and retries later) on network/server trouble. */
+  function bmFlush() {
+    return bmRun(async function () {
+      var userId = bm.userId;
+      if (!userId || bmSessionUserId() !== userId) return;
+      bmMutateQueue(function (q) { return q; });
+      if (!bm.queue.length) return;
+      if (!bmTakeLock(userId)) {
+        bmScheduleRetry();
+        return;
+      }
+      var needsRefresh = false;
+      try {
+        while (bm.queue.length) {
+          // Never send one user's queue under another user's session.
+          if (bm.userId !== userId || bmSessionUserId() !== userId) return;
+          var op = bm.queue[0];
+          var result;
+          try {
+            result = await bmSend(op);
+          } catch (err) {
+            if (err && err.status === 401) return;
+            if (bmIsRetryable(err)) {
+              bm.offline = !err.status;
+              bm.lastError = err.message || "Sync failed";
+              bmRecompute();
+              bmScheduleRetry();
+              return;
+            }
+            // A review-page Save the server can't build from the attempt: keep the student's own
+            // copy through the import path instead of losing it.
+            if (op.type === "save" && op.payload && !op.importItem && err.code !== "BOOKMARK_LIMIT") {
+              bmMutateQueue(function (q) {
+                q.forEach(function (o) { if (o.opId === op.opId) o.importItem = o.payload; });
+                return q;
+              });
+              continue;
+            }
+            // Refused by the server (validation, not found, limit): drop it, server wins.
+            bm.lastError = err.message || "Bookmark change refused";
+            needsRefresh = true;
+            bmMutateQueue(function (q) { return q.filter(function (o) { return o.opId !== op.opId; }); });
+            bmRecompute();
+            bmSettle(op.opId, false, err);
+            continue;
+          }
+          bm.offline = false;
+          bm.backoffMs = 0;
+          bmMutateQueue(function (q) { return q.filter(function (o) { return o.opId !== op.opId; }); });
+          bmScheduleBaseWrite();
+          bmRecompute();
+          bmSettle(op.opId, true, result);
+          try { saveJson(BM_LOCK_PREFIX + userId, { tab: bmTabId, until: Date.now() + 15000 }); } catch (_err) { /* ignore */ }
+        }
+      } finally {
+        bmReleaseLock(userId);
+      }
+      if (needsRefresh) bm.lastRefreshAt = 0;
+    });
+  }
+
+  /** Queues a change, applies it at once, and starts sending. Resolves when the server confirms. */
+  function bmEnqueue(op) {
+    op.opId = op.opId || bmOpId();
+    op.at = op.at || new Date(bmNow()).toISOString();
+    bmMutateQueue(function (q) { q.push(op); return q; });
+    bmRecompute();
+    var promise = new Promise(function (resolve, reject) {
+      bm.waiters[op.opId] = { resolve: resolve, reject: reject };
+    });
+    if (typeof navigator !== "undefined" && navigator.onLine === false) bm.offline = true;
+    else bmFlush();
+    return promise;
+  }
+
+  /** Fetches the server list (after sending queued changes). Server wins; queued changes are replayed. */
+  function bmRefresh(userId) {
+    return bmRun(async function () {
+      if (!bm.userId || bm.userId !== userId || bmSessionUserId() !== userId) return;
+      var data = await api("/api/bookmarks?includeArchived=1", { method: "GET" });
+      if (bm.userId !== userId || bmSessionUserId() !== userId) return;
+      var serverMs = Date.parse(data && data.serverNow);
+      if (Number.isFinite(serverMs)) bm.serverOffsetMs = serverMs - Date.now();
+      bm.base = (data && Array.isArray(data.bookmarks) ? data.bookmarks : []).map(bmNormalize).filter(Boolean);
+      bm.lastSyncedAt = nowIso();
+      bm.lastRefreshAt = Date.now();
+      bm.offline = false;
+      bmMutateQueue(function (q) { return q; });
+      bmWriteBase();
+      bmRecompute();
+    });
+  }
+
+  /** Called after sign-in / session restore: load the mirror, import legacy items, send queue, refetch. */
+  function bmStart(force) {
+    var userId = bmSessionUserId();
+    if (!userId || !bmEnsure(userId)) return Promise.resolve();
+    if (!force && bm.lastRefreshAt && Date.now() - bm.lastRefreshAt < BM_REFRESH_MIN_MS) return Promise.resolve();
+    bm.lastRefreshAt = Date.now();
+    return bmMigrate(userId)
+      .catch(function (err) { bm.lastError = (err && err.message) || "Could not import saved bookmarks"; })
+      .then(function () { return bmFlush(); })
+      .then(function () { return bmRefresh(userId); })
+      .catch(function (err) {
+        bm.lastRefreshAt = 0;
+        bm.offline = !(err && err.status);
+        bm.lastError = (err && err.message) || "Could not load bookmarks";
+        bmNotify();
+      });
+  }
+
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("online", function () {
+      bm.offline = false;
+      bm.backoffMs = 0;
+      bmStart(true);
+    });
+    window.addEventListener("offline", function () {
+      bm.offline = true;
+      bmNotify();
+    });
+    window.addEventListener("pagehide", function () {
+      if (bm.saveTimer) bmWriteBase();
+    });
+    // Another tab changed this user's bookmarks: pick up its mirror and queue.
+    window.addEventListener("storage", function (event) {
+      if (!bm.userId || !event || !event.key) return;
+      if (event.key === BM_QUEUE_PREFIX + bm.userId) {
+        bm.queue = bmLoadQueue(bm.userId);
+        bmRecompute();
+      } else if (event.key === BM_CACHE_PREFIX + bm.userId) {
+        var cached = loadJson(BM_CACHE_PREFIX + bm.userId, null);
+        if (cached && Array.isArray(cached.items)) {
+          bm.base = cached.items.map(bmNormalize).filter(Boolean);
+          bm.lastSyncedAt = cached.lastSyncedAt || bm.lastSyncedAt;
+          bmRecompute();
+        }
+      } else if (event.key === LOCAL_DB_KEY) {
+        var db = loadJson(LOCAL_DB_KEY, {});
+        state.db.bookmarks = (db && db.bookmarks) || {};
+        state.db.bookmarksMigrated = (db && db.bookmarksMigrated) || {};
+        bm.view = null;
+        bmNotify();
+      }
+    });
+  }
+
+  function bmRequireUser(userId) {
+    if (!bmEnsure(userId)) {
+      var err = new Error("Sign in to use bookmarks.");
+      err.code = "NOT_SIGNED_IN";
+      return err;
+    }
+    return null;
+  }
+
+  function bmTarget(id) {
+    var key = String(id || "");
+    var idx = bmFind(bm.items, { id: key });
+    if (idx === -1) return null;
+    return { id: bm.items[idx].id, questionId: bm.items[idx].questionId };
+  }
+
+  function bmNotFound() {
+    var err = new Error("Bookmark not found (it may not be synced yet).");
+    err.code = "BOOKMARK_NOT_FOUND";
+    return err;
+  }
+
+  /** Flat shape for the current Resources > Bookmarks tab (kept until the new UI replaces it). */
+  function bmFlat(item) {
+    var src = item.sources.length ? item.sources[item.sources.length - 1] : {};
+    var s = item.snapshot;
+    return {
+      id: item.legacy && !item.questionId ? "" : item.questionId,
+      bookmarkId: item.id,
+      section: s.section,
+      topic: s.topic,
+      prompt: s.prompt,
+      passage: s.passage,
+      options: s.options.slice(),
+      correctOption: s.correctOption,
+      imageUrls: s.imageUrls.slice(),
+      imageWidths: s.imageWidths.slice(),
+      explanation: s.explanation,
+      questionNumber: src.questionNumber || null,
+      testTitle: src.testTitle || "",
+      attemptId: src.attemptId || "",
+      testId: src.testId || "",
+      createdAt: item.createdAt,
+      pending: !!item.pending,
+    };
+  }
+
+  /**
+   * Legacy flat list for the current Resources > Bookmarks tab, oldest first (the tab reverses
+   * it). Each object: {id (= question id), bookmarkId, section, topic, prompt, passage, options,
+   * correctOption, imageUrls, imageWidths, explanation, questionNumber, testTitle, attemptId,
+   * testId, createdAt, pending}. Archived bookmarks are left out. Synchronous.
+   */
   function getBookmarks(userId) {
-    if (!userId) return [];
-    return clone(state.db.bookmarks[userId] || []);
+    if (!bmEnsure(userId)) return [];
+    return bmView(String(userId))
+      .filter(function (b) { return !b.archivedAt; })
+      .slice()
+      .sort(function (a, b) { return String(a.createdAt || "").localeCompare(String(b.createdAt || "")); })
+      .map(bmFlat);
   }
 
-  function addBookmark(userId, bookmarkData) {
-    if (!userId) return false;
-    state.db.bookmarks[userId] = state.db.bookmarks[userId] || [];
-    var existingIdx = state.db.bookmarks[userId].findIndex(function(b) { return b.id === bookmarkData.id; });
-    if (existingIdx !== -1) return true;
-    
-    state.db.bookmarks[userId].push(Object.assign({ createdAt: nowIso() }, bookmarkData));
-    saveState();
-    return true;
-  }
-
-  function removeBookmark(userId, questionId) {
-    if (!userId) return false;
-    if (!state.db.bookmarks[userId]) return false;
-    // Bookmarks saved before review cards carried the question id have no id; they render with
-    // an empty data-qid, so an empty key removes them.
-    var key = String(questionId || "");
-    state.db.bookmarks[userId] = state.db.bookmarks[userId].filter(function(b) { return String(b.id || "") !== key; });
-    saveState();
-    return true;
-  }
-
+  /** Synchronous: is this question bookmarked (including unsynced and not-yet-imported ones)? */
   function hasBookmark(userId, questionId) {
-    if (!userId) return false;
-    if (!state.db.bookmarks[userId]) return false;
-    return state.db.bookmarks[userId].some(function(b) { return b.id === questionId; });
+    if (!questionId || !bmEnsure(userId)) return false;
+    var key = String(questionId);
+    // A save the server refused is kept via import under "legacy:<qid>": still the same question.
+    return bmView(String(userId)).some(function (b) { return b.questionId === key || b.questionId === "legacy:" + key; });
+  }
+
+  /**
+   * The review page's Save. Synchronous: shows at once, syncs in the background. `payload` is the
+   * review card's data ({id: questionId, attemptId, section, topic, prompt, ...}); the server
+   * builds the real bookmark from the attempt, the payload is only the optimistic copy.
+   */
+  function addBookmark(userId, payload) {
+    if (!payload || !bmEnsure(userId)) return false;
+    var questionId = bmStr(payload.id || payload.questionId, 100);
+    if (questionId && hasBookmark(userId, questionId)) return true;
+    var attemptId = bmStr(payload.attemptId, 40);
+    var at = new Date(bmNow()).toISOString();
+    var local = {
+      id: "local:" + (questionId || bmOpId()),
+      questionId: questionId || "local:" + bmOpId(),
+      snapshot: payload,
+      sources: [{ attemptId: attemptId || null, testId: payload.testId || null, testTitle: payload.testTitle || "", questionNumber: payload.questionNumber || null, status: "skipped", at: at }],
+      createdAt: at,
+      updatedAt: at,
+    };
+    var op = { type: "save", questionId: local.questionId, attemptId: attemptId, local: local, payload: payload };
+    // Without a server attempt (or question id) the server can't build it: keep the copy via import.
+    if (!BM_OBJECT_ID.test(questionId) || !BM_OBJECT_ID.test(attemptId)) op.importItem = payload;
+    bmEnqueue(op).catch(function () { /* surfaced via getBookmarkSyncState().lastError */ });
+    return true;
+  }
+
+  /** The review page's Unsave / the tab's Remove, by question id. Synchronous. */
+  function removeBookmark(userId, questionId) {
+    if (!bmEnsure(userId)) return false;
+    var key = String(questionId || "");
+    var legacy = bmLegacyList(userId);
+    if (legacy.length) {
+      var kept = legacy.filter(function (b) { return String(b.id || "") !== key; });
+      if (kept.length !== legacy.length) {
+        state.db.bookmarks[userId] = kept;
+        saveState();
+        bm.view = null;
+      }
+    }
+    var idx = key ? bmFind(bm.items, { questionId: key }) : -1;
+    if (idx === -1 && key) idx = bmFind(bm.items, { questionId: "legacy:" + key });
+    if (idx !== -1) deleteBookmark(userId, bm.items[idx].id).catch(function () {});
+    else bmNotify();
+    return true;
+  }
+
+  /**
+   * Full normalized bookmarks for this user, newest change first. Synchronous (from cache).
+   * Each: {id, questionId, seasonId, snapshot: {section, topic, prompt, passage, options[],
+   * correctOption, imageUrls[], imageWidths[], explanation}, sources: [{attemptId, testId,
+   * testTitle, questionNumber, selectedOption, status, timeSpent, marks, negativeMarks, at}],
+   * reasons[], note, collections[], srs: {box, dueAt, lastReviewedAt, reviews, correctStreak,
+   * lapses}, masteredAt, archivedAt, createdAt, updatedAt, pending, legacy?}.
+   * @param {string} userId
+   * @param {{includeArchived?: boolean}} [options]
+   */
+  function listBookmarks(userId, options) {
+    if (!bmEnsure(userId)) return [];
+    var includeArchived = !!(options && options.includeArchived);
+    return clone(bmView(String(userId)).filter(function (b) { return includeArchived || !b.archivedAt; }));
+  }
+
+  /** Re-fetches this user's bookmarks from the server (sending queued changes first). */
+  function refreshBookmarks(userId) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    return bmStart(true).then(function () { return listBookmarks(userId, { includeArchived: true }); });
+  }
+
+  /**
+   * Saves (or merges/restores) a bookmark from one of the student's attempts.
+   * @param {string} userId
+   * @param {{questionId: string, attemptId: string, reasons?: string[], note?: string}} input
+   * @returns {Promise<{bookmark: object}>}
+   */
+  function saveBookmark(userId, input) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    var questionId = bmStr(input && input.questionId, 100);
+    var attemptId = bmStr(input && input.attemptId, 40);
+    if (!BM_OBJECT_ID.test(questionId) || !BM_OBJECT_ID.test(attemptId)) {
+      var bad = new Error("Invalid question or attempt.");
+      bad.code = "VALIDATION_FAILED";
+      return Promise.reject(bad);
+    }
+    var at = new Date(bmNow()).toISOString();
+    var op = {
+      type: "save",
+      questionId: questionId,
+      attemptId: attemptId,
+      local: { id: "local:" + questionId, questionId: questionId, snapshot: (input && input.snapshot) || {}, sources: [{ attemptId: attemptId, at: at }], createdAt: at, updatedAt: at },
+    };
+    if (Array.isArray(input.reasons)) op.reasons = input.reasons.filter(function (r) { return BM_REASONS.indexOf(r) !== -1; });
+    if (typeof input.note === "string") op.note = input.note.slice(0, 1000);
+    return bmEnqueue(op);
+  }
+
+  /**
+   * Bookmarks every wrong and/or skipped question of one of the student's attempts.
+   * @param {string} userId
+   * @param {string} attemptId
+   * @param {"wrong"|"skipped"|"wrong+skipped"} status
+   * @returns {Promise<{bookmarks: object[], added: number}>}
+   */
+  function saveWrongFromAttempt(userId, attemptId, status) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    return bmEnqueue({ type: "fromAttempt", attemptId: String(attemptId || ""), status: status || "wrong+skipped" });
+  }
+
+  /**
+   * Edits a bookmark: {reasons?, note?, collections?, mastered?: bool, archived?: bool}.
+   * @returns {Promise<{bookmark: object}>}
+   */
+  function updateBookmark(userId, id, patch) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    var target = bmTarget(id);
+    if (!target) return Promise.reject(bmNotFound());
+    var clean = {};
+    ["reasons", "note", "collections", "mastered", "archived"].forEach(function (key) {
+      if (patch && patch[key] !== undefined) clean[key] = patch[key];
+    });
+    return bmEnqueue({ type: "update", target: target, patch: clean });
+  }
+
+  /**
+   * Spaced-repetition review. Applied at once locally; the server decides the final state.
+   * @param {"again"|"good"} result
+   * @returns {Promise<{bookmark: object, suggestMastered: boolean}>} (resolves with the optimistic
+   *   result and `queued: true` if the device is offline; the review is sent later)
+   */
+  function reviewBookmark(userId, id, result) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    var target = bmTarget(id);
+    if (!target) return Promise.reject(bmNotFound());
+    var promise = bmEnqueue({ type: "review", target: target, result: result === "again" ? "again" : "good" });
+    var idx = bmFind(bm.items, target);
+    var optimistic = idx === -1 ? null : clone(bm.items[idx]);
+    var offlineResult = optimistic ? { bookmark: optimistic, suggestMastered: optimistic.srs.correctStreak >= 3 && !optimistic.masteredAt, queued: true } : null;
+    if (bm.offline && offlineResult) {
+      promise.catch(function () {});
+      return Promise.resolve(offlineResult);
+    }
+    return promise.then(function (res) {
+      return { bookmark: bmNormalize(res && res.bookmark), suggestMastered: !!(res && res.suggestMastered) };
+    });
+  }
+
+  /**
+   * Applies one operation to many bookmarks (ids are bookmark ids, at most 500).
+   * @param {"addReason"|"removeReason"|"addCollection"|"removeCollection"|"master"|"unmaster"|"archive"|"unarchive"|"delete"|"restore"} op
+   * @returns {Promise<{bookmarks?: object[], ids?: string[]}>}
+   */
+  function bulkBookmarks(userId, ids, op, value) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    var targets = (Array.isArray(ids) ? ids : []).slice(0, 500).map(function (id) {
+      if (op === "restore") {
+        var trashed = bm.trash[String(id)];
+        return trashed ? { id: trashed.id, questionId: trashed.questionId, local: trashed } : { id: String(id) };
+      }
+      return bmTarget(id);
+    }).filter(Boolean);
+    if (op === "delete") targets.forEach(function (t) {
+      var idx = bmFind(bm.items, t);
+      if (idx !== -1) bm.trash[bm.items[idx].id] = clone(bm.items[idx]);
+    });
+    if (!targets.length) return Promise.resolve(op === "delete" ? { ids: [] } : { bookmarks: [] });
+    var queued = { type: "bulk", targets: targets, op: op };
+    if (value !== undefined) queued.value = value;
+    return bmEnqueue(queued);
+  }
+
+  /**
+   * Soft-deletes a bookmark (restorable for 30 days; use restoreBookmark for Undo).
+   * @returns {Promise<{ok: true, id: string}>}
+   */
+  function deleteBookmark(userId, id) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    var target = bmTarget(id);
+    if (!target) return Promise.reject(bmNotFound());
+    var idx = bmFind(bm.items, target);
+    if (idx !== -1) bm.trash[bm.items[idx].id] = clone(bm.items[idx]);
+    return bmEnqueue({ type: "delete", target: target });
+  }
+
+  /**
+   * Undoes deleteBookmark (also works for bookmarks deleted on another device, by id).
+   * @returns {Promise<{bookmark: object}>}
+   */
+  function restoreBookmark(userId, id) {
+    var err = bmRequireUser(userId);
+    if (err) return Promise.reject(err);
+    var trashed = bm.trash[String(id)];
+    var target = trashed ? { id: trashed.id, questionId: trashed.questionId } : { id: String(id || "") };
+    return bmEnqueue({ type: "restore", target: target, local: trashed || null });
+  }
+
+  /**
+   * Builds a practice paper from these bookmarks (online only). Same result as
+   * generateMistakePractice: resolves with the new practice test id (open "instructions/<id>").
+   * @param {{ids: string[], count?: number, timerMinutes?: number}} options
+   * @returns {Promise<string>}
+   */
+  async function practiceBookmarks(userId, options) {
+    var err = bmRequireUser(userId);
+    if (err) throw err;
+    var ids = bmUniq((options && Array.isArray(options.ids) ? options.ids : []).map(function (id) {
+      var target = bmTarget(id);
+      return target ? bmServerId(target) : null;
+    }).filter(Boolean));
+    if (!ids.length) {
+      var none = new Error("None of these bookmarks are synced yet. Try again when you're online.");
+      none.code = "BOOKMARKS_NONE";
+      throw none;
+    }
+    var data = await api("/api/bookmarks/practice", {
+      method: "POST",
+      headers: { "Idempotency-Key": bmOpId() },
+      body: JSON.stringify({
+        ids: ids,
+        count: Math.min(60, Math.max(1, Number(options && options.count) || 10)),
+        timerMinutes: Math.min(180, Math.max(0, Number(options && options.timerMinutes) || 0)),
+      }),
+    });
+    var test = Object.assign({}, data.test, { createdBy: userId });
+    state.db.tests = (state.db.tests || []).filter(function (t) { return t.id !== test.id; }).concat([test]);
+    saveState();
+    return test.id;
+  }
+
+  /**
+   * Subscribes to bookmark changes (cache, sync state, other tabs). Synchronous.
+   * @param {function({userId: string}): void} callback
+   * @returns {function(): void} unsubscribe
+   */
+  function onBookmarksChange(callback) {
+    if (typeof callback !== "function") return function () {};
+    bm.listeners.push(callback);
+    return function () {
+      bm.listeners = bm.listeners.filter(function (fn) { return fn !== callback; });
+    };
+  }
+
+  /**
+   * Synchronous sync status: {pending: number of unsent changes, lastSyncedAt: ISO|null,
+   * offline: boolean, migrated: boolean (old browser bookmarks imported), lastError: string|null}.
+   */
+  function getBookmarkSyncState(userId) {
+    if (!bmEnsure(userId)) return { pending: 0, lastSyncedAt: null, offline: false, migrated: true, lastError: null };
+    return {
+      pending: bm.queue.length + (bmIsMigrated(String(userId)) ? 0 : bmLegacyList(String(userId)).length),
+      lastSyncedAt: bm.lastSyncedAt,
+      offline: bm.offline || (typeof navigator !== "undefined" && navigator.onLine === false),
+      migrated: bmIsMigrated(String(userId)),
+      lastError: bm.lastError,
+    };
   }
 
   // Study materials live in the admin's Google Drive; the server is the window onto it.
@@ -2447,6 +3469,18 @@
     addBookmark: addBookmark,
     removeBookmark: removeBookmark,
     hasBookmark: hasBookmark,
+    listBookmarks: listBookmarks,
+    refreshBookmarks: refreshBookmarks,
+    saveBookmark: saveBookmark,
+    saveWrongFromAttempt: saveWrongFromAttempt,
+    updateBookmark: updateBookmark,
+    reviewBookmark: reviewBookmark,
+    bulkBookmarks: bulkBookmarks,
+    deleteBookmark: deleteBookmark,
+    restoreBookmark: restoreBookmark,
+    practiceBookmarks: practiceBookmarks,
+    onBookmarksChange: onBookmarksChange,
+    getBookmarkSyncState: getBookmarkSyncState,
     listMaterials: listMaterials,
     searchMaterials: searchMaterials,
     getDriveStatus: getDriveStatus,

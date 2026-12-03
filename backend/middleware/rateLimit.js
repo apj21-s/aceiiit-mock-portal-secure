@@ -40,6 +40,18 @@ function readLimiter() {
   });
 }
 
+// Bookmark saves/edits/reviews: frequent single clicks, plus bursts when an offline queue flushes.
+function bookmarkWriteLimiter() {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    max: 240,
+    keyGenerator: userOrIpKey,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many bookmark changes. Please wait a moment." },
+  });
+}
+
 function activationLimiter() {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -87,4 +99,4 @@ function loginAccountLimiter() {
   });
 }
 
-module.exports = { authLimiter, loginAccountLimiter, submissionLimiter, readLimiter, activationLimiter, passwordResetLimiter };
+module.exports = { authLimiter, loginAccountLimiter, submissionLimiter, readLimiter, bookmarkWriteLimiter, activationLimiter, passwordResetLimiter };

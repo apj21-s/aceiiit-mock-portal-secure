@@ -85,6 +85,8 @@ async function main() {
         accountPurger.start();
         interpretationWorker.start();
         // Production runs with autoIndex off: warn loudly if required indexes are missing.
+        // Bookmarks are a new, small collection: build its indexes here so no manual step is needed.
+        require("./models/Bookmark").createIndexes().catch((err) => logger.error({ err: err.message }, "bookmark index build failed"));
         require("./services/indexCheck").warnOnMissingIndexes().catch((err) => logger.warn({ err: err.message }, "index check failed"));
         try {
           const { getActiveSeason } = require("./services/seasonService");

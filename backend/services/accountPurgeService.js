@@ -1,5 +1,6 @@
 const Attempt = require("../models/Attempt");
 const AttemptSession = require("../models/AttemptSession");
+const Bookmark = require("../models/Bookmark");
 const Entitlement = require("../models/Entitlement");
 const GoogleCalendarConnection = require("../models/GoogleCalendarConnection");
 const GoogleCalendarEvent = require("../models/GoogleCalendarEvent");
@@ -45,6 +46,7 @@ async function purgeUserCascade(user, actorUserId, { automatic = false } = {}) {
     Entitlement.updateMany({ userId }, { $set: { userId: null } }),
     AttemptSession.deleteMany({ userId }),
     Reminder.deleteMany({ userId }),
+    Bookmark.deleteMany({ userId }),
     MentorMessage.deleteMany({ userId }),
     MentorConversation.deleteMany({ userId }),
     MentorUsage.deleteMany({ userId }),
