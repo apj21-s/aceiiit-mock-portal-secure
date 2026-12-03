@@ -167,7 +167,25 @@ function fakeMentor() {
       return { count: all.length, tag: b.tagName, text: b.innerText.replace(/\s+/g, " ").trim(), label: b.getAttribute("aria-label"), expanded: b.getAttribute("aria-expanded"), fixed: getComputedStyle(b).position, waFloating: document.querySelectorAll("a.support-chat-button, a[href*='wa.me'][class*='float']").length };
     });
     check(button.count === 1 && button.tag === "BUTTON" && button.waFloating === 0, `exactly one floating button, and it's a button (${button.count}, ${button.tag})`);
-    check(/ACEIIIT Mentor/.test(button.text) && /Ask about your performance/.test(button.text), `it reads "ACEIIIT Mentor / Ask about your performance" (${button.text})`);
+    // The subtitle speaks first: personal lines built from the student's results (a student with
+    // no results yet is greeted by name), ending in "Ask about your performance".
+    check(/ACEIIIT Mentor/.test(button.text) && /(Hi .+, I read every mock you take|Ask about your performance)/.test(button.text), `it reads "ACEIIIT Mentor" plus a mentor line (${button.text})`);
+    const thumb = await page.evaluate(() => {
+      const b = document.querySelector(".support-chat-button");
+      const r = b.getBoundingClientRect();
+      const bubble = b.querySelector(".support-chat-copy");
+      return { cap: Boolean(b.querySelector(".ace-buddy .ace-cap .ace-tassel-arrow")), eyes: b.querySelectorAll(".ace-eye-open .ace-pupil").length, mouth: Boolean(b.querySelector(".ace-smile")), mood: b.getAttribute("data-mood") || "", round: Math.abs(r.width - r.height) < 2 && r.width <= 72, bubbleLeft: bubble.getBoundingClientRect().right <= r.left + 2, title: b.getAttribute("title") || "" };
+    });
+    check(thumb.cap && thumb.eyes === 2 && thumb.mouth && thumb.mood && thumb.round && thumb.bubbleLeft && !thumb.title, `the launcher is Ace: a round character with a cap, eyes and mouth, speaking in a bubble beside it (${JSON.stringify(thumb)})`);
+    // The eyes follow the mouse.
+    await page.mouse.move(10, 10);
+    await page.mouse.move(20, 20);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const look = await page.evaluate(() => {
+      const buddy = document.querySelector(".js-mentor-toggle .ace-buddy");
+      return { x: parseFloat(buddy.style.getPropertyValue("--look-x")), y: parseFloat(buddy.style.getPropertyValue("--look-y")) };
+    });
+    check(look.x < 0 && look.y < 0, `Ace looks toward the pointer (${JSON.stringify(look)})`);
     check(/ACEIIIT Mentor/.test(button.label || "") && button.expanded === "false" && button.fixed === "fixed", "it has an accessible name with the visible text and aria-expanded=false");
 
     // ---- Real server, no Gemini key: not set up, nothing to send ----
