@@ -1818,6 +1818,19 @@
     return api("/api/account/export", { method: "GET" });
   }
 
+  // Server enforces the limits (3 changes, one per 72 h); the session copy is updated so every
+  // place that shows the name picks it up on the next render.
+  async function changeMyName(name) {
+    var res = await api("/api/account/name", { method: "PATCH", body: JSON.stringify({ name: String(name || "") }) });
+    if (state.session.user && res) {
+      state.session.user.name = res.name;
+      state.session.user.nameChangesLeft = res.nameChangesLeft;
+      state.session.user.nextNameChangeAt = res.nextNameChangeAt;
+      saveState();
+    }
+    return res;
+  }
+
   async function deleteMyAccount(payload) {
     var res = await api("/api/account", { method: "DELETE", body: JSON.stringify(payload || {}) });
     clearSession();
@@ -3371,6 +3384,7 @@
     getInterpretation: getInterpretation,
     exportMyData: exportMyData,
     deleteMyAccount: deleteMyAccount,
+    changeMyName: changeMyName,
     logoutAllDevices: logoutAllDevices,
     invalidateAttempt: invalidateAttempt,
     isAttemptPastDeadline: isAttemptPastDeadline,

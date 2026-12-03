@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const { normalizeEmail } = require("../utils/normalize");
+const { nameChangeState } = require("../utils/nameChange");
 
 const userSchema = new mongoose.Schema(
   {
@@ -23,6 +24,14 @@ const userSchema = new mongoose.Schema(
     tokenVersion: { type: Number, default: 0 },
     failedLoginCount: { type: Number, default: 0 },
     lockedUntil: { type: Date, default: null },
+    // Self-service display-name changes (limits in utils/nameChange.js). nameHistory is kept
+    // for support/audit (last 10) and is not sent to the client.
+    nameChangeCount: { type: Number, default: 0 },
+    nameChangedAt: { type: Date, default: null },
+    nameHistory: {
+      type: [{ _id: false, from: String, to: String, at: Date }],
+      default: [],
+    },
     // Today's Question of the Day attempt (one per IST day).
     lastQotdAttempt: {
       date: { type: String, default: "" }, // "YYYY-MM-DD" in Asia/Kolkata
@@ -60,6 +69,8 @@ userSchema.set("toJSON", {
     delete ret.lockedUntil;
     delete ret.googleSubject;
     delete ret.appleSubject;
+    delete ret.nameHistory;
+    Object.assign(ret, nameChangeState(ret));
     return ret;
   },
 });

@@ -10153,6 +10153,192 @@
     }
   }
 
+  // Display-name change (STUDENT IDENTITY card). The server enforces the rules (3 changes in
+  // total, one per 72 h, validated); this only mirrors them so the student knows where they stand.
+  var NAME_CHANGE_LIMIT = 3;
+  // An open name edit survives re-renders of the Profile tab (the page redraws after background
+  // refreshes): { userId, value, selStart, selEnd }. Cleared on save, cancel and route change.
+  var nameEditDraft = null;
+
+  function formatNameChangeDate(value) {
+    var date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "";
+    var day = date.toLocaleString("en-IN", { day: "numeric", month: "short" });
+    var time = date.toLocaleString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }).toLowerCase();
+    return day + ", " + time;
+  }
+
+  function nameChangeInfo(user) {
+    if (!user || user.role === "admin" || user.nameChangesLeft === null) return { canEdit: true, text: "" };
+    var left = user.nameChangesLeft === undefined ? NAME_CHANGE_LIMIT : Number(user.nameChangesLeft);
+    if (left <= 0) {
+      return { canEdit: false, text: "You've used all " + NAME_CHANGE_LIMIT + " name changes. Contact support to change it again." };
+    }
+    var next = user.nextNameChangeAt ? new Date(user.nextNameChangeAt) : null;
+    if (next && next.getTime() > Date.now()) {
+      return { canEdit: false, text: "Next change available on " + formatNameChangeDate(next) + "." };
+    }
+    return { canEdit: true, text: "You can change your name " + left + " more " + (left === 1 ? "time" : "times") + ", once every 3 days." };
+  }
+
+  function validateNameInput(raw) {
+    var name = String(raw || "").replace(/\s+/g, " ").trim();
+    if (!name) return { error: "Enter your name." };
+    if (name.length < 2 || name.length > 60) return { error: "Your name must be 2 to 60 characters long." };
+    if (!/^[\p{L}\p{M} .'’-]+$/u.test(name)) return { error: "Use letters, spaces, dots, apostrophes and hyphens only." };
+    if ((name.match(/\p{L}/gu) || []).length < 2) return { error: "Your name must contain at least 2 letters." };
+    return { name: name };
+  }
+
+  function renderAccountNameBlock(user) {
+    var info = nameChangeInfo(user);
+    return (
+      '<div class="account-name-block" id="account-name-block">' +
+      '<div class="account-name-row">' +
+      '<h3 class="account-panel-title account-name-value">' + escapeHtml(user.name) + '</h3>' +
+      (info.canEdit ? '<button type="button" class="link-button account-name-edit-btn" id="account-name-edit-btn" aria-label="Edit your name">Edit</button>' : '') +
+      '</div>' +
+      '<form class="account-name-form" id="account-name-form" novalidate hidden>' +
+      '<div class="field account-name-field">' +
+      '<label class="sr-only" for="account-name-input">Your name</label>' +
+      '<input type="text" id="account-name-input" maxlength="60" autocomplete="name" spellcheck="false" value="' + escapeAttribute(user.name) + '" aria-describedby="account-name-error account-name-helper">' +
+      '</div>' +
+      '<div class="button-row account-name-actions">' +
+      '<button type="submit" class="button button-primary" id="account-name-save-btn">Save</button>' +
+      '<button type="button" class="button button-secondary" id="account-name-cancel-btn">Cancel</button>' +
+      '</div>' +
+      '</form>' +
+      '<p class="account-name-error" id="account-name-error" role="alert" hidden></p>' +
+      (info.text ? '<p class="helper-text account-name-helper" id="account-name-helper">' + escapeHtml(info.text) + '</p>' : '') +
+      '</div>'
+    );
+  }
+
+  function bindAccountNameEdit(user) {
+    var block = document.getElementById("account-name-block");
+    if (!block) return;
+    var row = block.querySelector(".account-name-row");
+    var form = document.getElementById("account-name-form");
+    var input = document.getElementById("account-name-input");
+    var editBtn = document.getElementById("account-name-edit-btn");
+    var cancelBtn = document.getElementById("account-name-cancel-btn");
+    var saveBtn = document.getElementById("account-name-save-btn");
+    var errorEl = document.getElementById("account-name-error");
+    if (!form || !input || !editBtn) {
+      nameEditDraft = null;
+      return;
+    }
+    var busy = false;
+    var userKey = String(user.id || "");
+
+    function rememberDraft() {
+      nameEditDraft = { userId: userKey, value: input.value, selStart: input.selectionStart, selEnd: input.selectionEnd, focused: document.activeElement === input };
+    }
+    function showError(message) {
+      errorEl.textContent = message || "";
+      errorEl.hidden = !message;
+      if (message) input.setAttribute("aria-invalid", "true");
+      else input.removeAttribute("aria-invalid");
+    }
+    function open(draft) {
+      input.value = draft ? draft.value : (user.name || "");
+      showError("");
+      row.hidden = true;
+      form.hidden = false;
+      // A restored edit takes focus back only if the input had it (not from a dialog or elsewhere).
+      if (!draft || draft.focused) {
+        input.focus();
+        if (draft && draft.selStart !== null && draft.selStart !== undefined) input.setSelectionRange(draft.selStart, draft.selEnd);
+        else input.select();
+      }
+      if (draft) nameEditDraft = draft;
+      else rememberDraft();
+    }
+    function close() {
+      if (busy) return;
+      nameEditDraft = null;
+      showError("");
+      form.hidden = true;
+      row.hidden = false;
+      editBtn.focus();
+    }
+
+    editBtn.addEventListener("click", function () { open(null); });
+    cancelBtn.addEventListener("click", close);
+    input.addEventListener("input", function () {
+      rememberDraft();
+      if (!errorEl.hidden) showError("");
+    });
+    input.addEventListener("select", rememberDraft);
+    input.addEventListener("keyup", rememberDraft);
+    input.addEventListener("click", rememberDraft);
+    // Chrome fires blur when a re-render removes the focused input; check after the redraw so
+    // that case keeps focus, while a real blur (dialog, click elsewhere) does not steal it back.
+    input.addEventListener("blur", function () {
+      window.setTimeout(function () {
+        if (input.isConnected && nameEditDraft && document.activeElement !== input) nameEditDraft.focused = false;
+      }, 0);
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    });
+    form.addEventListener("submit", async function (event) {
+      event.preventDefault();
+      if (busy) return;
+      var checked = validateNameInput(input.value);
+      if (checked.error) {
+        showError(checked.error);
+        input.focus();
+        return;
+      }
+      if (checked.name.toLowerCase() === String(user.name || "").replace(/\s+/g, " ").trim().toLowerCase()) {
+        showError("That's already your name.");
+        input.focus();
+        return;
+      }
+      var isAdminUser = user.role === "admin" || user.nameChangesLeft === null;
+      var left = user.nameChangesLeft === undefined ? NAME_CHANGE_LIMIT : Number(user.nameChangesLeft);
+      var after = Math.max(0, left - 1);
+      var detail = isAdminUser
+        ? "Your name will be updated everywhere it is shown."
+        : "You'll have " + after + " " + (after === 1 ? "change" : "changes") + " left" + (after > 0 ? " and can change it again after 3 days." : ".");
+      var ok = await uiConfirm(detail, { title: "Change your name to " + checked.name + "?", confirmLabel: "Change name" });
+      if (!ok) {
+        input.focus();
+        return;
+      }
+      busy = true;
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      try {
+        await store.changeMyName(checked.name);
+        busy = false;
+        nameEditDraft = null;
+        // Re-render from the updated session so the header pill and this card show the new name.
+        renderRoute();
+        window.showSaveChip("Name updated.");
+      } catch (error) {
+        busy = false;
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+        if (error && error.data && (error.code === "NAME_CHANGE_COOLDOWN" || error.code === "NAME_CHANGE_LIMIT")) {
+          user.nameChangesLeft = error.data.nameChangesLeft;
+          user.nextNameChangeAt = error.data.nextNameChangeAt;
+          var info = nameChangeInfo(user);
+          showError(info.text || error.message);
+        } else {
+          showError(error && error.message ? error.message : "Could not change your name.");
+        }
+        input.focus();
+      }
+    });
+
+    if (nameEditDraft && nameEditDraft.userId === userKey) open(nameEditDraft);
+  }
+
   function renderAccount(user, subTab) {
     subTab = subTab || "profile";
     var examLabel = targetExamLabel();
@@ -10160,7 +10346,7 @@
     var profileHtml = (
       '<div class="account-panel">' +
       '<span class="section-label">STUDENT IDENTITY</span>' +
-      '<h3 class="account-panel-title">' + escapeHtml(user.name) + '</h3>' +
+      renderAccountNameBlock(user) +
       '<div class="account-identity-grid">' +
       '<div><strong>Email Address</strong><span>' + escapeHtml(user.email) + '</span></div>' +
       '<div><strong>Role</strong><span>' + escapeHtml(String(user.role || "student").toUpperCase()) + '</span></div>' +
@@ -10235,6 +10421,7 @@
     );
     // The export / sign-out-everywhere / delete buttons live on this page; bind them here.
     bindAccountDataActions(user);
+    bindAccountNameEdit(user);
   }
 
   function renderGoogleCalendarControl() {
@@ -20610,6 +20797,10 @@
     var savedLastView = (function () { try { return localStorage.getItem("aceiiit_last_view"); } catch (_e) { return ""; } })();
     var view = route.view || (user ? (savedLastView || "dashboard") : "login");
     applyTheme();
+    // Leaving Account > Profile (or switching user) drops an unsaved name edit.
+    if (nameEditDraft && (view !== "account" || (parts[1] && parts[1] !== "profile") || !user || nameEditDraft.userId !== String(user.id))) {
+      nameEditDraft = null;
+    }
     syncMentorWithRoute(view, parts, user);
     scheduleWhatsNew(view, user);
     // Pages with the main nav put the phone tab bar back (renderPrimaryNav); others have none.

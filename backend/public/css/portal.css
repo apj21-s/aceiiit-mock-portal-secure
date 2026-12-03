@@ -11795,6 +11795,81 @@ body[data-theme="dark"] .account-panel {
   margin: 4px 0 16px;
 }
 
+/* Display-name edit (STUDENT IDENTITY card). */
+.account-name-block {
+  margin: 4px 0 16px;
+}
+
+.account-name-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.account-name-row[hidden],
+.account-name-form[hidden],
+.account-name-error[hidden] {
+  display: none;
+}
+
+.account-name-block .account-name-value {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account-name-edit-btn {
+  font-size: 0.88rem;
+}
+
+.account-name-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.account-name-form .account-name-field {
+  flex: 1 1 260px;
+  max-width: 420px;
+  margin: 0;
+}
+
+.account-name-form .account-name-field input {
+  padding: 10px 14px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.account-name-actions {
+  gap: 8px;
+}
+
+.account-name-error {
+  margin: 8px 0 0;
+  color: var(--red);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.account-name-helper {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 480px) {
+  .account-name-form .account-name-field {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .account-name-actions .button {
+    flex: 1 1 0;
+  }
+}
+
 .account-panel-text {
   margin: 0 0 16px;
   max-width: 75ch;
@@ -20341,9 +20416,10 @@ body[data-theme="dark"] .portal-empty-card {
   outline-offset: 2px;
 }
 
-.bmx button,
-.bmx-panel button,
-.bmx-bulkbar button { font: inherit; color: inherit; }
+/* Reset only the bookmarks' own small controls; standard .button elements keep the portal look. */
+.bmx button:not(.button),
+.bmx-panel button:not(.button),
+.bmx-bulkbar button:not(.button) { font: inherit; color: inherit; }
 
 /* Sentences and questions read in the body font here (the site sets p/article in mono). */
 .bmx :is(p, article),
