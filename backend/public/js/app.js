@@ -5111,7 +5111,7 @@
         '<span class="app-footer-sep"> · </span><span class="app-footer-links">' +
         '<a href="/privacy.html" target="_blank" rel="noopener">Privacy</a>' +
         ' · <a href="/terms.html" target="_blank" rel="noopener">Terms</a>' +
-        ' · <a href="mailto:support@aceiiit.com">Support</a>' +
+        ' · <a href="mailto:support@aceiiit.in">Support</a>' +
         (shellUser ? ' · <button type="button" class="app-footer-link js-whats-new">What\'s new</button>' : '') +
         '</span>' +
         (options.poweredBy ? '<div class="app-footer-credit">' + karvonCreditHtml() + '</div>' : '') +
