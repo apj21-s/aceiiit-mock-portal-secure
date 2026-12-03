@@ -21863,3 +21863,367 @@ body[data-theme="dark"] .mentor-backbar { border-bottom-color: rgba(244, 237, 22
 
 /* Long tests: the time strip scrolls inside its card instead of widening the page on phones. */
 .ti-card { min-width: 0; max-width: 100%; }
+
+/* ==========================================================================
+   Studio 3 layout: grouped sidebar + workspace, test switcher in the header,
+   Questions as navigator | editor. One spacing scale (4/8/12/16/24/32px).
+   ========================================================================== */
+.studio-layout-shell,
+.studio-topbar-banner {
+  --studio-line: rgba(20, 17, 15, 0.09);
+  --studio-hover: rgba(20, 17, 15, 0.05);
+  --studio-raise: rgba(20, 17, 15, 0.03);
+}
+body[data-theme="dark"] .studio-layout-shell,
+body[data-theme="dark"] .studio-topbar-banner {
+  --studio-line: rgba(255, 255, 255, 0.08);
+  --studio-hover: rgba(255, 255, 255, 0.05);
+  --studio-raise: rgba(255, 255, 255, 0.03);
+}
+
+/* Header: brand | test switcher | actions */
+.studio-topbar-banner { margin-bottom: 16px; }
+.studio-topbar-inner { gap: 16px; }
+.studio-title-group .brand-mark { font-size: 1.05rem; letter-spacing: 0; }
+.studio-test-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 4px 6px 4px 14px;
+  border: 1px solid var(--studio-line);
+  border-radius: 999px;
+  background: var(--studio-raise);
+}
+.studio-test-switch-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.studio-test-switch select {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 700 0.92rem var(--font-body);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.studio-test-switch select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 8px; }
+body[data-theme="dark"] .studio-test-switch select option { background: #1b1b1b; color: var(--ink); }
+.studio-test-switch .meta-chip { flex-shrink: 0; text-transform: capitalize; }
+.studio-actions-wrapper { gap: 8px; }
+.studio-actions-wrapper > .button,
+.studio-actions-wrapper > .studio-more > summary { min-height: 34px; padding: 0 12px; font-size: 0.86rem; white-space: nowrap; }
+
+/* "More" and "Add questions" menus (details/summary) */
+.studio-more { position: relative; }
+.studio-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; white-space: nowrap; }
+.studio-more > summary::-webkit-details-marker { display: none; }
+.studio-more > summary::after { content: ""; width: 6px; height: 6px; margin-left: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg); opacity: 0.7; }
+.studio-more-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 120;
+  min-width: 230px;
+  padding: 6px;
+  display: grid;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--studio-line, rgba(20, 17, 15, 0.09));
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+}
+.studio-more-item {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.9rem var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+.studio-more-item span { font-size: 0.78rem; font-weight: 500; color: var(--ink-soft); }
+.studio-more-item:hover,
+.studio-more-item:focus-visible { background: var(--studio-hover, rgba(20, 17, 15, 0.05)); outline: none; }
+
+/* Frame: sidebar + main */
+.studio-frame {
+  display: grid;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.studio-frame > .studio-body { min-width: 0; }
+.studio-frame .studio-shell {
+  width: 100% !important;
+  max-width: none !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  gap: 16px !important;
+}
+
+/* Sidebar (keeps .studio-stepper for old hooks; its strip styling is reset here) */
+.studio-sidebar.studio-stepper {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 16px;
+  padding: 12px 8px;
+  max-height: calc(var(--app-vh) - 32px);
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--studio-line);
+  background: var(--studio-raise);
+  scrollbar-width: thin;
+}
+.studio-nav-group { display: grid; gap: 2px; }
+.studio-nav-heading {
+  font-family: var(--font-body);
+  letter-spacing: 0;
+  text-transform: none;
+  margin: 0 0 4px;
+  padding: 0 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  opacity: 0.8;
+}
+.studio-sidebar .studio-step-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: 600 0.9rem var(--font-body);
+  text-align: left;
+  box-shadow: none;
+  transform: none;
+}
+.studio-sidebar .studio-step-btn:hover { background: var(--studio-hover); color: var(--ink); }
+.studio-sidebar .studio-step-btn.is-active {
+  background: rgba(197, 160, 40, 0.14);
+  color: var(--ink);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+body[data-theme="dark"] .studio-sidebar .studio-step-btn.is-active { background: rgba(215, 179, 74, 0.12); }
+.studio-step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-step-meta { flex-shrink: 0; font-size: 0.76rem; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.studio-sidebar .studio-step-btn.is-done .studio-step-meta { color: var(--green); }
+.studio-sidebar .studio-step-btn.is-error .studio-step-meta { color: var(--red); font-weight: 700; }
+/* Status dot before the "This test" steps */
+.studio-sidebar .studio-nav-group:first-child .studio-step-label::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gray);
+  vertical-align: 1px;
+}
+.studio-sidebar .studio-step-btn.is-done .studio-step-label::before { background: var(--green); border-color: var(--green); }
+.studio-sidebar .studio-step-btn.is-error .studio-step-label::before { background: var(--red); border-color: var(--red); }
+.studio-sidebar .studio-step-badge { margin-left: 0; }
+
+/* Pane headings replace the letter-spaced uppercase labels */
+.studio-pane-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.studio-pane-title {
+  margin: 0;
+  font: 700 0.98rem var(--font-display);
+  color: var(--ink);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Questions: toolbar */
+.studio-q-toolbar {
+  flex-direction: row !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  flex-wrap: wrap;
+  padding: 12px 16px !important;
+  margin: 0 !important;
+}
+.studio-q-progress-main { flex: 1 1 320px; min-width: 0; display: grid; gap: 8px; }
+.studio-q-progress-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.studio-q-progress-head strong { font: 700 1rem var(--font-display); margin-right: 4px; }
+.studio-q-toolbar .studio-progress-bar-track { margin: 0; height: 6px; }
+.studio-q-toolbar-actions { gap: 8px; flex-wrap: nowrap; }
+.studio-undo-btn { color: var(--red) !important; border-color: currentColor !important; }
+
+/* Questions: workspace */
+.studio-q-workspace {
+  display: grid;
+  grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.studio-q-workspace > .admin-card { margin: 0; padding: 16px; min-width: 0; }
+.studio-q-navigator { position: sticky; top: 16px; max-height: calc(var(--app-vh) - 32px); overflow-y: auto; }
+.studio-nav-sections { display: grid; gap: 8px; }
+.studio-nav-section-label {
+  display: flex;
+  justify-content: space-between;
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+.studio-nav-section-label span { font-weight: 600; font-variant-numeric: tabular-nums; }
+.studio-q-navigator .studio-nav-grid {
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  gap: 4px;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.studio-q-navigator .studio-q-box { height: 32px; min-height: 32px; font-size: 0.82rem; border-radius: 7px; }
+.studio-q-listbox { margin-top: 16px; border-top: 1px solid var(--studio-line); padding-top: 12px; }
+.studio-q-listbox > summary { cursor: pointer; font-weight: 600; font-size: 0.88rem; color: var(--ink-soft); }
+.studio-q-listbox[open] > summary { margin-bottom: 8px; }
+.studio-q-navigator .studio-compact-row { gap: 6px 8px; padding: 8px; }
+.studio-compact-prompt { flex: 1 1 100% !important; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.86rem; }
+
+/* Question form */
+.question-form-v3 { display: grid; gap: 16px; }
+.question-form-v3 .field { margin: 0; }
+.question-form-v3 label,
+.qf-options legend,
+.qf-collapse > summary { font-size: 0.82rem; font-weight: 700; color: var(--ink-soft); }
+.qf-meta { display: grid; grid-template-columns: minmax(80px, 0.8fr) minmax(120px, 2fr) minmax(96px, 1fr) minmax(64px, 0.7fr) minmax(64px, 0.7fr); gap: 12px; }
+.qf-meta .field > * { min-width: 0; width: 100%; }
+.qf-collapse { border: 1px dashed var(--studio-line, rgba(20, 17, 15, 0.12)); border-radius: var(--radius-sm); padding: 8px 12px; }
+.qf-collapse > summary { cursor: pointer; }
+.qf-collapse[open] > summary { margin-bottom: 8px; }
+.qf-options { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; min-width: 0; }
+.qf-options legend { padding: 0; margin-bottom: 8px; }
+.qf-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 4px 4px 6px;
+  border: 1px solid var(--studio-line, rgba(20, 17, 15, 0.12));
+  border-radius: var(--radius-sm);
+  transition: border-color var(--dur-hover) var(--ease-out), background-color var(--dur-hover) var(--ease-out);
+}
+.qf-option > input[name^="option"] { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.qf-option.is-correct { border-color: var(--green); background: rgba(21, 115, 71, 0.08); }
+body[data-theme="dark"] .qf-option.is-correct { background: rgba(70, 195, 123, 0.1); }
+.qf-correct { position: relative; flex-shrink: 0; cursor: pointer; }
+.qf-correct input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.qf-correct span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gray);
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+.qf-correct input:checked + span { background: var(--green); border-color: var(--green); color: #fff; }
+.qf-correct input:focus-visible + span { outline: 2px solid var(--gold); outline-offset: 2px; }
+.qf-preview .latex-preview-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.qf-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 -16px -16px !important;
+  padding: 12px 16px !important;
+  border-top: 1px solid var(--studio-line, rgba(20, 17, 15, 0.09));
+  background: var(--surface);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+.qf-actions .button-row { gap: 8px; }
+.qf-actions kbd { margin-left: 6px; padding: 1px 6px; border-radius: 5px; border: 1px solid currentColor; font: 600 0.7rem var(--font-body); opacity: 0.65; }
+.admin-modal-body .qf-actions { margin: 0 !important; border-radius: 0; }
+
+/* Wide screens: editor form | live preview side by side */
+@media (min-width: 1500px) {
+  .studio-q-editor .question-form-v3 { grid-template-columns: minmax(0, 1fr) minmax(280px, 0.6fr); align-items: start; }
+  .studio-q-editor .question-form-v3 > * { grid-column: 1; }
+  .studio-q-editor .question-form-v3 > .qf-preview { grid-column: 2; grid-row: 1 / span 7; position: sticky; top: 16px; }
+  .studio-q-editor .question-form-v3 > .qf-actions { grid-column: 1 / -1; }
+}
+
+/* Laptop widths */
+@media (max-width: 1280px) {
+  .studio-frame { grid-template-columns: 200px minmax(0, 1fr); gap: 16px; }
+  .qf-meta { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .qf-meta .qf-topic { grid-column: span 2; }
+}
+@media (max-width: 1100px) {
+  .studio-q-workspace { grid-template-columns: 1fr; }
+  .studio-q-navigator { position: static; max-height: none; }
+  .studio-topbar-inner { flex-wrap: wrap; }
+  .studio-test-switch { order: 3; flex-basis: 100%; max-width: none; }
+}
+/* Tablet and phone: the sidebar becomes one horizontal strip of groups */
+@media (max-width: 900px) {
+  .studio-frame { grid-template-columns: 1fr; }
+  .studio-sidebar.studio-stepper {
+    position: static;
+    flex-direction: row;
+    gap: 12px;
+    padding: 6px;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+  .studio-nav-group { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+  .studio-nav-group + .studio-nav-group { padding-left: 12px; border-left: 1px solid var(--studio-line); }
+  .studio-nav-heading { display: none; }
+  .studio-sidebar .studio-step-btn { width: auto; min-height: var(--tap); white-space: nowrap; scroll-snap-align: start; }
+  .studio-sidebar .studio-step-btn.is-active { box-shadow: inset 0 -2px 0 var(--gold); }
+}
+@media (max-width: 640px) {
+  .qf-options { grid-template-columns: 1fr; }
+  .qf-meta { grid-template-columns: 1fr 1fr; }
+  .qf-meta .qf-topic { grid-column: 1 / -1; }
+  .studio-actions-wrapper { overflow-x: visible; flex-wrap: wrap; }
+  .studio-more-menu { right: auto; left: 0; }
+  .studio-q-toolbar-actions { width: 100%; }
+  .studio-add-menu { flex: 1; }
+  .studio-add-menu > summary { width: 100%; justify-content: center; }
+}
