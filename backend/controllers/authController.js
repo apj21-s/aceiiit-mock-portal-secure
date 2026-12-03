@@ -8,7 +8,7 @@ const User = require("../models/User");
 const { sendActivationEmail, sendPasswordResetEmail } = require("../utils/mailService");
 const { normalizeEmail } = require("../utils/normalize");
 const { linkPendingPaymentToUser, hasAnyActiveEntitlement } = require("../services/entitlementService");
-const { isInsecureDevAuthAllowed } = require("../config/env");
+const { isInsecureDevAuthAllowed, adminEmailsStrictStatus } = require("../config/env");
 const { logAuditEvent } = require("../services/auditLogService");
 const {
   setSessionCookie,
@@ -45,6 +45,17 @@ function isAdminEmail(email) {
     );
   }
   return cachedAdminSet.has(String(email || "").trim().toLowerCase());
+}
+
+/**
+ * The role a user should have now. ADMIN_EMAILS always promotes. With ADMIN_EMAILS_STRICT on
+ * (and a usable list, see adminEmailsStrictStatus) an admin whose email is not listed is
+ * demoted; otherwise the stored role is kept, so admin stays sticky by default.
+ */
+function desiredRoleFor(user) {
+  if (isAdminEmail(user.email)) return "admin";
+  if (user.role === "admin" && adminEmailsStrictStatus(process.env).active) return "student";
+  return user.role;
 }
 
 // =============================================================================
@@ -163,7 +174,7 @@ async function resolveProviderUser({ subjectField, subject, email, emailVerified
 }
 
 async function finalizeLogin(res, user) {
-  const desiredRole = isAdminEmail(user.email) ? "admin" : user.role;
+  const desiredRole = desiredRoleFor(user);
   if (desiredRole !== user.role) {
     await auditRoleChange(user, user.role, desiredRole);
     user.role = desiredRole;
@@ -193,6 +204,7 @@ async function syncPaidDisplayFlag(user) {
 }
 
 function auditRoleChange(user, fromRole, toRole) {
+  const demoted = fromRole === "admin" && toRole !== "admin";
   return logAuditEvent({
     actorUserId: null,
     action: "USER_ROLE_CHANGED",
@@ -200,7 +212,7 @@ function auditRoleChange(user, fromRole, toRole) {
     entityId: String(user._id || ""),
     before: { role: fromRole },
     after: { role: toRole },
-    metadata: { reason: "ADMIN_EMAILS configuration" },
+    metadata: { reason: demoted ? "ADMIN_EMAILS_STRICT: email not in ADMIN_EMAILS" : "ADMIN_EMAILS configuration" },
   });
 }
 
@@ -600,7 +612,7 @@ async function me(req, res, next) {
       return res.status(401).json({ error: "Unauthorized" });
     }
 
-    const desiredRole = isAdminEmail(user.email) ? "admin" : user.role;
+    const desiredRole = desiredRoleFor(user);
     if (desiredRole !== user.role) {
       await auditRoleChange(user, user.role, desiredRole);
       user.role = desiredRole;

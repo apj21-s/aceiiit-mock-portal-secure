@@ -45,7 +45,7 @@
 | Decision | Authority |
 |---|---|
 | Who you are | Session cookie + `User.tokenVersion` (bumped on password change/reset, role change, disable/delete, "log out everywhere", admin revoke) |
-| Admin | `User.role`, synced from `ADMIN_EMAILS` at login (role changes are audited) |
+| Admin | `User.role`, synced from `ADMIN_EMAILS` at login and on `/me` (role changes are audited). Promotion only, unless `ADMIN_EMAILS_STRICT=true` also demotes unlisted admins |
 | Access to a test | `test.isFree` OR admin OR an active, unexpired `Entitlement` for the test's season (`services/entitlementService.js`). `User.isPaid` is a display cache only. |
 | Your attempts, results, reminders, sessions | Owner check on every `:id` (cross-user access → 404) |
 

@@ -56,6 +56,7 @@ dashboard; never commit `backend/.env`.
 | `MONGO_*`, `DB_RETRY_DELAY_MS`, `MONGO_AUTO_INDEX` | see `.env.example` | Pool and timeouts. Keep `MONGO_AUTO_INDEX=false` and use the index migration |
 | `REQUEST_TIMEOUT_MS`, `SERVER_REQUEST_TIMEOUT_MS`, `KEEP_ALIVE_TIMEOUT_MS`, `HEADERS_TIMEOUT_MS`, `UPLOAD_REQUEST_TIMEOUT_MS`, `SHUTDOWN_TIMEOUT_MS` | see `.env.example` | HTTP timeouts and graceful shutdown |
 | `CORS_ORIGIN` | (unset) | Only if the frontend is served from another origin |
+| `ADMIN_EMAILS_STRICT` | `false` | `true` makes `ADMIN_EMAILS` the complete admin list: an admin whose email is not in it becomes a student at their next sign-in or page load (their sessions are revoked and the change is in the audit log). Off, admin is sticky: removing an email from `ADMIN_EMAILS` does not demote anyone. If `ADMIN_EMAILS` is empty or has an entry that is not an email address, nobody is demoted and a warning is logged at startup. Before turning it on, check that `ADMIN_EMAILS` lists every intended admin |
 | `TEST_SCHEDULER_INTERVAL_MS` | 30000 | How often scheduled tests are checked and opened (minimum 5000). Starting a test after its time opens it at once anyway, so this only affects when the Start button appears without a refresh |
 
 **Never set in production:** `ALLOW_INSECURE_DEV_AUTH` (boot fails),
