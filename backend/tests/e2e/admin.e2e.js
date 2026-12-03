@@ -306,7 +306,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     check(/^2 ready · 1 with errors/.test(pv.summary) && pv.focused, `preview summary is focused (${pv.summary})`);
     check(pv.katex >= 4, `preview renders the maths with KaTeX (${pv.katex} formulas)`);
     check(/question: formula/.test(pv.errorRow), "the broken formula is flagged on its row (row 3)");
-    check(pv.button === "Import 2 questions", `the import button counts only the ready rows (${pv.button})`);
+    check(pv.button === "Import 2 ready questions, skip 1", `the import button counts only the ready rows (${pv.button})`);
     await page.click("[data-import-commit]");
     await page.waitForFunction(() => /2 questions added to Brand New Mock 7 \(SUPR 1, REAP 1\)/.test((document.querySelector("[data-import-status]") || {}).textContent || ""), { timeout: 15000 }).catch(() => null);
     check(/2 questions added to Brand New Mock 7 \(SUPR 1, REAP 1\)/.test(await page.$eval("[data-import-status]", (el) => el.textContent)), "import says how many were added and where");

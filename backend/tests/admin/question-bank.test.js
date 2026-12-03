@@ -82,6 +82,22 @@ describe("GET /api/admin/questions", () => {
     questions.slice(0, 3).forEach((q) => expect(ids).not.toContain(String(q._id)));
   });
 
+  test("sorts on the server and filters by whether a test uses the question", async () => {
+    const { admin, questions } = await seedBank();
+    const newest = await admin.get("/api/admin/questions?sort=newest&limit=5");
+    expect(newest.body.questions[0].id).toBe(String(questions[29]._id));
+    const oldest = await admin.get("/api/admin/questions?sort=oldest&limit=5");
+    expect(oldest.body.questions[0].id).toBe(String(questions[0]._id));
+    const byTopic = await admin.get("/api/admin/questions?sort=topic&limit=100");
+    const topics = byTopic.body.questions.map((q) => q.topic);
+    expect(topics).toEqual([...topics].sort());
+    const used = await admin.get("/api/admin/questions?usage=used&limit=100");
+    expect(used.body.total).toBe(3);
+    expect(used.body.questions.map((q) => q.id).sort()).toEqual(questions.slice(0, 3).map((q) => String(q._id)).sort());
+    expect((await admin.get("/api/admin/questions?usage=unused&limit=100")).body.total).toBe(27);
+    expect((await admin.get("/api/admin/questions?sort=random")).status).toBe(400);
+  });
+
   test("rejects bad input and non-admins", async () => {
     const { admin } = await seedBank();
     expect((await admin.get("/api/admin/questions?limit=1000")).status).toBe(400);

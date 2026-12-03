@@ -57,6 +57,8 @@ const schemas = {
       bank: z.enum(["mock", "practice"]).optional(),
       practiceTier: z.enum(["free", "paid"]).optional(),
       topic: z.string().trim().min(1).max(80).optional(),
+      sort: z.enum(["oldest", "newest", "updated", "topic", "section"]).optional(),
+      usage: z.enum(["used", "unused"]).optional(),
     }),
   },
   duplicateSeason: { body: z.object({ copyTests: z.boolean().optional(), copyQuestions: z.boolean().optional() }) },

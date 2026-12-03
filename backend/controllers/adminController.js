@@ -255,7 +255,7 @@ function serializeAdminQuestion(q) {
  */
 async function listQuestions(req, res, next) {
   try {
-    const { page, limit, section, difficulty, search, excludeTestId, bank, practiceTier, topic } = req.query;
+    const { page, limit, section, difficulty, search, excludeTestId, bank, practiceTier, topic, sort, usage } = req.query;
     // Default is the mock bank, so the test builder never offers practice-bank questions.
     const filter = { deletedAt: null, bank: bank === "practice" ? "practice" : MOCK_BANK };
     if (bank === "practice" && practiceTier) filter.practiceTier = practiceTier;
@@ -274,8 +274,25 @@ async function listQuestions(req, res, next) {
         filter._id = Object.assign({}, filter._id, { $nin: test.questionIds });
       }
     }
+    // Used / unused: attached to any test that is not in the recycle bin.
+    if (usage) {
+      const usedIds = await Test.distinct("questionIds", { deletedAt: null });
+      const op = usage === "used" ? "$in" : "$nin";
+      filter._id = Object.assign({}, filter._id, { [op]: usedIds });
+      if (usage === "used" && filter._id.$nin) {
+        const excluded = new Set(filter._id.$nin.map(String));
+        filter._id = { $in: usedIds.filter((id) => !excluded.has(String(id))) };
+      }
+    }
+    const SORTS = {
+      oldest: { createdAt: 1, _id: 1 },
+      newest: { createdAt: -1, _id: -1 },
+      updated: { updatedAt: -1, _id: -1 },
+      topic: { topic: 1, createdAt: 1, _id: 1 },
+      section: { section: 1, topic: 1, _id: 1 },
+    };
     const [questions, total] = await Promise.all([
-      Question.find(filter).select(ADMIN_QUESTION_FIELDS).sort({ createdAt: 1, _id: 1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Question.find(filter).select(ADMIN_QUESTION_FIELDS).sort(SORTS[sort] || SORTS.oldest).collation({ locale: "en", strength: 2 }).skip((page - 1) * limit).limit(limit).lean(),
       Question.countDocuments(filter),
     ]);
     return res.json({

@@ -21869,13 +21869,15 @@ body[data-theme="dark"] .mentor-backbar { border-bottom-color: rgba(244, 237, 22
    Questions as navigator | editor. One spacing scale (4/8/12/16/24/32px).
    ========================================================================== */
 .studio-layout-shell,
-.studio-topbar-banner {
+.studio-topbar-banner,
+.studio-footer {
   --studio-line: rgba(20, 17, 15, 0.09);
   --studio-hover: rgba(20, 17, 15, 0.05);
   --studio-raise: rgba(20, 17, 15, 0.03);
 }
 body[data-theme="dark"] .studio-layout-shell,
-body[data-theme="dark"] .studio-topbar-banner {
+body[data-theme="dark"] .studio-topbar-banner,
+body[data-theme="dark"] .studio-footer {
   --studio-line: rgba(255, 255, 255, 0.08);
   --studio-hover: rgba(255, 255, 255, 0.05);
   --studio-raise: rgba(255, 255, 255, 0.03);
@@ -22226,4 +22228,475 @@ body[data-theme="dark"] .qf-option.is-correct { background: rgba(70, 195, 123, 0
   .studio-q-toolbar-actions { width: 100%; }
   .studio-add-menu { flex: 1; }
   .studio-add-menu > summary { width: 100%; justify-content: center; }
+}
+
+/* ==========================================================================
+   Studio 3 pages: one type system inside every Studio page. The site sets
+   paragraphs in Geist Mono and card labels as spaced capitals; for a working
+   admin screen, text is proportional, headings are plain, labels are sentence case.
+   ========================================================================== */
+.studio-layout-shell p,
+.studio-layout-shell article,
+.studio-layout-shell li,
+.studio-layout-shell td,
+.studio-layout-shell .helper-text,
+.studio-layout-shell h2.section-label,
+.admin-modal-card p,
+.admin-modal-card .helper-text {
+  font-family: var(--font-body);
+}
+.studio-layout-shell .helper-text { font-size: 0.86rem; line-height: 1.5; color: var(--ink-soft); }
+
+/* Card / page headings */
+.studio-body .section-label,
+.admin-modal-card .section-label {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+/* The first heading of a page card reads as the page title */
+.studio-body > .admin-card:first-child > .section-label:first-child,
+.studio-body > .admin-card:first-child > .button-row:first-child .section-label,
+.studio-body > div > .admin-card:first-child > .button-row:first-child .section-label {
+  font-size: 1.18rem;
+}
+
+/* Field labels: sentence case, quieter than the values */
+.studio-body .field label,
+.studio-body .field > span:first-child,
+.admin-modal-card .field label {
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-soft);
+}
+.studio-body .field label:has(> input[type="checkbox"]) { color: var(--ink); font-weight: 600; }
+.studio-body fieldset legend { font-family: var(--font-body); font-size: 0.9rem; font-weight: 700; text-transform: none; letter-spacing: 0; }
+
+/* Buttons inside pages: sentence case, consistent height */
+.studio-layout-shell .button,
+.studio-topbar-banner .button,
+.admin-modal-card .button {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.studio-body .button-compact { min-height: 32px; padding: 0 12px; font-size: 0.84rem; }
+.studio-body .button-row { gap: 8px; }
+
+/* Cards: even rhythm */
+.studio-body .admin-card { padding: 20px; border-radius: var(--radius-md); }
+.studio-body .admin-card + .admin-card { margin-top: 0; }
+.studio-body .admin-grid,
+.studio-body .studio-shell { gap: 16px; }
+.studio-body .meta-chip { font-family: var(--font-body); font-size: 0.8rem; text-transform: none; letter-spacing: 0; }
+.studio-body .empty-state { font-family: var(--font-body); font-size: 0.92rem; }
+
+/* Tables (tests, payments, seasons, audit): uppercase-free headers, tidy actions */
+.studio-body .tests-table,
+.studio-body .users-table,
+.studio-body .seasons-table,
+.studio-body .audit-table { font-family: var(--font-body); }
+.studio-body [class*="-table"] th,
+.studio-body [class*="-table-head"],
+.studio-body [class*="-table"] .table-head {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-soft);
+}
+.studio-body .tests-table .button-row { flex-wrap: wrap; gap: 6px; }
+.studio-body .tests-table .button-compact { min-height: 28px; padding: 0 10px; font-size: 0.8rem; }
+
+/* Question bank rows: meta line, prompt, actions on the right */
+.studio-body .bank-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+.bank-row-main { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; }
+.bank-row-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 0.8rem; color: var(--ink-soft); }
+.bank-row-meta .meta-chip { padding: 2px 8px; min-height: 0; }
+.bank-row-usage { font-style: normal; }
+.bank-row-usage.is-used { color: var(--green); }
+.bank-row-prompt { font-size: 0.95rem; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bank-row-actions { flex-shrink: 0; flex-wrap: nowrap; }
+@media (max-width: 760px) {
+  .studio-body .bank-row { flex-direction: column; align-items: stretch; }
+  .bank-row-actions { flex-wrap: wrap; }
+}
+
+/* Reports inbox: proportional text, quotes and options readable */
+.studio-body .report-card,
+.studio-body .report-card :not(.katex, .katex *, .katex-error) { font-family: var(--font-body); }
+.studio-body .report-card .section-label { font-size: 0.85rem; color: var(--ink-soft); }
+
+/* Studio uses the whole screen width (the site frame caps pages at 96% / 1600px). */
+main.page-shell.is-fluid:has(> .studio-layout-shell) { width: 100% !important; max-width: none !important; }
+.studio-topbar-inner,
+.studio-layout-shell {
+  width: 100% !important;
+  max-width: none !important;
+  padding-left: 16px !important;
+  padding-right: 16px !important;
+}
+@media (min-width: 901px) { .studio-frame { grid-template-columns: 220px minmax(0, 1fr); gap: 16px; } }
+@media (min-width: 1700px) { .studio-frame { grid-template-columns: 240px minmax(0, 1fr); gap: 24px; } }
+
+/* Table-like lists (tests, payments, seasons, audit): quiet sentence-case headers */
+.studio-body .table-like .table-row.header { text-transform: none; letter-spacing: 0; font-size: 0.8rem; font-weight: 700; color: var(--ink-soft); }
+.studio-body .js-pick-test[aria-current="true"] { border-color: var(--gold); color: var(--gold-strong); }
+
+/* Bank toolbar: search grows, filters and sort sit in one row and wrap on narrow screens */
+.studio-body .admin-bank-toolbar,
+.admin-modal-card .admin-bank-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.admin-bank-toolbar > .field { margin: 0; flex: 0 1 150px; min-width: 130px; }
+.admin-bank-toolbar > .field:first-child { flex: 1 1 260px; }
+.bank-param-field label { display: grid; gap: 6px; }
+.bank-param-field select { width: 100%; }
+.bank-clear-field { flex: 0 0 auto !important; min-width: 0 !important; }
+.studio-body .admin-bank-pager { margin-top: 12px; }
+
+/* Practice bank: header with stat tiles, then list | editor workspace */
+.pb-studio { display: grid; gap: 16px; }
+.pb-studio > .admin-card,
+.pb-studio .admin-card { margin: 0; }
+.pb-head-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.pb-head-top .helper-text { margin: 4px 0 0; max-width: 70ch; }
+.pb-stats {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(90px, 1fr)) minmax(240px, 1.6fr);
+  gap: 8px;
+  margin-top: 16px;
+}
+.pb-stat {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--studio-line);
+  background: var(--studio-raise);
+  min-width: 0;
+}
+.pb-stat strong { font: 800 1.25rem var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); }
+.pb-stat span { font-size: 0.78rem; color: var(--ink-soft); }
+.pb-stat-form label { font-size: 0.78rem; font-weight: 700; color: var(--ink-soft); }
+.pb-settings-row { display: flex; gap: 8px; align-items: center; }
+.pb-settings-row input { flex: 1 1 auto; min-width: 0; min-height: 34px; }
+.pb-head .import-message:empty { display: none; }
+.pb-head .import-message { margin: 12px 0 0; }
+
+.pb-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 420px); gap: 16px; align-items: start; }
+.pb-workspace.is-editing { grid-template-columns: minmax(0, 1fr) minmax(420px, 560px); }
+.pb-side { display: grid; gap: 16px; position: sticky; top: 16px; max-height: calc(var(--app-vh) - 32px); overflow-y: auto; }
+.pb-list-card .pb-list { max-height: none; }
+.pb-row.is-active { box-shadow: inset 3px 0 0 var(--gold); }
+.pb-row .bank-row-meta .meta-chip.pb-tier { padding: 2px 8px; }
+.pb-coverage .import-table-wrap { max-height: 360px; overflow: auto; }
+
+/* Practice editor specifics */
+.pb-tier-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pb-tier-choice {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--studio-line);
+  cursor: pointer;
+}
+.pb-tier-choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pb-tier-choice strong { font-size: 0.92rem; color: var(--ink); }
+.pb-tier-choice span { font-size: 0.78rem; color: var(--ink-soft); }
+.pb-tier-choice.is-on { border-color: var(--gold); background: rgba(197, 160, 40, 0.1); }
+.pb-tier-choice:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pb-meta { grid-template-columns: minmax(80px, 0.8fr) minmax(120px, 2fr) minmax(96px, 1fr) !important; }
+.pb-editor .qf-options { grid-template-columns: 1fr; }
+.pb-remove-opt {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.pb-remove-opt:hover:not(:disabled) { background: var(--studio-hover); color: var(--red); }
+.pb-remove-opt:disabled { opacity: 0.3; cursor: default; }
+.pb-add-opt { justify-self: start; }
+.pb-extras { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.pb-editor .qf-actions { margin: 0 -20px -20px !important; padding: 12px 20px !important; }
+.pb-editor .import-message:empty { display: none; }
+
+@media (max-width: 1280px) {
+  .pb-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pb-stat-form { grid-column: 1 / -1; }
+  .pb-workspace,
+  .pb-workspace.is-editing { grid-template-columns: 1fr; }
+  .pb-side { position: static; max-height: none; }
+  .pb-workspace.is-editing .pb-side { order: -1; }
+}
+
+/* Import review: filter chips, problems list, row filter, jump highlight */
+.import-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; }
+.import-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 127, 127, 0.3);
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.84rem var(--font-body);
+  cursor: pointer;
+}
+.import-filter strong { font-variant-numeric: tabular-nums; }
+.import-filter.is-error strong { color: var(--red); }
+.import-filter.is-warning strong { color: var(--gold-strong); }
+.import-filter.is-ok strong { color: var(--green); }
+.import-filter.is-on { border-color: var(--gold); background: rgba(197, 160, 40, 0.14); }
+.import-filter:disabled { opacity: 0.45; cursor: default; }
+.import-fixlist {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(180, 35, 24, 0.35);
+  background: rgba(180, 35, 24, 0.06);
+}
+.import-fixlist p { margin: 0 0 6px; font-family: var(--font-body); }
+.import-fixlist ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; max-height: 180px; overflow: auto; font-size: 0.88rem; }
+.import-jump {
+  margin-right: 6px;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--red);
+  font: 700 0.78rem var(--font-body);
+  cursor: pointer;
+}
+.import-bad { display: inline-block; margin-bottom: 4px; font-weight: 800; font-size: 0.8rem; color: var(--red); }
+.import-table[data-show="errors"] tbody tr:not(.has-errors),
+.import-table[data-show="warnings"] tbody tr:not(.has-warnings),
+.import-table[data-show="ready"] tbody tr.has-errors { display: none; }
+@keyframes import-flash { from { background: rgba(197, 160, 40, 0.35); } to { background: transparent; } }
+.import-table tr.is-flash > * { animation: import-flash 1.6s var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .import-table tr.is-flash > * { animation: none; outline: 2px solid var(--gold); } }
+
+/* Payments queue */
+.payments-queue { border-color: rgba(197, 160, 40, 0.35) !important; }
+.payments-queue .studio-step-badge { vertical-align: 2px; }
+.payments-queue-list { display: grid; gap: 6px; }
+.payments-queue-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.4fr) auto minmax(160px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--studio-line);
+  background: var(--studio-raise);
+}
+.payments-queue-row:focus-within { border-color: var(--gold); }
+.payments-queue-who { display: grid; min-width: 0; }
+.payments-queue-who strong,
+.payments-queue-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.payments-queue-who span { font-size: 0.82rem; color: var(--ink-soft); }
+.payments-queue-empty { margin: 0; }
+@media (max-width: 760px) {
+  .payments-queue-row { grid-template-columns: 1fr; }
+}
+
+/* Reports queue hint */
+.reports-queue-hint { margin: 0 0 4px; }
+.reports-studio .import-message:empty { display: none; }
+.qf-option > input[data-pb-opt] { flex: 1 1 auto; min-width: 0; border: 0; background: transparent; box-shadow: none; min-height: 34px; }
+.pb-list-card .bank-row-meta { row-gap: 2px; }
+
+/* ---- Polish pass: sidebar ---- */
+@media (min-width: 901px) {
+  .studio-frame { grid-template-columns: 244px minmax(0, 1fr); }
+}
+.studio-sidebar.studio-stepper {
+  padding: 14px 10px;
+  gap: 18px;
+  scrollbar-width: none;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 12px 32px rgba(0, 0, 0, 0.06);
+}
+.studio-sidebar.studio-stepper::-webkit-scrollbar { display: none; }
+.studio-nav-heading {
+  padding: 0 12px;
+  font-size: 0.68rem !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.08em !important;
+  text-transform: uppercase !important;
+  opacity: 0.6;
+}
+.studio-sidebar .studio-step-btn {
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-weight: 600;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.studio-sidebar .studio-step-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(20, 17, 15, 0.08), 0 0 0 1px var(--studio-line), inset 3px 0 0 var(--gold);
+}
+body[data-theme="dark"] .studio-sidebar .studio-step-btn.is-active {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), inset 3px 0 0 var(--gold);
+}
+.studio-step-meta {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--studio-hover);
+  font-size: 0.72rem;
+}
+.studio-sidebar .studio-step-btn.is-done .studio-step-meta { background: rgba(21, 115, 71, 0.1); }
+.studio-sidebar .studio-step-btn.is-error .studio-step-meta { background: rgba(180, 35, 24, 0.1); }
+@media (max-width: 900px) {
+  .studio-sidebar .studio-step-btn.is-active { box-shadow: inset 0 -2px 0 var(--gold); }
+}
+
+/* ---- Polish pass: payments ---- */
+.payments-head {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 1.4fr);
+  gap: 16px 24px;
+  align-items: center;
+}
+.payments-head-copy .helper-text { margin: 4px 0 0; max-width: 60ch; }
+.payments-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pb-stat strong.is-good { color: var(--green); }
+.pb-stat strong.is-warn { color: var(--gold-strong); }
+.payments-queue.is-clear { padding-top: 14px !important; padding-bottom: 14px !important; border-color: var(--studio-line) !important; }
+.payments-queue.is-clear .studio-pane-head { margin-bottom: 4px; }
+.payments-queue-empty { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.9rem; color: var(--ink-soft); }
+.payments-ok-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px rgba(21, 115, 71, 0.15); }
+.payments-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(160px, 1fr) minmax(160px, 1fr);
+  gap: 12px;
+  align-items: end;
+}
+.payments-form .field { margin: 0; }
+.payments-form-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+.payments-verify-now { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; color: var(--ink); cursor: pointer; }
+.payments-verify-now input,
+.studio-body input[type="checkbox"] { accent-color: var(--gold-strong); width: 18px; height: 18px; }
+.payments-form-actions .button { min-width: 140px; }
+@media (max-width: 1100px) {
+  .payments-head { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .payments-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .payments-form { grid-template-columns: 1fr; }
+}
+
+/* ---- Polish pass: cards and buttons across Studio pages ---- */
+.studio-body .admin-card {
+  border: 1px solid var(--studio-line) !important;
+  box-shadow: 0 1px 2px rgba(20, 17, 15, 0.04), 0 12px 32px rgba(20, 17, 15, 0.05) !important;
+}
+body[data-theme="dark"] .studio-body .admin-card { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px rgba(0, 0, 0, 0.25) !important; }
+.studio-body .studio-shell > *,
+.studio-body > * + * { margin-top: 0; }
+.studio-body { display: grid; gap: 16px; align-content: start; }
+/* Gloss sweep on buttons reads as decoration in a work tool */
+.studio-layout-shell .button::before,
+.studio-layout-shell .button::after,
+.studio-topbar-banner .button::before,
+.studio-topbar-banner .button::after { display: none !important; }
+.studio-topbar-banner .studio-more > summary.button::after,
+.studio-layout-shell .studio-more > summary.button::after {
+  display: inline-block !important;
+  content: "";
+  position: static;
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  background: none;
+  transform: translateY(-2px) rotate(45deg);
+  opacity: 0.7;
+}
+.studio-body .field label .helper-text,
+.admin-modal-card .field label .helper-text { margin-left: 4px; font-weight: 500; }
+
+/* ---- Studio footer: a quiet strip, not a slab ---- */
+.studio-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 14px 16px 18px;
+  position: relative;
+  border-top: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.studio-footer .app-footer-sep { display: none; }
+/* Hairline divider: fades in from the edges with a touch of gold at the centre */
+.studio-footer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--studio-line) 12%, color-mix(in srgb, var(--gold) 55%, var(--studio-line)) 50%, var(--studio-line) 88%, transparent);
+}
+.studio-footer .app-footer-links { display: inline-flex; align-items: center; gap: 2px; color: color-mix(in srgb, var(--ink-soft) 55%, transparent); }
+.studio-footer a,
+.studio-footer .app-footer-link {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
+}
+.studio-footer a:hover,
+.studio-footer .app-footer-link:hover { background: var(--studio-hover); color: var(--ink); }
+.studio-footer a:focus-visible,
+.studio-footer .app-footer-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .studio-footer { justify-content: center; text-align: center; }
 }

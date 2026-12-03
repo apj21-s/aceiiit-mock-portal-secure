@@ -2287,6 +2287,8 @@
     if (!store.getWhatsNew) return;
     if (whatsNewCheckedFor === user.id) return;
     if (isExamLikeRoute(view) || view === "instructions") return;
+    // Studio is where notes are written; never cover admin work with one (Preview shows it on demand).
+    if (view === "admin") return;
     whatsNewCheckedFor = user.id;
     window.setTimeout(function () {
       Promise.resolve(store.getWhatsNew(false)).then(function (note) {
@@ -2294,7 +2296,7 @@
         var current = routeParts()[0] || "";
         var busy = document.querySelector("[data-admin-modal='true'], [data-whats-new], [data-quick-search], .sync-overlay, .question-editor-modal, .ui-dialog-overlay") ||
           (document.getElementById("mentor-panel") && !document.getElementById("mentor-panel").hidden);
-        if (busy || isExamLikeRoute(current) || current === "instructions" || document.hidden) {
+        if (busy || isExamLikeRoute(current) || current === "instructions" || current === "admin" || document.hidden) {
           whatsNewCheckedFor = ""; // try again on the next page
           return;
         }
@@ -2516,9 +2518,15 @@
   function mountAdminReports(onFix) {
     var root = document.getElementById("reports-admin-root");
     if (!root || !store.listQuestionReports) return;
+    // The Studio re-renders on its own data loads: show the last list at once (no "Loading"
+    // flash that swallows a click or a half-typed note), then refresh.
+    if (reportsAdmin.data) renderAdminReports(root, onFix);
+    var shownJson = reportsAdmin.data ? JSON.stringify(reportsAdmin.data) + "|" + reportsAdmin.status : "";
     Promise.resolve(store.listQuestionReports(reportsAdmin.status)).then(function (data) {
       reportsAdmin.data = data || { items: [], openTotal: 0 };
       var current = document.getElementById("reports-admin-root");
+      // Same list as on screen: keep the DOM, so a click in progress isn't lost to a redraw.
+      if (current && current.querySelector(".reports-head") && shownJson === JSON.stringify(reportsAdmin.data) + "|" + reportsAdmin.status && !reportsAdmin.focusNext) return;
       if (current) renderAdminReports(current, onFix);
     }).catch(function (error) {
       var current = document.getElementById("reports-admin-root");
@@ -2555,7 +2563,7 @@
           ? '<div class="report-actions">' +
             (q && !q.deleted && q.tests.length ? '<button type="button" class="button button-secondary button-compact" data-report-fix="' + escapeAttribute(item.questionId) + '" data-test="' + escapeAttribute(q.tests[0].id) + '">Fix question</button>' : '') +
             '<label class="sr-only" for="resolve-note-' + escapeAttribute(item.questionId) + '">Resolution note</label>' +
-            '<input id="resolve-note-' + escapeAttribute(item.questionId) + '" class="report-resolve-note" maxlength="300" placeholder="What did you do? (optional)">' +
+            '<input id="resolve-note-' + escapeAttribute(item.questionId) + '" class="report-resolve-note" data-note-for="' + escapeAttribute(item.questionId) + '" maxlength="300" placeholder="What did you do? (optional)" value="' + escapeAttribute((reportsAdmin.notes || {})[item.questionId] || "") + '">' +
             '<button type="button" class="button button-primary button-compact" data-report-resolve="' + escapeAttribute(item.questionId) + '">Resolve</button>' +
             '</div>'
           : '') +
@@ -2563,16 +2571,40 @@
     }).join("");
     root.innerHTML =
       '<div class="admin-card reports-head">' +
-      '<div><p class="section-label" style="margin:0;">12. Student reports</p>' +
+      '<div><p class="section-label" style="margin:0;">Student reports</p>' +
       '<p class="helper-text" style="margin:4px 0 0;">Problems students flagged from their answer review, grouped by question. Fix the question, then resolve.</p></div>' +
       '<div class="reports-toggle" role="group" aria-label="Show">' +
       '<button type="button" class="button button-compact ' + (open ? 'button-primary' : 'button-secondary') + '" data-reports-status="open" aria-pressed="' + open + '">Open (' + data.openTotal + ')</button>' +
       '<button type="button" class="button button-compact ' + (!open ? 'button-primary' : 'button-secondary') + '" data-reports-status="resolved" aria-pressed="' + !open + '">Resolved</button>' +
       '</div></div>' +
-      '<p class="import-message is-success" role="status" tabindex="-1" data-reports-message>' + escapeHtml(reportsAdmin.message) + '</p>' +
+      '<p class="import-message is-success" role="status" tabindex="-1" data-reports-message>' + escapeHtml(reportsAdmin.message && Date.now() - (reportsAdmin.messageAt || 0) < 8000 ? reportsAdmin.message : "") + '</p>' +
+      (open && data.items.length ? '<p class="reports-queue-hint helper-text">' + data.items.length + (data.items.length === 1 ? ' question' : ' questions') + ' to go. Type a note and press Enter to resolve; the next one comes up.</p>' : '') +
       (cards || '<div class="admin-card"><p class="helper-text">' + (open ? "No open reports. Students can report a problem from any question in their answer review." : "Nothing resolved yet.") + '</p></div>');
     renderLatexInElement(root);
-    reportsAdmin.message = "";
+    // Queue: after a resolve, the next open report's note box takes the cursor.
+    if (reportsAdmin.focusNext) {
+      reportsAdmin.focusNext = false;
+      var nextNote = root.querySelector(".report-resolve-note");
+      if (nextNote) {
+        nextNote.focus({ preventScroll: true });
+        nextNote.closest(".report-card").scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      } else {
+        var msg = root.querySelector("[data-reports-message]");
+        if (msg) msg.focus();
+      }
+    }
+    root.querySelectorAll(".report-resolve-note").forEach(function (input) {
+      input.addEventListener("input", function () {
+        reportsAdmin.notes = reportsAdmin.notes || {};
+        reportsAdmin.notes[input.getAttribute("data-note-for")] = input.value;
+      });
+      input.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        var btn = input.closest(".report-actions").querySelector("[data-report-resolve]");
+        if (btn && !btn.disabled) btn.click();
+      });
+    });
     root.querySelectorAll("[data-reports-status]").forEach(function (button) {
       button.addEventListener("click", function () {
         reportsAdmin.status = button.getAttribute("data-reports-status");
@@ -2589,9 +2621,11 @@
         button.disabled = true;
         Promise.resolve(store.resolveQuestionReports(id, note)).then(function (res) {
           reportsAdmin.message = (res && res.resolved) + " report" + (res && res.resolved === 1 ? "" : "s") + " resolved.";
+          reportsAdmin.messageAt = Date.now();
+          if (reportsAdmin.notes) delete reportsAdmin.notes[id];
+          reportsAdmin.focusNext = true;
           runtime.reportCountsAt = 0; // refresh the counts behind the tab label and Paper Health
           mountAdminReports(onFix);
-          window.setTimeout(function () { var m = document.querySelector("[data-reports-message]"); if (m) m.focus(); }, 300);
         }).catch(function (error) {
           button.disabled = false;
           uiAlert((error && error.message) || "Couldn't resolve.", { tone: "error" });
@@ -2606,7 +2640,7 @@
   var pbAdmin = {
     summary: null,
     list: null,
-    filters: { search: "", section: "all", practiceTier: "all", difficulty: "all", page: 1 },
+    filters: { search: "", section: "all", practiceTier: "all", difficulty: "all", sort: "newest", page: 1 },
     editing: null,
     message: "",
     error: "",
@@ -2635,7 +2669,7 @@
     pbAdmin.loading = true;
     return Promise.all([
       withSummary || !pbAdmin.summary ? store.getPracticeBank() : Promise.resolve(pbAdmin.summary),
-      store.listPracticeBankQuestions({ page: f.page, limit: 20, search: f.search, section: f.section, practiceTier: f.practiceTier, difficulty: f.difficulty }),
+      store.listPracticeBankQuestions({ page: f.page, limit: 20, search: f.search, section: f.section, practiceTier: f.practiceTier, difficulty: f.difficulty, sort: f.sort }),
     ]).then(function (results) {
       pbAdmin.summary = results[0];
       pbAdmin.list = results[1];
@@ -2655,44 +2689,55 @@
       : '<span class="meta-chip pb-tier">Free</span>';
   }
 
+  // Practice question editor. Practice-specific: who can use it (Free / Premium) comes first,
+  // 2-8 options, scoring defaults to the section's marks, images are plain links.
   function pbEditorHtml(q) {
     var options = (q.options && q.options.length ? q.options : ["", "", "", ""]).slice(0, 8);
     var letters = "ABCDEFGH";
-    return '<form class="pb-editor" data-pb-form novalidate>' +
-      '<h3 class="wn-form-title">' + (q.id ? "Edit practice question" : "New practice question") + '</h3>' +
-      '<div class="grid-two">' +
+    var isPaid = q.practiceTier === "paid";
+    var hasExtras = (q.marks !== undefined && q.marks !== null && q.marks !== "") || (q.negativeMarks !== undefined && q.negativeMarks !== null && q.negativeMarks !== "") || (q.imageUrls && q.imageUrls.length);
+    return '<form class="pb-editor question-form-v3" data-pb-form novalidate>' +
+      '<div class="studio-pane-head"><p class="studio-pane-title">' + (q.id ? "Edit practice question" : "New practice question") + '</p>' +
+      '<button type="button" class="button button-secondary button-compact" data-pb-cancel>Close</button></div>' +
+      '<input type="hidden" id="pb-tier" data-pb-field="practiceTier" value="' + (isPaid ? "paid" : "free") + '">' +
+      '<div class="pb-tier-switch" role="radiogroup" aria-label="Who can practise this question">' +
+      '<label class="pb-tier-choice' + (!isPaid ? ' is-on' : '') + '"><input type="radio" name="pb-tier-choice" value="free"' + (!isPaid ? ' checked' : '') + '><strong>Free</strong><span>Every student</span></label>' +
+      '<label class="pb-tier-choice' + (isPaid ? ' is-on' : '') + '"><input type="radio" name="pb-tier-choice" value="paid"' + (isPaid ? ' checked' : '') + '><strong>Premium</strong><span>Test-series students only</span></label>' +
+      '</div>' +
+      '<div class="qf-row qf-meta pb-meta">' +
       '<div class="field"><label for="pb-section">Section</label><select id="pb-section" data-pb-field="section">' +
       ["SUPR", "REAP"].map(function (v) { return '<option value="' + v + '"' + (q.section === v ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></div>' +
-      '<div class="field"><label for="pb-topic">Topic</label><input id="pb-topic" data-pb-field="topic" maxlength="80" required value="' + escapeAttribute(q.topic || "") + '" placeholder="e.g. Probability"></div>' +
+      '<div class="field qf-topic"><label for="pb-topic">Topic</label><input id="pb-topic" data-pb-field="topic" maxlength="80" required value="' + escapeAttribute(q.topic || "") + '" placeholder="e.g. Probability" list="pb-topic-list"></div>' +
       '<div class="field"><label for="pb-difficulty">Difficulty</label><select id="pb-difficulty" data-pb-field="difficulty">' +
       ["easy", "medium", "hard"].map(function (v) { return '<option value="' + v + '"' + ((q.difficulty || "medium") === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>'; }).join("") + '</select></div>' +
-      '<div class="field"><label for="pb-tier">Access</label><select id="pb-tier" data-pb-field="practiceTier">' +
-      '<option value="free"' + (q.practiceTier !== "paid" ? ' selected' : '') + '>Free (every student)</option>' +
-      '<option value="paid"' + (q.practiceTier === "paid" ? ' selected' : '') + '>Premium (paid students only)</option></select></div>' +
       '</div>' +
-      '<div class="field"><label for="pb-passage">Passage (optional)</label><textarea id="pb-passage" data-pb-field="passage" rows="2">' + escapeHtml(q.passage || "") + '</textarea></div>' +
-      '<div class="field"><label for="pb-prompt">Question</label><textarea id="pb-prompt" data-pb-field="prompt" rows="3" required>' + escapeHtml(q.prompt || "") + '</textarea></div>' +
-      '<fieldset class="pb-options"><legend>Options (select the correct one)</legend>' +
+      '<div class="field"><label for="pb-prompt">Question</label><textarea id="pb-prompt" data-pb-field="prompt" rows="4" required>' + escapeHtml(q.prompt || "") + '</textarea><div class="helper-text">LaTeX: <code>$...$</code> inline, <code>$$...$$</code> display.</div></div>' +
+      '<details class="qf-collapse"' + (q.passage ? ' open' : '') + '><summary>Passage or context <span class="helper-text">optional</span></summary>' +
+      '<div class="field"><label for="pb-passage" class="sr-only">Passage</label><textarea id="pb-passage" data-pb-field="passage" rows="3">' + escapeHtml(q.passage || "") + '</textarea></div></details>' +
+      '<fieldset class="qf-options pb-options"><legend>Options <span class="helper-text">select the correct one, 2 to 8 options</span></legend>' +
       options.map(function (opt, i) {
-        return '<div class="pb-option-row" data-pb-option="' + i + '">' +
-          '<input type="radio" name="pb-correct" value="' + i + '" aria-label="Option ' + letters[i] + ' is correct"' + (Number(q.correctOption) === i ? ' checked' : '') + '>' +
-          '<label class="pb-option-letter" for="pb-opt-' + i + '">' + letters[i] + '</label>' +
-          '<div class="field pb-option-field"><input id="pb-opt-' + i + '" data-pb-opt value="' + escapeAttribute(opt) + '"></div>' +
-          '<button type="button" class="button button-secondary button-compact" data-pb-remove-opt="' + i + '" aria-label="Remove option ' + letters[i] + '"' + (options.length <= 2 ? ' disabled' : '') + '>✕</button>' +
+        var isCorrect = Number(q.correctOption) === i;
+        return '<div class="qf-option pb-option-row' + (isCorrect ? ' is-correct' : '') + '" data-pb-option="' + i + '">' +
+          '<label class="qf-correct" title="Mark ' + letters[i] + ' correct"><input type="radio" name="pb-correct" value="' + i + '" aria-label="Option ' + letters[i] + ' is correct"' + (isCorrect ? ' checked' : '') + '><span>' + letters[i] + '</span></label>' +
+          '<label for="pb-opt-' + i + '" class="sr-only">Option ' + letters[i] + '</label>' +
+          '<input id="pb-opt-' + i + '" data-pb-opt name="pb-opt-' + i + '" placeholder="Option ' + letters[i] + '" value="' + escapeAttribute(opt) + '">' +
+          '<button type="button" class="pb-remove-opt" data-pb-remove-opt="' + i + '" aria-label="Remove option ' + letters[i] + '"' + (options.length <= 2 ? ' disabled' : '') + '>✕</button>' +
           '</div>';
       }).join("") +
-      '<div class="button-row"><button type="button" class="button button-secondary button-compact" data-pb-add-opt' + (options.length >= 8 ? ' disabled' : '') + '>+ Add option</button></div>' +
+      '<button type="button" class="button button-secondary button-compact pb-add-opt" data-pb-add-opt' + (options.length >= 8 ? ' disabled' : '') + '>+ Add option</button>' +
       '</fieldset>' +
-      '<div class="field"><label for="pb-explanation">Explanation (shown in the review)</label><textarea id="pb-explanation" data-pb-field="explanation" rows="3">' + escapeHtml(q.explanation || "") + '</textarea></div>' +
-      '<div class="grid-two">' +
-      '<div class="field"><label for="pb-marks">Marks (blank = section default)</label><input id="pb-marks" data-pb-field="marks" inputmode="decimal" value="' + escapeAttribute(q.marks === undefined || q.marks === null ? "" : String(q.marks)) + '"></div>' +
-      '<div class="field"><label for="pb-negative">Negative marks (blank = section default)</label><input id="pb-negative" data-pb-field="negativeMarks" inputmode="decimal" value="' + escapeAttribute(q.negativeMarks === undefined || q.negativeMarks === null ? "" : String(q.negativeMarks)) + '"></div>' +
+      '<div class="field"><label for="pb-explanation">Solution <span class="helper-text">shown after the student answers</span></label><textarea id="pb-explanation" data-pb-field="explanation" rows="3">' + escapeHtml(q.explanation || "") + '</textarea></div>' +
+      '<details class="qf-collapse"' + (hasExtras ? ' open' : '') + '><summary>Scoring and images <span class="helper-text">optional, blank uses the section defaults</span></summary>' +
+      '<div class="qf-row pb-extras">' +
+      '<div class="field"><label for="pb-marks">Marks</label><input id="pb-marks" data-pb-field="marks" inputmode="decimal" placeholder="Default" value="' + escapeAttribute(q.marks === undefined || q.marks === null ? "" : String(q.marks)) + '"></div>' +
+      '<div class="field"><label for="pb-negative">Negative marks</label><input id="pb-negative" data-pb-field="negativeMarks" inputmode="decimal" placeholder="Default" value="' + escapeAttribute(q.negativeMarks === undefined || q.negativeMarks === null ? "" : String(q.negativeMarks)) + '"></div>' +
       '</div>' +
-      '<div class="field"><label for="pb-images">Image links (one per line, optional)</label><textarea id="pb-images" data-pb-field="imageUrls" rows="2" placeholder="https://…">' + escapeHtml((q.imageUrls || []).join("\n")) + '</textarea></div>' +
+      '<div class="field"><label for="pb-images">Image links, one per line</label><textarea id="pb-images" data-pb-field="imageUrls" rows="2" placeholder="https://…">' + escapeHtml((q.imageUrls || []).join("\n")) + '</textarea></div>' +
+      '</details>' +
       '<p class="import-message is-error" role="alert" data-pb-form-error></p>' +
-      '<div class="button-row" style="margin-top:12px;">' +
-      '<button type="submit" class="button button-primary">' + (q.id ? "Save changes" : "Add to practice bank") + '</button>' +
-      '<button type="button" class="button button-secondary" data-pb-cancel>Cancel</button>' +
+      '<div class="qf-actions">' +
+      '<div class="button-row"><button type="submit" class="button button-primary">' + (q.id ? "Save changes" : "Add to practice bank") + '</button>' +
+      (q.id ? '' : '<span class="helper-text">Section, topic, difficulty and access carry over to the next one.</span>') + '</div>' +
       '</div>' +
       '</form>';
   }
@@ -2712,13 +2757,14 @@
 
     var rowsHtml = list.questions.length
       ? '<div class="question-bank list-scroll-card bank-flow-list pb-list">' + list.questions.map(function (q) {
-          return '<div class="studio-compact-row pb-row" data-pb-id="' + escapeAttribute(q.id) + '">' +
-            '<div class="pb-row-prompt rich-text">' + formatRichText(q.prompt) + '</div>' +
-            '<span class="meta-chip">' + escapeHtml(q.section) + '</span>' +
-            '<span class="helper-text">' + escapeHtml(formatTopicName(q.topic || "-")) + '</span>' +
-            '<span class="helper-text">' + escapeHtml(q.difficulty || "medium") + '</span>' +
-            pbTierChip(q.practiceTier) +
-            '<div class="button-row">' +
+          var isEditingRow = pbAdmin.editing && pbAdmin.editing.id === q.id;
+          return '<div class="bank-row pb-row' + (isEditingRow ? ' is-active' : '') + '" data-pb-id="' + escapeAttribute(q.id) + '" title="ID ' + escapeAttribute(q.id) + '">' +
+            '<div class="bank-row-main">' +
+            '<div class="bank-row-meta"><span class="meta-chip">' + escapeHtml(q.section) + '</span>' + pbTierChip(q.practiceTier) +
+            '<span>' + escapeHtml(formatTopicName(q.topic || "-")) + '</span><span>' + escapeHtml(q.difficulty || "medium") + '</span></div>' +
+            '<div class="bank-row-prompt pb-row-prompt rich-text">' + formatRichText(q.prompt) + '</div>' +
+            '</div>' +
+            '<div class="button-row bank-row-actions">' +
             '<button type="button" class="button button-secondary button-compact" data-pb-edit="' + escapeAttribute(q.id) + '">Edit</button>' +
             '<button type="button" class="button button-secondary button-compact" data-pb-toggle="' + escapeAttribute(q.id) + '" data-pb-to="' + (q.practiceTier === "paid" ? "free" : "paid") + '">' + (q.practiceTier === "paid" ? "Make free" : "Make premium") + '</button>' +
             '<button type="button" class="button button-danger button-compact" data-pb-delete="' + escapeAttribute(q.id) + '">Delete</button>' +
@@ -2732,46 +2778,43 @@
       }).join("") + '</select>';
     };
 
+    var topicOptions = '<datalist id="pb-topic-list">' + s.topics.map(function (t) { return '<option value="' + escapeAttribute(t.topic) + '">'; }).join("") + '</datalist>';
     root.innerHTML =
-      '<section class="admin-card" aria-labelledby="pb-admin-title">' +
-      '<div class="button-row" style="justify-content:space-between;align-items:center;">' +
-      '<p class="section-label" id="pb-admin-title" style="margin:0;">13. Practice Bank</p>' +
+      // Header: what the bank holds, the free-plan limit, and the two ways to add questions.
+      '<section class="admin-card pb-head" aria-labelledby="pb-admin-title">' +
+      '<div class="pb-head-top">' +
+      '<div><p class="section-label" id="pb-admin-title" style="margin:0;">Practice bank</p>' +
+      '<p class="helper-text">Custom Practice draws only from this bank, never from mock tests. Free questions are open to everyone; premium needs the test series.</p></div>' +
       '<div class="button-row">' +
-      '<button type="button" class="button button-secondary button-compact" data-pb-import>⇪ Import from Excel/CSV</button>' +
+      '<button type="button" class="button button-secondary button-compact" data-pb-import>Import Excel / CSV</button>' +
       '<button type="button" class="button button-primary button-compact" data-pb-new>+ New practice question</button>' +
       '</div></div>' +
-      '<p class="helper-text">Custom Practice draws only from this bank, never from mock-test questions. Free questions are open to every student; premium questions need the test series.</p>' +
-      '<div class="meta-row active-paper-chips">' +
-      '<span class="meta-chip">Total: ' + s.totals.total + '</span>' +
-      '<span class="meta-chip">Free: ' + s.totals.free + '</span>' +
-      '<span class="meta-chip">Premium: ' + s.totals.paid + '</span>' +
-      '<span class="meta-chip">SUPR: ' + section("SUPR") + '</span>' +
-      '<span class="meta-chip">REAP: ' + section("REAP") + '</span>' +
-      '<span class="meta-chip">Practice papers built: ' + (s.papersCreated || 0) + '</span>' +
-      '</div>' +
-      '</section>' +
-
-      '<section class="admin-card" aria-labelledby="pb-plans-title">' +
-      '<p class="section-label" id="pb-plans-title">Free and premium plans</p>' +
-      '<form class="pb-settings" data-pb-settings novalidate>' +
-      '<div class="field"><label for="pb-free-limit">Practice sessions a free account may create (0 = premium only)</label>' +
-      '<input id="pb-free-limit" type="number" min="0" max="1000" step="1" value="' + escapeAttribute(String(s.settings.freeSessionLimit)) + '"></div>' +
-      '<button type="submit" class="button button-secondary">Save</button>' +
+      '<div class="pb-stats">' +
+      '<div class="pb-stat"><strong>' + s.totals.total + '</strong><span>Questions</span></div>' +
+      '<div class="pb-stat"><strong>' + s.totals.free + '</strong><span>Free</span></div>' +
+      '<div class="pb-stat"><strong>' + s.totals.paid + '</strong><span>Premium</span></div>' +
+      '<div class="pb-stat"><strong>' + section("SUPR") + '</strong><span>SUPR</span></div>' +
+      '<div class="pb-stat"><strong>' + section("REAP") + '</strong><span>REAP</span></div>' +
+      '<div class="pb-stat"><strong>' + (s.papersCreated || 0) + '</strong><span>Papers built by students</span></div>' +
+      '<form class="pb-settings pb-stat pb-stat-form" data-pb-settings novalidate>' +
+      '<label for="pb-free-limit">Free sessions per account <span class="helper-text">(0 = premium only)</span></label>' +
+      '<div class="pb-settings-row"><input id="pb-free-limit" type="number" min="0" max="1000" step="1" value="' + escapeAttribute(String(s.settings.freeSessionLimit)) + '">' +
+      '<button type="submit" class="button button-secondary button-compact">Save</button></div>' +
       '</form>' +
-      '<p class="helper-text">Free accounts: free-tier questions only, up to this many sessions (custom, mistake and bookmark practice together). Premium accounts: every question, unlimited sessions.</p>' +
-      '</section>' +
-
-      (pbAdmin.editing ? '<section class="admin-card" aria-label="Practice question editor">' + pbEditorHtml(pbAdmin.editing) + '</section>' : '') +
-
-      '<section class="admin-card" aria-labelledby="pb-list-title">' +
-      '<p class="section-label" id="pb-list-title">Questions (' + list.total + ')</p>' +
+      '</div>' +
       '<p class="import-message is-success" role="status" data-pb-message>' + escapeHtml(pbAdmin.message) + '</p>' +
       '<p class="import-message is-error" role="alert" data-pb-error>' + escapeHtml(pbAdmin.error) + '</p>' +
+      '</section>' +
+
+      '<div class="pb-workspace' + (pbAdmin.editing ? ' is-editing' : '') + '">' +
+      '<section class="admin-card pb-list-card" aria-labelledby="pb-list-title">' +
+      '<div class="studio-pane-head"><p class="studio-pane-title" id="pb-list-title">Questions <span class="helper-text">' + list.total + ' found</span></p></div>' +
       '<div class="admin-bank-toolbar pb-toolbar">' +
       '<div class="field"><label for="pb-search">Search</label><input id="pb-search" data-pb-filter="search" value="' + escapeAttribute(f.search) + '" placeholder="Topic, question text or ID"></div>' +
       '<div class="field"><label for="pb-filter-section">Section</label>' + select("pb-filter-section", "section", [["all", "All"], ["SUPR", "SUPR"], ["REAP", "REAP"]]) + '</div>' +
       '<div class="field"><label for="pb-filter-tier">Access</label>' + select("pb-filter-tier", "practiceTier", [["all", "All"], ["free", "Free"], ["paid", "Premium"]]) + '</div>' +
       '<div class="field"><label for="pb-filter-difficulty">Difficulty</label>' + select("pb-filter-difficulty", "difficulty", [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]) + '</div>' +
+      '<div class="field"><label for="pb-filter-sort">Sort by</label>' + select("pb-filter-sort", "sort", [["newest", "Newest first"], ["oldest", "Oldest first"], ["updated", "Recently edited"], ["topic", "Topic A-Z"], ["section", "Section, then topic"]]) + '</div>' +
       '</div>' +
       rowsHtml +
       (list.pages > 1
@@ -2780,12 +2823,17 @@
           '<button type="button" class="button button-secondary button-compact" data-pb-page="1"' + (list.page >= list.pages ? ' disabled' : '') + '>Next →</button></div>'
         : '') +
       '</section>' +
-
-      '<section class="admin-card" aria-labelledby="pb-topics-title">' +
-      '<p class="section-label" id="pb-topics-title">Coverage by topic</p>' +
-      '<p class="helper-text">Students only see a topic once it has at least 5 questions they can use (free students count free questions only).</p>' +
+      '<aside class="pb-side">' +
+      (pbAdmin.editing
+        ? '<section class="admin-card pb-editor-card" aria-label="Practice question editor">' + pbEditorHtml(pbAdmin.editing) + topicOptions + '</section>'
+        : '') +
+      '<section class="admin-card pb-coverage" aria-labelledby="pb-topics-title">' +
+      '<p class="studio-pane-title" id="pb-topics-title">Coverage by topic</p>' +
+      '<p class="helper-text">A topic shows up for students once it has 5 questions they can use (free students count free questions only).</p>' +
       topicsHtml +
-      '</section>';
+      '</section>' +
+      '</aside>' +
+      '</div>';
     renderLatexInElement(root);
     bindAdminPracticeBank(root);
   }
@@ -2914,6 +2962,22 @@
       pbAdmin.editing = null;
       renderAdminPracticeBank(root);
     });
+    Array.prototype.forEach.call(form.querySelectorAll("input[name='pb-tier-choice']"), function (radio) {
+      radio.addEventListener("change", function () {
+        form.querySelector("#pb-tier").value = radio.value;
+        Array.prototype.forEach.call(form.querySelectorAll(".pb-tier-choice"), function (el) {
+          el.classList.toggle("is-on", !!el.querySelector("input:checked"));
+        });
+      });
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("input[name='pb-correct']"), function (radio) {
+      radio.addEventListener("change", function () {
+        Array.prototype.forEach.call(form.querySelectorAll(".pb-option-row"), function (row) {
+          var r = row.querySelector("input[name='pb-correct']");
+          row.classList.toggle("is-correct", !!(r && r.checked));
+        });
+      });
+    });
     form.querySelector("[data-pb-add-opt]").addEventListener("click", function () {
       var q = pbReadEditor(form);
       if (q.options.length >= 8) return;
@@ -3041,7 +3105,7 @@
     root.innerHTML =
       '<section class="admin-card" aria-labelledby="wn-admin-title">' +
       '<div class="button-row" style="justify-content:space-between;align-items:center;">' +
-      '<p class="section-label" id="wn-admin-title" style="margin:0;">11. What\'s New</p>' +
+      '<p class="section-label" id="wn-admin-title" style="margin:0;">What\'s new</p>' +
       '<button type="button" class="button button-secondary button-compact" data-wn-new>+ New note</button>' +
       '</div>' +
       '<p class="helper-text">Published notes pop up each time someone signs in, for 14 days after publishing, and stay under “What\'s new” in the footer.</p>' +
@@ -3312,7 +3376,7 @@
     function rowHtml(row) {
       var q = row.question || {};
       var status = row.errors.length
-        ? '<ul class="import-problems is-error">' + row.errors.map(function (e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>'
+        ? '<span class="import-bad">Fix first</span><ul class="import-problems is-error">' + row.errors.map(function (e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>'
         : '<span class="import-ok">Ready</span>' + (row.warnings.length
           ? '<ul class="import-problems is-warning">' + row.warnings.map(function (w) { return '<li>' + escapeHtml(w) + '</li>'; }).join("") + '</ul>'
           : "");
@@ -3331,19 +3395,58 @@
       return ["SUPR", "REAP"].filter(function (s) { return counts && counts[s]; }).map(function (s) { return s + " " + counts[s]; }).join(", ");
     }
 
+    // Error report for the sheet's owner: one line per problem, row numbers as in the sheet.
+    function downloadProblemReport(data) {
+      var lines = [["row", "level", "problem"]];
+      data.rows.forEach(function (r) {
+        r.errors.forEach(function (e) { lines.push([r.row, "error", e]); });
+        r.warnings.forEach(function (w) { lines.push([r.row, "warning", w]); });
+      });
+      var csv = lines.map(function (cols) {
+        return cols.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(",");
+      }).join("\r\n");
+      var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "import-problems.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
     function renderPreview(data) {
       var s = data.summary;
       var parts = [s.ready + " ready"];
       if (s.withErrors) parts.push(s.withErrors + " with errors (skipped)");
       if (s.withWarnings) parts.push(s.withWarnings + " with warnings");
-      var importLabel = s.ready === 1 ? "Import 1 question" : "Import " + s.ready + " questions";
+      var importLabel = (s.ready === 1 ? "Import 1 ready question" : "Import " + s.ready + " ready questions") + (s.withErrors ? ", skip " + s.withErrors : "");
+      var problemRows = data.rows.filter(function (r) { return r.errors.length; });
+      // Chips double as filters for the table below.
+      var chip = function (key, label, count, tone) {
+        return '<button type="button" class="import-filter' + (tone ? ' is-' + tone : '') + (key === "all" ? ' is-on' : '') + '" data-import-filter="' + key + '"' + (count === 0 && key !== "all" ? ' disabled' : '') + '>' + label + ' <strong>' + count + '</strong></button>';
+      };
       resultEl.innerHTML =
         '<section class="import-step" aria-labelledby="import-step-3">' +
         '<h4 id="import-step-3">3. Review and import</h4>' +
         '<p class="import-summary" tabindex="-1" data-import-summary>' + escapeHtml(parts.join(" · ")) + '</p>' +
-        (s.withErrors ? '<p class="helper-text">Rows with errors won\'t be imported. Fix them in the sheet and check it again, or import the ready rows now.</p>' : "") +
+        '<div class="import-filters" role="toolbar" aria-label="Show rows">' +
+        chip("all", "All rows", data.rows.length, "") +
+        chip("errors", "Problems", s.withErrors || 0, "error") +
+        chip("warnings", "Warnings", s.withWarnings || 0, "warning") +
+        chip("ready", "Ready", s.ready || 0, "ok") +
+        ((s.withErrors || s.withWarnings) ? '<button type="button" class="button button-secondary button-compact" data-import-report>Download problem list (.csv)</button>' : '') +
+        '</div>' +
+        (problemRows.length
+          ? '<div class="import-fixlist"><p><strong>Problems to fix</strong> <span class="helper-text">These rows won\'t be imported. Fix them in the sheet and check it again, or import the ready rows now.</span></p><ul>' +
+            problemRows.slice(0, 50).map(function (r) {
+              return '<li><button type="button" class="import-jump" data-import-jump="' + r.row + '">Row ' + r.row + '</button> ' + escapeHtml(r.errors.join("; ")) + '</li>';
+            }).join("") +
+            (problemRows.length > 50 ? '<li class="helper-text">… and ' + (problemRows.length - 50) + ' more rows. Download the problem list for all of them.</li>' : '') +
+            '</ul></div>'
+          : "") +
         (data.notes && data.notes.length ? '<ul class="import-notes">' + data.notes.map(function (n) { return '<li>' + escapeHtml(n) + '</li>'; }).join("") + '</ul>' : "") +
-        '<div class="import-table-wrap"><table class="import-table">' +
+        '<div class="import-table-wrap"><table class="import-table" data-import-table data-show="all">' +
         '<thead><tr><th scope="col">Row</th><th scope="col">Section</th><th scope="col">Topic</th><th scope="col">Question and options</th><th scope="col">Status</th></tr></thead>' +
         '<tbody>' + data.rows.map(rowHtml).join("") + '</tbody></table></div>' +
         '<div class="button-row import-actions">' +
@@ -3356,6 +3459,26 @@
       if (summary) summary.focus();
       var commitBtn = resultEl.querySelector("[data-import-commit]");
       if (commitBtn) commitBtn.addEventListener("click", commit);
+      var table = resultEl.querySelector("[data-import-table]");
+      Array.prototype.forEach.call(resultEl.querySelectorAll("[data-import-filter]"), function (btn) {
+        btn.addEventListener("click", function () {
+          table.setAttribute("data-show", btn.getAttribute("data-import-filter"));
+          Array.prototype.forEach.call(resultEl.querySelectorAll("[data-import-filter]"), function (b) { b.classList.toggle("is-on", b === btn); });
+        });
+      });
+      Array.prototype.forEach.call(resultEl.querySelectorAll("[data-import-jump]"), function (btn) {
+        btn.addEventListener("click", function () {
+          table.setAttribute("data-show", "all");
+          var row = table.querySelector('[data-import-row="' + btn.getAttribute("data-import-jump") + '"]');
+          if (!row) return;
+          row.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+          row.classList.remove("is-flash");
+          void row.offsetWidth;
+          row.classList.add("is-flash");
+        });
+      });
+      var reportBtn = resultEl.querySelector("[data-import-report]");
+      if (reportBtn) reportBtn.addEventListener("click", function () { downloadProblemReport(data); });
     }
 
     async function check() {
@@ -3422,6 +3545,7 @@
       showError("");
       resultEl.innerHTML = "";
       preview = null;
+      if (fileInput.files && fileInput.files[0]) window.setTimeout(check, 0);
     });
     Array.prototype.forEach.call(overlay.querySelectorAll("input[name='import-target']"), function (radio) {
       radio.addEventListener("change", function () {
@@ -17239,6 +17363,20 @@
   // ---- Studio → User Payments: all users (server-paginated) and the user details window ---
   var ADMIN_USERS_PAGE_SIZE = 50;
 
+  // Payments waiting for an admin (manual/offline records not yet verified), newest first.
+  function loadPendingPayments(onDone) {
+    var previous = runtime.adminPendingPayments;
+    if (previous && (previous.loading || previous.items || previous.error)) return;
+    runtime.adminPendingPayments = { loading: true, items: null };
+    Promise.resolve(store.listPayments({ status: "pending", limit: "100" })).then(function (data) {
+      runtime.adminPendingPayments = { loading: false, items: (data && data.payments) || [], total: (data && data.pagination && data.pagination.total) || 0 };
+    }).catch(function (error) {
+      runtime.adminPendingPayments = { loading: false, items: null, error: (error && error.message) || "Network error" };
+    }).then(function () {
+      if (typeof onDone === "function") onDone();
+    });
+  }
+
   function loadAdminUsers(onDone) {
     var filter = runtime.adminUserFilterTab || "paid";
     var search = String(runtime.adminUserSearchQuery || "").trim();
@@ -17760,7 +17898,7 @@
 
   function buildPaperReviewHtml(test, review) {
     if (!test) {
-      return '<div class="admin-card"><p class="section-label">4. Review &amp; Validate</p><p class="helper-text">Pick or create a test first.</p></div>';
+      return '<div class="admin-card"><p class="section-label">Review &amp; publish</p><p class="helper-text">Pick or create a test first.</p></div>';
     }
     var bp = review.blueprint;
     var errorCount = review.errors.length;
@@ -17852,7 +17990,7 @@
     return '<div class="paper-review" data-paper-review>' +
       '<div class="pr-top">' +
       '<section class="admin-card pr-health is-' + tone + '" aria-labelledby="pr-health-title">' +
-      '<p class="section-label" id="pr-health-title">4. Paper health</p>' +
+      '<p class="section-label" id="pr-health-title">Paper health</p>' +
       '<div class="pr-health-body">' +
       buildDonut([{ label: "health", value: review.score, tone: "score" }, { label: "to go", value: 100 - review.score, tone: "rest" }], {
         className: "pr-ring", thickness: 10, centerValue: review.score, centerLabel: "of 100",
@@ -18035,8 +18173,24 @@
         limit: 50,
         search: String(runtime.adminBankQuery || "").trim().slice(0, 64),
         section: runtime.adminBankSectionFilter,
+        difficulty: runtime.adminBankDifficulty || "all",
+        usage: runtime.adminBankUsage || "all",
+        sort: runtime.adminBankSort || "oldest",
         excludeTestId: runtime.adminBankModalOpen && selectedTest ? selectedTest.id : ""
       };
+      // Extra bank filters + sort (Bank tab and drawer share them). Server-side, so they apply
+      // across every page, not just the 50 rows on screen.
+      function bankSelect(key, label, current, options) {
+        return '<div class="field bank-param-field"><label>' + label + '<select class="js-bank-param" data-bank-param="' + key + '">' +
+          options.map(function (o) { return '<option value="' + o[0] + '"' + (current === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") +
+          '</select></label></div>';
+      }
+      var bankFiltersActive = !!(runtime.adminBankQuery || (runtime.adminBankSectionFilter && runtime.adminBankSectionFilter !== "all") || (runtime.adminBankDifficulty && runtime.adminBankDifficulty !== "all") || (runtime.adminBankUsage && runtime.adminBankUsage !== "all"));
+      var bankExtraFiltersHtml =
+        bankSelect("adminBankDifficulty", "Difficulty", runtime.adminBankDifficulty || "all", [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]) +
+        bankSelect("adminBankUsage", "Used in tests", runtime.adminBankUsage || "all", [["all", "All"], ["unused", "Not in any test"], ["used", "In a test"]]) +
+        bankSelect("adminBankSort", "Sort by", runtime.adminBankSort || "oldest", [["oldest", "Oldest first"], ["newest", "Newest first"], ["updated", "Recently edited"], ["topic", "Topic A-Z"], ["section", "Section, then topic"]]) +
+        (bankFiltersActive ? '<div class="field bank-param-field bank-clear-field"><button type="button" class="button button-secondary button-compact js-bank-clear">Clear filters</button></div>' : '');
       var bankKey = JSON.stringify(bankParams) + "#" + ((adminSnapshot && adminSnapshot.__version) || 0);
       var bankState = runtime.adminBankResult && runtime.adminBankResult.key === bankKey ? runtime.adminBankResult : null;
       var bankNeeded = runtime.adminBankModalOpen || runtime.adminStudioTab === "bank";
@@ -18162,6 +18316,7 @@
           '<div class="admin-bank-toolbar">' +
           '<div class="field"><label for="bank-drawer-search">Search</label><input id="bank-drawer-search" value="' + escapeAttribute(runtime.adminBankQuery || "") + '" placeholder="Search by ID, prompt, topic"></div>' +
           '<div class="field"><label for="bank-drawer-section">Section</label><select id="bank-drawer-section"><option value="all"' + (runtime.adminBankSectionFilter === "all" ? ' selected' : '') + '>All</option><option value="SUPR"' + (runtime.adminBankSectionFilter === "SUPR" ? ' selected' : '') + '>SUPR</option><option value="REAP"' + (runtime.adminBankSectionFilter === "REAP" ? ' selected' : '') + '>REAP</option></select></div>' +
+          bankExtraFiltersHtml +
           '</div>' +
           '<div class="button-row" style="margin: 12px 0; justify-content: space-between;">' +
           '<span class="helper-text">Selected: <strong>' + runtime.adminCheckedBankQuestionIds.length + '</strong> questions</span>' +
@@ -18258,7 +18413,7 @@
         activeTabContent =
           '<div class="admin-grid">' +
           '<div class="admin-card">' +
-          '<p class="section-label">1. Test Basic Information & Instructions</p>' +
+          '<p class="section-label">Test details</p>' +
           '<div class="setup-mode" role="status">' +
           (formTest
             ? '<span>Editing <strong>' + escapeHtml(formTest.title || "this test") + '</strong></span><button type="button" class="button button-secondary button-compact" id="new-test-btn">+ New test</button>'
@@ -18333,7 +18488,7 @@
           '<aside class="admin-card admin-sticky-side">' +
           activePaperSummaryHtml +
           '<div class="divider"></div>' +
-          '<p class="section-label">Quick Actions</p>' +
+          '<p class="section-label">Next step</p>' +
           '<div class="button-row" style="flex-direction:column; align-items:stretch;">' +
           '<button class="button button-secondary js-studio-tab" data-tab="questions">Proceed to Questions Studio →</button>' +
           '</div>' +
@@ -18436,26 +18591,29 @@
         activeTabContent =
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">' +
-          '<p class="section-label" style="margin:0;">Question Bank Workspace</p>' +
+          '<p class="section-label" style="margin:0;">Question bank</p>' +
           '<div class="button-row">' +
-          '<button class="button button-secondary button-compact js-open-question-import" type="button">⇪ Import from Excel/CSV</button>' +
-          '<button class="button button-secondary button-compact" type="button" id="open-bank-modal">Full Screen Modal</button>' +
+          '<button class="button button-secondary button-compact js-open-question-import" type="button">Import Excel / CSV</button>' +
+          '<button class="button button-secondary button-compact" type="button" id="open-bank-modal">Open full screen</button>' +
           '</div>' +
           '</div>' +
           '<div class="admin-bank-toolbar">' +
-          '<div class="field"><label for="bank-search">Search Question</label><input id="bank-search" value="' + escapeAttribute(runtime.adminBankQuery || "") + '" placeholder="Search by ID, topic, prompt"></div>' +
-          '<div class="field"><label for="bank-filter">Filter Section</label><select id="bank-filter"><option value="all"' + (runtime.adminBankSectionFilter === "all" ? ' selected' : '') + '>All</option><option value="SUPR"' + (runtime.adminBankSectionFilter === "SUPR" ? ' selected' : '') + '>SUPR</option><option value="REAP"' + (runtime.adminBankSectionFilter === "REAP" ? ' selected' : '') + '>REAP</option></select></div>' +
+          '<div class="field"><label for="bank-search">Search</label><input id="bank-search" value="' + escapeAttribute(runtime.adminBankQuery || "") + '" placeholder="Search by ID, topic, prompt"></div>' +
+          '<div class="field"><label for="bank-filter">Section</label><select id="bank-filter"><option value="all"' + (runtime.adminBankSectionFilter === "all" ? ' selected' : '') + '>All</option><option value="SUPR"' + (runtime.adminBankSectionFilter === "SUPR" ? ' selected' : '') + '>SUPR</option><option value="REAP"' + (runtime.adminBankSectionFilter === "REAP" ? ' selected' : '') + '>REAP</option></select></div>' +
+          bankExtraFiltersHtml +
           '</div>' +
           (filteredBankQuestions.length ? (
             '<div class="question-bank list-scroll-card bank-flow-list">' +
             filteredBankQuestions.map(function (question) {
               var attachedTo = questionUsage[question.id] || [];
               return (
-                '<div class="bank-item">' +
-                '<strong>' + escapeHtml(question.id) + ' | ' + escapeHtml(question.section) + ' | ' + escapeHtml(question.topic) + '</strong>' +
-                '<span>' + formatRichText(question.prompt) + '</span>' +
-                '<span class="helper-text">' + (attachedTo.length ? 'Attached to: ' + escapeHtml(attachedTo.join(", ")) : 'Not attached') + '</span>' +
-                '<div class="button-row"><button class="button button-secondary button-compact js-attach-question" data-question="' + escapeAttribute(question.id) + '">Attach to Paper</button><button class="button button-secondary button-compact js-edit-question" data-id="' + escapeAttribute(question.id) + '">Edit</button><button class="button button-danger button-compact js-delete-question" data-id="' + escapeAttribute(question.id) + '">Delete</button></div>' +
+                '<div class="bank-item bank-row" title="ID ' + escapeAttribute(question.id) + '">' +
+                '<div class="bank-row-main">' +
+                '<div class="bank-row-meta"><span class="meta-chip">' + escapeHtml(question.section) + '</span><span>' + escapeHtml(question.topic || "No topic") + '</span><span>' + escapeHtml(question.difficulty || "medium") + '</span>' +
+                '<span class="bank-row-usage' + (attachedTo.length ? ' is-used' : '') + '">' + (attachedTo.length ? 'In ' + escapeHtml(attachedTo.join(", ")) : 'Not in any test') + '</span></div>' +
+                '<div class="bank-row-prompt">' + formatRichText(question.prompt) + '</div>' +
+                '</div>' +
+                '<div class="button-row bank-row-actions"><button class="button button-secondary button-compact js-attach-question" data-question="' + escapeAttribute(question.id) + '">Add to paper</button><button class="button button-secondary button-compact js-edit-question" data-id="' + escapeAttribute(question.id) + '">Edit</button><button class="button button-danger button-compact js-delete-question" data-id="' + escapeAttribute(question.id) + '">Delete</button></div>' +
                 '</div>'
               );
             }).join("") +
@@ -18469,14 +18627,14 @@
         activeTabContent =
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">' +
-          '<p class="section-label" style="margin:0;">Existing Tests Management</p>' +
+          '<p class="section-label" style="margin:0;">All tests</p>' +
           '<button class="button button-secondary button-compact js-studio-tab" data-tab="setup">+ Create New Test</button>' +
           '</div>' +
           (tests.length ? (
             '<p class="helper-text tests-order-help">Students see live tests in this order. Drag a row by its handle, or use the arrows. Drafts keep their place but students don\'t see them.</p>' +
             '<p class="tests-order-status" role="status" data-tests-order-status></p>' +
             '<div class="table-like tests-table table-scroll-card" data-tests-order>' +
-            '<div class="table-row header"><span>Order</span><span>Test Title</span><span>Status</span><span>Questions</span><span>Durations</span><span>Actions</span></div>' +
+            '<div class="table-row header"><span>Order</span><span>Test</span><span>Status</span><span>Questions</span><span>Time</span><span>Actions</span></div>' +
             tests.map(function (test, index) {
               return '<div class="table-row" data-test-row="' + escapeAttribute(test.id) + '">' +
                 '<span class="tests-order-cell">' +
@@ -18490,11 +18648,11 @@
                 '<span>' + (Array.isArray(test.questionIds) ? test.questionIds.length : 0) + ' / 90</span>' +
                 '<span>' + (test.sectionDurations ? test.sectionDurations.SUPR : 60) + 'm / ' + (test.sectionDurations ? test.sectionDurations.REAP : 120) + 'm</span>' +
                 '<span><div class="button-row">' +
-                '<button class="button button-secondary button-compact js-pick-test" data-id="' + escapeHtml(test.id) + '">' + (test.id === selectedTestId ? 'Active' : 'Select') + '</button>' +
+                '<button class="button button-secondary button-compact js-pick-test" data-id="' + escapeHtml(test.id) + '"' + (test.id === selectedTestId ? ' aria-current="true" title="You are editing this test"' : ' title="Edit this test in Setup, Questions and Review"') + '>' + (test.id === selectedTestId ? 'Editing' : 'Edit') + '</button>' +
                 '<button class="button button-secondary button-compact js-duplicate-test" data-id="' + escapeHtml(test.id) + '">Duplicate</button>' +
-                '<button class="button button-secondary button-compact js-toggle-live" data-id="' + escapeHtml(test.id) + '">' + (test.status === "live" ? 'Draft' : (test.status === "scheduled" ? 'Publish now' : 'Publish')) + '</button>' +
+                '<button class="button button-secondary button-compact js-toggle-live" data-id="' + escapeHtml(test.id) + '">' + (test.status === "live" ? 'Unpublish' : (test.status === "scheduled" ? 'Publish now' : 'Publish')) + '</button>' +
                 '<button class="button button-secondary button-compact js-export-pdf" data-id="' + escapeHtml(test.id) + '">PDF</button>' +
-                '<button class="button button-danger button-compact js-delete-test" data-id="' + escapeHtml(test.id) + '">Del</button>' +
+                '<button class="button button-danger button-compact js-delete-test" data-id="' + escapeHtml(test.id) + '">Delete</button>' +
                 '</div></span>' +
                 '</div>';
             }).join("") +
@@ -18512,36 +18670,76 @@
         var firstShown = userPages.total ? (userPages.page - 1) * userPages.limit + 1 : 0;
         var lastShown = Math.min(userPages.total, userPages.page * userPages.limit);
 
+        var pendingState = runtime.adminPendingPayments || {};
+        var pendingItems = pendingState.items || [];
+        var pendingQueueHtml =
+          '<div class="admin-card payments-queue' + (pendingState.items && !pendingItems.length ? ' is-clear' : '') + '" aria-labelledby="payments-queue-title">' +
+          '<div class="studio-pane-head"><p class="studio-pane-title" id="payments-queue-title">Waiting for verification' +
+          (pendingItems.length ? ' <span class="studio-step-badge">' + pendingItems.length + '</span>' : '') + '</p>' +
+          '<span class="helper-text">Verify grants access to the active season and emails the student. The next one comes up after each.</span></div>' +
+          (runtime.adminPendingMessage ? '<p class="import-message is-success" role="status">' + escapeHtml(runtime.adminPendingMessage) + '</p>' : '') +
+          (pendingState.error
+            ? '<div class="empty-state" role="alert">Couldn&rsquo;t load pending payments: ' + escapeHtml(pendingState.error) + '</div>'
+            : !pendingState.items
+              ? '<div class="empty-state" role="status">Loading…</div>'
+              : !pendingItems.length
+                ? '<p class="payments-queue-empty"><span class="payments-ok-dot" aria-hidden="true"></span>All clear. No payments are waiting for verification.</p>'
+                : '<div class="payments-queue-list">' + pendingItems.map(function (pmt) {
+                    var who = (pmt.user && pmt.user.name) || pmt.name || pmt.email;
+                    return '<div class="payments-queue-row" data-pending-id="' + escapeAttribute(pmt.id) + '">' +
+                      '<div class="payments-queue-who"><strong>' + escapeHtml(who) + '</strong><span>' + escapeHtml(pmt.email) + '</span></div>' +
+                      '<span class="meta-chip" title="' + (pmt.hasUserAccount ? 'This email already has a portal account' : 'Access starts when they sign up with this email') + '">' + (pmt.hasUserAccount ? 'Has an account' : 'No account yet') + '</span>' +
+                      '<span class="helper-text">' + escapeHtml((pmt.seasonId && pmt.seasonId.name) || "") + ' · ' + (pmt.source === "commerce" ? 'From checkout' : 'Added by an admin') + ' on ' + escapeHtml(formatDateOnly(pmt.createdAt)) + '</span>' +
+                      '<div class="button-row">' +
+                      '<button type="button" class="button button-primary button-compact js-pending-verify" id="pending-verify-' + escapeAttribute(pmt.id) + '" data-id="' + escapeAttribute(pmt.id) + '">Verify</button>' +
+                      '<button type="button" class="button button-secondary button-compact js-pending-reject" data-id="' + escapeAttribute(pmt.id) + '" data-email="' + escapeAttribute(pmt.email) + '">Reject</button>' +
+                      '</div></div>';
+                  }).join("") + '</div>') +
+          '</div>';
+
+        // Page: header with stat tiles, then the queue, the offline-payment form, the user list.
+        var paidCount = userCounts ? Number(userCounts.paid || 0) : null;
+        var allCount = userCounts ? Number(userCounts.all || 0) : null;
+        var paidShare = paidCount !== null && allCount ? Math.round((paidCount / allCount) * 100) + "%" : "…";
         activeTabContent =
-          '<div class="admin-card">' +
-          '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">' +
-          '<div>' +
-          '<p class="section-label" style="margin:0;">Payments & Entitlements</p>' +
-          '<h3 style="margin: 4px 0 0 0;">User Payment & Access Control</h3>' +
-          '<p style="margin: 6px 0 0; font-size: 0.85rem; color: var(--ink-soft);">Purchases from the AceIIIT checkout are provisioned automatically. Use "Add payment" for offline/manual cases; access is granted once the payment is verified.</p>' +
+          '<div class="admin-card payments-head">' +
+          '<div class="payments-head-copy">' +
+          '<p class="section-label" style="margin:0;">Payments &amp; access</p>' +
+          '<p class="helper-text">Checkout purchases are verified automatically. Record offline payments here; access starts once a payment is verified.</p>' +
+          '</div>' +
+          '<div class="payments-stats">' +
+          '<div class="pb-stat"><strong class="is-good">' + countText(userCounts && userCounts.paid) + '</strong><span>Paid, verified</span></div>' +
+          '<div class="pb-stat"><strong>' + countText(userCounts && userCounts.all) + '</strong><span>Registered users</span></div>' +
+          '<div class="pb-stat"><strong>' + paidShare + '</strong><span>Paid share</span></div>' +
+          '<div class="pb-stat"><strong class="' + (pendingItems.length ? 'is-warn' : '') + '">' + (pendingState.items ? pendingItems.length : "…") + '</strong><span>Waiting</span></div>' +
           '</div>' +
           '</div>' +
 
-          '<form id="admin-add-payment-form" class="grid-three" style="margin-bottom: 20px; align-items: end;">' +
+          pendingQueueHtml +
+
+          '<div class="admin-card payments-record">' +
+          '<div class="studio-pane-head"><p class="studio-pane-title">Record an offline payment</p><span class="helper-text">UPI, bank transfer or cash received outside the checkout</span></div>' +
+          '<form id="admin-add-payment-form" class="payments-form">' +
           '<div class="field"><label for="add-payment-email">Student email</label><input id="add-payment-email" name="email" type="email" required autocomplete="off" inputmode="email" placeholder="student@example.com"></div>' +
-          '<div class="field"><label for="add-payment-name">Name (optional)</label><input id="add-payment-name" name="name" maxlength="120"></div>' +
-          '<div class="field"><label for="add-payment-note">Note (optional)</label><input id="add-payment-note" name="note" maxlength="500" placeholder="e.g. UPI ref / offline receipt"></div>' +
-          '<div class="field"><label><input type="checkbox" name="verifyNow" checked> Verify now and grant access to the active season</label></div>' +
-          '<div class="field"><button class="button button-primary" type="submit">Add payment</button></div>' +
-          '</form>' +
-
-          '<div class="grid-three" style="margin-bottom: 20px;">' +
-          '<div class="metric-card" style="border-left: 4px solid var(--green);"><span class="metric-value" style="color:var(--green);">' + countText(userCounts && userCounts.paid) + '</span><span class="metric-label">Total Paid Verified Users</span></div>' +
-          '<div class="metric-card"><span class="metric-value">' + countText(userCounts && userCounts.all) + '</span><span class="metric-label">Total Registered Users</span></div>' +
+          '<div class="field"><label for="add-payment-name">Name <span class="helper-text">optional</span></label><input id="add-payment-name" name="name" maxlength="120"></div>' +
+          '<div class="field"><label for="add-payment-note">Reference <span class="helper-text">optional</span></label><input id="add-payment-note" name="note" maxlength="500" placeholder="UPI ref or receipt no."></div>' +
+          '<div class="payments-form-actions">' +
+          '<label class="payments-verify-now"><input type="checkbox" name="verifyNow" checked> Verify now and grant access to the active season</label>' +
+          '<button class="button button-primary button-compact" type="submit">Add payment</button>' +
           '</div>' +
+          '</form>' +
+          '</div>' +
+
+          '<div class="admin-card payments-users">' +
+          '<div class="studio-pane-head"><p class="studio-pane-title">Students</p></div>' +
 
           '<div class="button-row" style="gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">' +
-          '<button class="button button-compact ' + (filterTab === "paid" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="paid" aria-pressed="' + (filterTab === "paid") + '">🎓 Paid / Enrolled (' + countText(userCounts && userCounts.paid) + ')</button>' +
-          '<button class="button button-compact ' + (filterTab === "all" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="all" aria-pressed="' + (filterTab === "all") + '">👥 All Registered Users (' + countText(userCounts && userCounts.all) + ')</button>' +
+          '<button class="button button-compact ' + (filterTab === "paid" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="paid" aria-pressed="' + (filterTab === "paid") + '">Paid / enrolled (' + countText(userCounts && userCounts.paid) + ')</button>' +
+          '<button class="button button-compact ' + (filterTab === "all" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="all" aria-pressed="' + (filterTab === "all") + '">All registered users (' + countText(userCounts && userCounts.all) + ')</button>' +
           '</div>' +
 
           '<div class="field" style="margin-bottom: 16px;">' +
-          '<input type="search" id="admin-user-search" value="' + escapeAttribute(runtime.adminUserSearchQuery || "") + '" placeholder="🔍 Search users by name or email address..." aria-label="Search users by name or email">' +
+          '<input type="search" id="admin-user-search" value="' + escapeAttribute(runtime.adminUserSearchQuery || "") + '" placeholder="Search users by name or email" aria-label="Search users by name or email">' +
           '</div>' +
 
           (usersState.error
@@ -18587,8 +18785,7 @@
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 16px;">' +
           '<div>' +
-          '<p class="section-label" style="margin:0;">Exam Cycles & Season Management</p>' +
-          '<h3 style="margin: 4px 0 0 0;">Exam Seasons System</h3>' +
+          '<p class="section-label" style="margin:0;">Seasons</p>' +
           '</div>' +
           '<button class="button button-primary button-compact" id="create-season-btn">+ Create New Season</button>' +
           '</div>' +
@@ -18620,7 +18817,7 @@
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 16px;">' +
           '<div>' +
-          '<p class="section-label" style="margin:0;">System Audit Trail</p>' +
+          '<p class="section-label" style="margin:0;">Audit log</p>' +
           '<h3 style="margin: 4px 0 0 0;">Admin Activity & Security Logs</h3>' +
           '</div>' +
           '<button class="button button-secondary button-compact" id="refresh-audit-logs">🔄 Refresh Logs</button>' +
@@ -18738,8 +18935,8 @@
         {
           fluid: true,
           hideSupportChat: true,
-          footerText: "ACEIIIT Mock Test Portal Studio 2.0",
-          footerClass: "app-footer app-footer-inline"
+          footerText: "AceIIIT Studio",
+          footerClass: "studio-footer"
         }
       );
       renderLatexInElement(document.body);
@@ -20167,6 +20364,24 @@
         });
       });
 
+      app.querySelectorAll(".js-bank-param").forEach(function (select) {
+        select.addEventListener("change", function () {
+          runtime[select.dataset.bankParam] = select.value;
+          runtime.adminBankPage = 1;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      });
+      app.querySelectorAll(".js-bank-clear").forEach(function (button) {
+        button.addEventListener("click", function () {
+          runtime.adminBankQuery = "";
+          runtime.adminBankSectionFilter = "all";
+          runtime.adminBankDifficulty = "all";
+          runtime.adminBankUsage = "all";
+          runtime.adminBankPage = 1;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      });
+
       app.querySelectorAll(".js-bank-page").forEach(function (button) {
         button.addEventListener("click", function () {
           var target = parseInt(button.dataset.page, 10);
@@ -20576,7 +20791,56 @@
         loadAdminUsers(function () {
           if (runtime.adminStudioTab === "payments") rerenderAdminPreserveScroll(user, selectedTestId);
         });
+        loadPendingPayments(function () {
+          if (runtime.adminStudioTab === "payments") rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+        // Queue: after Verify / Reject the next row's Verify button takes focus.
+        if (typeof runtime.adminPendingFocus === "number") {
+          var verifyButtons = app.querySelectorAll(".js-pending-verify");
+          var nextBtn = verifyButtons[Math.min(runtime.adminPendingFocus, verifyButtons.length - 1)];
+          runtime.adminPendingFocus = null;
+          if (nextBtn) nextBtn.focus({ preventScroll: true });
+        }
       }
+      function finishPendingAction(id, message) {
+        var state = runtime.adminPendingPayments || {};
+        var items = state.items || [];
+        var index = items.findIndex(function (item) { return item.id === id; });
+        runtime.adminPendingPayments = Object.assign({}, state, { items: items.filter(function (item) { return item.id !== id; }) });
+        runtime.adminPendingFocus = Math.max(0, index);
+        runtime.adminPendingMessage = message;
+        runtime.adminUsersList = null; // paid counts changed
+        rerenderAdminPreserveScroll(user, selectedTestId);
+      }
+      app.querySelectorAll(".js-pending-verify").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          var row = btn.closest(".payments-queue-row");
+          var email = row ? row.querySelector(".payments-queue-who span").textContent : "";
+          btn.disabled = true;
+          btn.textContent = "Verifying…";
+          try {
+            await store.verifyPaymentNew(btn.dataset.id, true);
+            finishPendingAction(btn.dataset.id, "Verified " + email + ". Access granted and email sent.");
+          } catch (error) {
+            btn.disabled = false;
+            btn.textContent = "Verify";
+            uiAlert((error && error.message) || "Couldn't verify this payment.", { tone: "error" });
+          }
+        });
+      });
+      app.querySelectorAll(".js-pending-reject").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          if (!(await uiConfirm("The record is marked revoked and no access is granted.", { title: "Reject the payment from " + (btn.dataset.email || "this student") + "?", confirmLabel: "Reject" }))) return;
+          btn.disabled = true;
+          try {
+            await store.revokePaymentNew(btn.dataset.id);
+            finishPendingAction(btn.dataset.id, "Rejected " + (btn.dataset.email || "the payment") + ".");
+          } catch (error) {
+            btn.disabled = false;
+            uiAlert((error && error.message) || "Couldn't reject this payment.", { tone: "error" });
+          }
+        });
+      });
       app.querySelectorAll(".js-admin-user-filter").forEach(function (btn) {
         btn.addEventListener("click", function () {
           runtime.adminUserFilterTab = btn.dataset.filter || "paid";
@@ -20613,8 +20877,10 @@
               await store.verifyPaymentNew(created.payment.id, true);
               uiAlert("Payment recorded and verified. Access is granted.", { tone: "success" });
             } else {
-              uiAlert("Payment recorded as pending. Verify it from the payments list to grant access.");
+              uiAlert("Payment recorded as pending. It is now in the Waiting for verification list.");
             }
+            runtime.adminPendingPayments = null;
+            runtime.adminUsersList = null;
             await store.refreshFromRemote();
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {
