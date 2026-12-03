@@ -40,6 +40,23 @@ describe("static file exposure", () => {
     expect(res.text).toMatch(/<div id="app">/);
   });
 
+  test("a typed portal view with a sub-path still gets the SPA shell", async () => {
+    const res = await request(app).get("/instructions/abc123");
+    expect(res.status).toBe(200);
+    expect(res.text).toMatch(/<div id="app">/);
+  });
+
+  test.each(["/zzz-nope", "/some/deep/missing-page", "/Dashboardx"])(
+    "unknown page %s gets the branded 404 page with a 404 status",
+    async (p) => {
+      const res = await request(app).get(p);
+      expect(res.status).toBe(404);
+      expect(res.headers["content-type"]).toMatch(/text\/html/);
+      expect(res.text).toMatch(/Page not on record/);
+      expect(res.text).not.toMatch(/<div id="app">/);
+    }
+  );
+
   test("unknown API routes never return the SPA shell", async () => {
     // No DB in this suite, so the readiness gate answers 503 before routing; either way
     // the response is a JSON error, never index.html.
