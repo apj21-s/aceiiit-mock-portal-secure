@@ -579,8 +579,12 @@ async function deleteQuestion(req, res, next) {
         code: "QUESTION_IN_LIVE_TEST",
       });
     }
-    const attachedTests = await Test.find({ questionIds: question._id, deletedAt: null }).select("_id").lean();
+    const attachedTests = await Test.find({ questionIds: question._id, deletedAt: null }).select("_id questionIds").lean();
     question.deletedAt = new Date();
+    question.trashedFromTests = attachedTests.map((test) => ({
+      testId: test._id,
+      position: test.questionIds.findIndex((qid) => String(qid) === String(question._id)),
+    }));
     await question.save();
     await Test.updateMany({ questionIds: question._id }, { $pull: { questionIds: question._id } });
     await recalculateTestsMetadata(attachedTests.map((test) => test._id));
@@ -635,14 +639,29 @@ async function restoreTrashItem(req, res, next) {
     const doc = await model.findById(id);
     if (!doc) return res.status(404).json({ error: "Not found" });
     doc.deletedAt = null;
+    let reattached = 0;
+    let affected = [];
+    if (kind === "questions" && Array.isArray(doc.trashedFromTests) && doc.trashedFromTests.length) {
+      // Put the question back into the papers it came from, at its old slot. Live papers are
+      // left alone: a running exam must not change under students.
+      for (const slot of doc.trashedFromTests) {
+        const test = await Test.findOne({ _id: slot.testId, deletedAt: null }).select("status questionIds");
+        if (!test || test.status === "live") continue;
+        if (test.questionIds.some((qid) => String(qid) === String(doc._id))) continue;
+        const position = Math.max(0, Math.min(Number(slot.position) || 0, test.questionIds.length));
+        await Test.updateOne({ _id: test._id }, { $push: { questionIds: { $each: [doc._id], $position: position } } });
+        affected.push(test._id);
+        reattached += 1;
+      }
+      doc.trashedFromTests = undefined;
+    }
     await doc.save();
     if (kind === "tests" || kind === "questions") {
-      if (kind === "tests") {
-        await recalculateTestsMetadata([doc._id]);
-      }
+      if (kind === "tests") affected = [doc._id];
+      if (affected.length) await recalculateTestsMetadata(affected);
       invalidateAllTestCaches();
     }
-    res.json({ ok: true });
+    res.json({ ok: true, reattached });
   } catch (err) {
     next(err);
   }

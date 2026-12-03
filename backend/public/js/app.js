@@ -2522,13 +2522,18 @@
     // flash that swallows a click or a half-typed note), then refresh.
     if (reportsAdmin.data) renderAdminReports(root, onFix);
     var shownJson = reportsAdmin.data ? JSON.stringify(reportsAdmin.data) + "|" + reportsAdmin.status : "";
+    // Only the newest request may draw: a slower, older list must never bring back a report
+    // that was just resolved.
+    var seq = reportsAdmin.seq = (reportsAdmin.seq || 0) + 1;
     Promise.resolve(store.listQuestionReports(reportsAdmin.status)).then(function (data) {
+      if (seq !== reportsAdmin.seq) return;
       reportsAdmin.data = data || { items: [], openTotal: 0 };
       var current = document.getElementById("reports-admin-root");
       // Same list as on screen: keep the DOM, so a click in progress isn't lost to a redraw.
       if (current && current.querySelector(".reports-head") && shownJson === JSON.stringify(reportsAdmin.data) + "|" + reportsAdmin.status && !reportsAdmin.focusNext) return;
       if (current) renderAdminReports(current, onFix);
     }).catch(function (error) {
+      if (seq !== reportsAdmin.seq) return;
       var current = document.getElementById("reports-admin-root");
       if (current) current.innerHTML = '<div class="admin-card"><p class="helper-text">Couldn\'t load reports: ' + escapeHtml((error && error.message) || "network error") + '</p></div>';
     });
@@ -2623,6 +2628,11 @@
           reportsAdmin.message = (res && res.resolved) + " report" + (res && res.resolved === 1 ? "" : "s") + " resolved.";
           reportsAdmin.messageAt = Date.now();
           if (reportsAdmin.notes) delete reportsAdmin.notes[id];
+          // Drop it from the cached list now, so the instant redraw doesn't show it again.
+          if (reportsAdmin.data && reportsAdmin.status === "open") {
+            reportsAdmin.data.items = (reportsAdmin.data.items || []).filter(function (item) { return String(item.questionId) !== String(id); });
+            reportsAdmin.data.openTotal = Math.max(0, Number(reportsAdmin.data.openTotal || 0) - ((res && res.resolved) || 0));
+          }
           reportsAdmin.focusNext = true;
           runtime.reportCountsAt = 0; // refresh the counts behind the tab label and Paper Health
           mountAdminReports(onFix);
@@ -2758,7 +2768,9 @@
     var rowsHtml = list.questions.length
       ? '<div class="question-bank list-scroll-card bank-flow-list pb-list">' + list.questions.map(function (q) {
           var isEditingRow = pbAdmin.editing && pbAdmin.editing.id === q.id;
-          return '<div class="bank-row pb-row' + (isEditingRow ? ' is-active' : '') + '" data-pb-id="' + escapeAttribute(q.id) + '" title="ID ' + escapeAttribute(q.id) + '">' +
+          var isTicked = (pbAdmin.selected || []).indexOf(q.id) !== -1;
+          return '<div class="bank-row pb-row' + (isEditingRow ? ' is-active' : '') + (isTicked ? ' is-ticked' : '') + '" data-pb-id="' + escapeAttribute(q.id) + '" title="ID ' + escapeAttribute(q.id) + '">' +
+            '<label class="bank-row-check"><input type="checkbox" data-pb-check="' + escapeAttribute(q.id) + '"' + (isTicked ? ' checked' : '') + ' aria-label="Select this question"></label>' +
             '<div class="bank-row-main">' +
             '<div class="bank-row-meta"><span class="meta-chip">' + escapeHtml(q.section) + '</span>' + pbTierChip(q.practiceTier) +
             '<span>' + escapeHtml(formatTopicName(q.topic || "-")) + '</span><span>' + escapeHtml(q.difficulty || "medium") + '</span></div>' +
@@ -2816,7 +2828,23 @@
       '<div class="field"><label for="pb-filter-difficulty">Difficulty</label>' + select("pb-filter-difficulty", "difficulty", [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]) + '</div>' +
       '<div class="field"><label for="pb-filter-sort">Sort by</label>' + select("pb-filter-sort", "sort", [["newest", "Newest first"], ["oldest", "Oldest first"], ["updated", "Recently edited"], ["topic", "Topic A-Z"], ["section", "Section, then topic"]]) + '</div>' +
       '</div>' +
+      (list.questions.length
+        ? '<div class="bank-select-bar">' +
+          '<label class="bank-row-check"><input type="checkbox" data-pb-check-page' + (list.questions.every(function (q) { return (pbAdmin.selected || []).indexOf(q.id) !== -1; }) ? ' checked' : '') + ' aria-label="Select every question on this page"> Select page</label>' +
+          ((pbAdmin.selected || []).length ? '<span class="helper-text">' + plural(pbAdmin.selected.length, "question") + ' selected</span>' : '<span class="helper-text">Tick questions to delete or change access for several at once</span>') +
+          '</div>'
+        : '') +
       rowsHtml +
+      ((pbAdmin.selected || []).length
+        ? '<div class="studio-bulk-floatbar" role="region" aria-label="Selected practice questions">' +
+          '<strong>' + plural(pbAdmin.selected.length, "question") + ' selected</strong>' +
+          '<div class="button-row" style="gap: 8px;">' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-bulk-tier="free">Make free</button>' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-bulk-tier="paid">Make premium</button>' +
+          '<button type="button" class="button button-danger button-compact" data-pb-bulk-delete>Delete</button>' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-bulk-clear>Cancel</button>' +
+          '</div></div>'
+        : '') +
       (list.pages > 1
         ? '<div class="button-row pb-pager"><button type="button" class="button button-secondary button-compact" data-pb-page="-1"' + (list.page <= 1 ? ' disabled' : '') + '>← Previous</button>' +
           '<span class="helper-text">Page ' + list.page + ' of ' + list.pages + '</span>' +
@@ -2937,16 +2965,81 @@
     Array.prototype.forEach.call(root.querySelectorAll("[data-pb-delete]"), function (btn) {
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-pb-delete");
-        uiConfirm("Move this practice question to the recycle bin? Students' finished practice papers keep their results.", { title: "Delete practice question", confirmLabel: "Delete", cancelLabel: "Keep", tone: "danger" }).then(function (ok) {
-          if (!ok) return;
-          Promise.resolve(store.deletePracticeQuestion(id)).then(function () {
-            if (pbAdmin.editing && pbAdmin.editing.id === id) pbAdmin.editing = null;
-            flash("Question moved to the recycle bin.");
-            reload(true);
-          }).catch(function (error) {
-            flash("", (error && error.message) || "Couldn't delete the question.");
-            renderAdminPracticeBank(root);
+        btn.disabled = true;
+        Promise.resolve(store.deletePracticeQuestion(id)).then(function () {
+          if (pbAdmin.editing && pbAdmin.editing.id === id) pbAdmin.editing = null;
+          pbAdmin.selected = (pbAdmin.selected || []).filter(function (x) { return x !== id; });
+          flash("");
+          reload(true);
+          // Students' finished practice papers keep their results either way.
+          studioUndoToast("Practice question moved to the recycle bin", function () {
+            return store.restoreTrash("questions", id);
+          }, function () { if (root.isConnected) reload(true); });
+        }).catch(function (error) {
+          flash("", (error && error.message) || "Couldn't delete the question.");
+          renderAdminPracticeBank(root);
+        });
+      });
+    });
+
+    // Selection for bulk actions (kept across pages until cleared).
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-check]"), function (box) {
+      box.addEventListener("change", function () {
+        var id = box.getAttribute("data-pb-check");
+        var list = (pbAdmin.selected || []).filter(function (x) { return x !== id; });
+        if (box.checked) list.push(id);
+        pbAdmin.selected = list;
+        renderAdminPracticeBank(root);
+      });
+    });
+    var pbCheckPage = root.querySelector("[data-pb-check-page]");
+    if (pbCheckPage) {
+      pbCheckPage.addEventListener("change", function () {
+        var pageIds = ((pbAdmin.list && pbAdmin.list.questions) || []).map(function (q) { return q.id; });
+        var rest = (pbAdmin.selected || []).filter(function (id) { return pageIds.indexOf(id) === -1; });
+        pbAdmin.selected = pbCheckPage.checked ? rest.concat(pageIds) : rest;
+        renderAdminPracticeBank(root);
+      });
+    }
+    var pbBulkClear = root.querySelector("[data-pb-bulk-clear]");
+    if (pbBulkClear) pbBulkClear.addEventListener("click", function () { pbAdmin.selected = []; renderAdminPracticeBank(root); });
+    var pbBulkDelete = root.querySelector("[data-pb-bulk-delete]");
+    if (pbBulkDelete) {
+      pbBulkDelete.addEventListener("click", function () {
+        var ids = (pbAdmin.selected || []).slice();
+        if (!ids.length) return;
+        pbBulkDelete.disabled = true;
+        Promise.resolve(store.deleteQuestionsMany(ids)).then(function (result) {
+          pbAdmin.selected = result.failed.map(function (f) { return f.id; });
+          if (pbAdmin.editing && result.done.indexOf(pbAdmin.editing.id) !== -1) pbAdmin.editing = null;
+          flash("", result.failed.length && !result.done.length ? result.failed[0].message : "");
+          reload(true);
+          if (result.done.length) {
+            studioUndoToast(trashResultText("moved to the recycle bin", result, "practice question"), function () {
+              return store.restoreTrashMany("questions", result.done);
+            }, function () { if (root.isConnected) reload(true); });
+          }
+        }).catch(function (error) {
+          flash("", (error && error.message) || "Couldn't delete the questions.");
+          renderAdminPracticeBank(root);
+        });
+      });
+    }
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-bulk-tier]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var tier = btn.getAttribute("data-pb-bulk-tier");
+        var ids = (pbAdmin.selected || []).slice();
+        if (!ids.length) return;
+        btn.disabled = true;
+        var failed = 0;
+        ids.reduce(function (chain, id) {
+          return chain.then(function () {
+            return Promise.resolve(store.savePracticeQuestion(id, { practiceTier: tier })).catch(function () { failed += 1; });
           });
+        }, Promise.resolve()).then(function () {
+          pbAdmin.selected = [];
+          flash(plural(ids.length - failed, "question") + " now " + (tier === "paid" ? "premium" : "free") + (failed ? ". " + failed + " could not be changed." : "."));
+          reload(true);
         });
       });
     });
@@ -7844,6 +7937,36 @@
 
   // A small toast with an optional Undo (bottom centre; above the phone tab bar).
   var undoToastState = { el: null, timer: 0 };
+  // Studio deletes act at once and offer Undo (everything goes to the recycle bin first).
+  function studioUndoToast(message, undo, after) {
+    showUndoToast(message, {
+      undo: function () {
+        Promise.resolve().then(undo).then(function (result) {
+          if (after) after(result);
+        }).catch(function (error) {
+          showUndoToast((error && error.message) || "Could not undo. The item is still in the recycle bin.");
+        });
+      }
+    });
+  }
+
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
+
+  // Removed ids go back to their old slots; anything added since stays where it is.
+  function reinsertIds(current, previous, removed) {
+    var out = (current || []).slice();
+    (previous || []).forEach(function (id, index) {
+      if (removed.indexOf(id) !== -1 && out.indexOf(id) === -1) out.splice(Math.min(index, out.length), 0, id);
+    });
+    return out;
+  }
+
+  function trashResultText(verb, result, noun) {
+    var text = plural(result.done.length, noun) + " " + verb;
+    if (result.failed.length) text += ". " + result.failed.length + " skipped: " + result.failed[0].message;
+    return text;
+  }
+
   function showUndoToast(message, options) {
     options = options || {};
     var el = undoToastState.el;
@@ -18208,6 +18331,8 @@
       // While a new page loads, keep showing the previous one rather than flashing empty.
       var bankShown = bankState || (runtime.adminBankResult && !runtime.adminBankResult.error ? runtime.adminBankResult : null);
       var filteredBankQuestions = bankShown ? bankShown.questions : [];
+      // Bank tab selection for bulk delete (separate from the drawer's "add to paper" picks).
+      var bankChecked = runtime.adminBankChecked = runtime.adminBankChecked || [];
       var bankEmptyHtml = !bankShown
         ? '<div class="empty-state">Loading questions…</div>'
         : (bankShown.error ? '<div class="empty-state">' + escapeHtml(bankShown.error) + '</div>' : '<div class="empty-state">No matching questions found.</div>');
@@ -18560,7 +18685,7 @@
                 '<div class="button-row">' +
                 '<button class="button button-secondary button-compact js-edit-question-inline" data-id="' + escapeAttribute(question.id) + '">Edit</button>' +
                 '<button class="button button-secondary button-compact js-duplicate-question" data-id="' + escapeAttribute(question.id) + '">Copy</button>' +
-                '<button class="button button-secondary button-compact js-detach-question" data-id="' + escapeAttribute(question.id) + '">Del</button>' +
+                '<button class="button button-secondary button-compact js-detach-question" data-id="' + escapeAttribute(question.id) + '" title="Remove from this paper (stays in the bank)">Remove</button>' +
                 '</div>' +
                 '</div>';
             }).join("") +
@@ -18603,11 +18728,21 @@
           bankExtraFiltersHtml +
           '</div>' +
           (filteredBankQuestions.length ? (
+            (function () {
+              var pageIds = filteredBankQuestions.map(function (q) { return q.id; });
+              var allOn = pageIds.every(function (id) { return bankChecked.indexOf(id) !== -1; });
+              return '<div class="bank-select-bar">' +
+                '<label class="bank-row-check"><input type="checkbox" class="js-bank-check-page"' + (allOn ? ' checked' : '') + ' aria-label="Select every question on this page"> Select page</label>' +
+                (bankChecked.length ? '<span class="helper-text">' + plural(bankChecked.length, "question") + ' selected</span>' : '<span class="helper-text">Tick questions to delete several at once</span>') +
+                '</div>';
+            })() +
             '<div class="question-bank list-scroll-card bank-flow-list">' +
             filteredBankQuestions.map(function (question) {
               var attachedTo = questionUsage[question.id] || [];
+              var isTicked = bankChecked.indexOf(question.id) !== -1;
               return (
-                '<div class="bank-item bank-row" title="ID ' + escapeAttribute(question.id) + '">' +
+                '<div class="bank-item bank-row' + (isTicked ? ' is-ticked' : '') + '" title="ID ' + escapeAttribute(question.id) + '">' +
+                '<label class="bank-row-check"><input type="checkbox" class="js-bank-check" data-id="' + escapeAttribute(question.id) + '"' + (isTicked ? ' checked' : '') + ' aria-label="Select this question"></label>' +
                 '<div class="bank-row-main">' +
                 '<div class="bank-row-meta"><span class="meta-chip">' + escapeHtml(question.section) + '</span><span>' + escapeHtml(question.topic || "No topic") + '</span><span>' + escapeHtml(question.difficulty || "medium") + '</span>' +
                 '<span class="bank-row-usage' + (attachedTo.length ? ' is-used' : '') + '">' + (attachedTo.length ? 'In ' + escapeHtml(attachedTo.join(", ")) : 'Not in any test') + '</span></div>' +
@@ -18620,6 +18755,15 @@
             '</div>'
           ) : bankEmptyHtml) +
           bankPagerHtml +
+          (bankChecked.length ? (
+            '<div class="studio-bulk-floatbar" role="region" aria-label="Selected bank questions">' +
+            '<strong>' + plural(bankChecked.length, "question") + ' selected</strong>' +
+            '<div class="button-row" style="gap: 8px;">' +
+            '<button class="button button-danger button-compact" type="button" id="bank-delete-selected">Delete</button>' +
+            '<button class="button button-secondary button-compact" type="button" id="bank-clear-selected">Cancel</button>' +
+            '</div>' +
+            '</div>'
+          ) : '') +
           '</div>';
       } else if (activeTab === "review") {
         activeTabContent = buildPaperReviewHtml(selectedTest, paperReview);
@@ -18858,6 +19002,7 @@
         '<div class="studio-save-chip is-saved">Saved ✓</div>' +
         '</div>' +
         // Which paper every "This test" page works on. Changing it re-renders the Studio.
+        '<div class="studio-switch-group">' +
         (tests.length ? (
           '<label class="studio-test-switch">' +
           '<span class="studio-test-switch-label">Editing</span>' +
@@ -18869,6 +19014,13 @@
           (selectedTest ? '<span class="meta-chip ' + (selectedTest.status === "live" ? 'is-live' : 'is-draft') + '">' + escapeHtml(selectedTest.status || "draft") + '</span>' : '') +
           '</label>'
         ) : '') +
+        // Create: one tap opens a blank test on the Setup page.
+        '<button type="button" class="studio-create-btn" id="studio-new-test" aria-label="New test" title="New test">' +
+        '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+        '<rect x="3" y="3" width="18" height="18" rx="5.5" fill="none" stroke="currentColor" stroke-width="2"/>' +
+        '<path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+        '</svg></button>' +
+        '</div>' +
         '<div class="studio-actions-wrapper">' +
         '<button class="button button-primary button-compact" id="open-student-preview">Preview as student</button>' +
         '<details class="studio-more">' +
@@ -18927,6 +19079,9 @@
         '</div>' +
         '</div>' +
 
+        '<button type="button" class="studio-to-top" id="studio-to-top" aria-label="Back to top" title="Back to top">' +
+        '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
         questionEditorModalHtml +
         bankDrawerHtml +
         randomModalHtml +
@@ -19314,7 +19469,7 @@
                       '<span><small>' + escapeHtml(formatDateTime(t.deletedAt)) + '</small></span>' +
                       '<span class="button-row">' +
                       '<button class="button button-secondary button-compact" type="button" data-trash-restore="tests:' + escapeAttribute(t.id) + '">Restore</button>' +
-                      '<button class="button button-danger button-compact" type="button" data-trash-purge="tests:' + escapeAttribute(t.id) + '">Delete Now</button>' +
+                      '<button class="button button-danger button-compact" type="button" data-trash-purge="tests:' + escapeAttribute(t.id) + '">Delete forever</button>' +
                       '</span>' +
                       '</div>'
                     );
@@ -19335,7 +19490,7 @@
                       '<span><small>' + escapeHtml(formatDateTime(q.deletedAt)) + '</small></span>' +
                       '<span class="button-row">' +
                       '<button class="button button-secondary button-compact" type="button" data-trash-restore="questions:' + escapeAttribute(q.id) + '">Restore</button>' +
-                      '<button class="button button-danger button-compact" type="button" data-trash-purge="questions:' + escapeAttribute(q.id) + '">Delete Now</button>' +
+                      '<button class="button button-danger button-compact" type="button" data-trash-purge="questions:' + escapeAttribute(q.id) + '">Delete forever</button>' +
                       '</span>' +
                       '</div>'
                     );
@@ -19355,7 +19510,7 @@
                     '<span><small>' + escapeHtml(formatDateTime(u.deletedAt)) + '</small></span>' +
                     '<span class="button-row">' +
                     '<button class="button button-secondary button-compact" type="button" data-trash-restore="users:' + escapeAttribute(u.id) + '">Restore</button>' +
-                    '<button class="button button-danger button-compact" type="button" data-trash-purge="users:' + escapeAttribute(u.id) + '">Delete Now</button>' +
+                    '<button class="button button-danger button-compact" type="button" data-trash-purge="users:' + escapeAttribute(u.id) + '">Delete forever</button>' +
                     '</span>' +
                     '</div>'
                   );
@@ -19377,49 +19532,96 @@
               '<div class="field" style="align-self:end;"><div class="helper-text">Items auto-delete after 30 days.</div></div>' +
               '</div>' +
               '<div class="divider"></div>' +
+              '<div class="trash-bulk" id="trash-bulk"></div>' +
               '<div id="trash-list"></div>';
 
             var overlay = showAdminModal("Recycle bin", html, true);
             if (!overlay) return;
 
+            var trashBins = { tests: trashedTests, questions: trashedQuestions, users: trashedUsers };
+            var trashNouns = { tests: "test", questions: "question", users: "user" };
+            // The bin stays open while you work through it; the Studio behind refreshes.
+            function dropFromBin(kind, ids) {
+              trashBins[kind] = trashBins[kind].filter(function (item) { return ids.indexOf(String(item.id)) === -1; });
+              var kindSelect = overlay.querySelector("#trash-kind");
+              Array.prototype.forEach.call(kindSelect.options, function (opt) {
+                opt.textContent = opt.textContent.replace(/\(\d+\)$/, "(" + trashBins[opt.value].length + ")");
+              });
+              rerenderTrash();
+              rerenderAdminPreserveScroll(user, selectedTestId);
+            }
+            function shownInBin() {
+              var kind = overlay.querySelector("#trash-kind").value;
+              var needle = String(overlay.querySelector("#trash-search").value || "").trim().toLowerCase();
+              return trashBins[kind].filter(function (item) {
+                return !needle || JSON.stringify(item || {}).toLowerCase().indexOf(needle) !== -1;
+              }).slice(0, 300);
+            }
+            async function restoreFromBin(kind, ids) {
+              showOverlayLoader(ids.length > 1 ? "Restoring " + plural(ids.length, trashNouns[kind]) + "." : "Restoring item.");
+              try {
+                var result = await store.restoreTrashMany(kind, ids);
+                if (result.done.length) dropFromBin(kind, result.done);
+                var text = trashResultText("restored", result, trashNouns[kind]);
+                if (result.reattached) text += ". Back in " + plural(result.reattached, "paper") + " where " + (result.done.length === 1 ? "it was" : "they were");
+                showUndoToast(text);
+              } catch (error) {
+                uiAlert(error && error.message ? error.message : "Could not restore.", { tone: "error" });
+              } finally {
+                hideOverlayLoader();
+              }
+            }
+            async function purgeFromBin(kind, ids) {
+              var title = ids.length > 1 ? "Permanently delete " + plural(ids.length, trashNouns[kind]) + "?" : "Permanently delete this item now?";
+              if (!(await uiConfirm("This can't be undone.", { title: title, confirmLabel: "Delete permanently", destructive: true }))) return;
+              showOverlayLoader("Deleting permanently.");
+              try {
+                var result = await store.purgeTrashMany(kind, ids);
+                if (result.done.length) dropFromBin(kind, result.done);
+                showUndoToast(trashResultText("deleted permanently", result, trashNouns[kind]));
+              } catch (error) {
+                uiAlert(error && error.message ? error.message : "Could not delete.", { tone: "error" });
+              } finally {
+                hideOverlayLoader();
+              }
+            }
+
             function rerenderTrash() {
               var kind = overlay.querySelector("#trash-kind").value;
               var query = overlay.querySelector("#trash-search").value;
-              var items = kind === "tests" ? trashedTests : kind === "questions" ? trashedQuestions : trashedUsers;
+              var items = trashBins[kind];
               var list = overlay.querySelector("#trash-list");
+              var bulk = overlay.querySelector("#trash-bulk");
+              var shown = shownInBin();
+              if (bulk) {
+                // Bulk permanent delete is left out for user accounts: purging one cascades
+                // through their attempts and payments, so it stays one at a time.
+                bulk.innerHTML = shown.length > 1
+                  ? '<span class="helper-text">' + plural(shown.length, trashNouns[kind]) + (String(query || "").trim() ? ' match' : ' in the bin') + '</span>' +
+                    '<span class="button-row">' +
+                    '<button class="button button-secondary button-compact" type="button" data-trash-restore-all>Restore all ' + shown.length + '</button>' +
+                    (kind !== "users" ? '<button class="button button-danger button-compact" type="button" data-trash-purge-all>Delete all ' + shown.length + ' permanently</button>' : '') +
+                    '</span>'
+                  : '';
+                var restoreAll = bulk.querySelector("[data-trash-restore-all]");
+                if (restoreAll) restoreAll.addEventListener("click", function () { restoreFromBin(kind, shownInBin().map(function (i) { return String(i.id); })); });
+                var purgeAll = bulk.querySelector("[data-trash-purge-all]");
+                if (purgeAll) purgeAll.addEventListener("click", function () { purgeFromBin(kind, shownInBin().map(function (i) { return String(i.id); })); });
+              }
               if (list) {
                 list.innerHTML = renderTrashList(kind, items, query);
                 list.querySelectorAll("[data-trash-restore]").forEach(function (btn) {
-                  btn.addEventListener("click", async function () {
+                  btn.addEventListener("click", function () {
                     var parts = String(btn.getAttribute("data-trash-restore") || "").split(":");
                     if (parts.length !== 2) return;
-                    showOverlayLoader("Restoring item.");
-                    try {
-                      await store.restoreTrash(parts[0], parts[1]);
-                      hideAdminModal();
-                      rerenderAdminPreserveScroll(user, selectedTestId);
-                    } catch (error) {
-                      uiAlert(error && error.message ? error.message : "Could not restore.", { tone: "error" });
-                    } finally {
-                      hideOverlayLoader();
-                    }
+                    restoreFromBin(parts[0], [parts[1]]);
                   });
                 });
                 list.querySelectorAll("[data-trash-purge]").forEach(function (btn) {
-                  btn.addEventListener("click", async function () {
+                  btn.addEventListener("click", function () {
                     var parts = String(btn.getAttribute("data-trash-purge") || "").split(":");
                     if (parts.length !== 2) return;
-                    if (!(await uiConfirm("This can't be undone.", { title: "Permanently delete this item now?", confirmLabel: "Delete permanently", destructive: true }))) return;
-                    showOverlayLoader("Deleting item.");
-                    try {
-                      await store.purgeTrash(parts[0], parts[1]);
-                      hideAdminModal();
-                      rerenderAdminPreserveScroll(user, selectedTestId);
-                    } catch (error) {
-                      uiAlert(error && error.message ? error.message : "Could not delete.", { tone: "error" });
-                    } finally {
-                      hideOverlayLoader();
-                    }
+                    purgeFromBin(parts[0], [parts[1]]);
                   });
                 });
               }
@@ -19647,6 +19849,43 @@
         });
       }
 
+      // Scroll comfort: the header gets a shadow once the page moves; Back to top shows on
+      // long pages. One passive listener for the whole session, read once per frame.
+      var syncStudioScroll = function () {
+        var y = window.scrollY || 0;
+        var head = document.querySelector(".studio-topbar-banner");
+        if (head) head.classList.toggle("is-scrolled", y > 4);
+        var up = document.getElementById("studio-to-top");
+        if (up) up.classList.toggle("is-visible", y > 700);
+      };
+      if (!runtime.studioScrollBound) {
+        runtime.studioScrollBound = true;
+        var studioScrollQueued = false;
+        window.addEventListener("scroll", function () {
+          if (studioScrollQueued) return;
+          studioScrollQueued = true;
+          window.requestAnimationFrame(function () { studioScrollQueued = false; syncStudioScroll(); });
+        }, { passive: true });
+      }
+      syncStudioScroll();
+      var studioToTop = document.getElementById("studio-to-top");
+      if (studioToTop) {
+        studioToTop.addEventListener("click", function () {
+          window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+        });
+      }
+      var studioNewTest = document.getElementById("studio-new-test");
+      if (studioNewTest) {
+        studioNewTest.addEventListener("click", function () {
+          runtime.adminCreatingTest = true;
+          runtime.adminEditingTestId = null;
+          runtime.adminEditingQuestionId = null;
+          runtime.adminStudioTab = "setup";
+          runtime.focusNewTestTitle = true;
+          clearLocalDraft(ADMIN_TEST_DRAFT_KEY);
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      }
       var newTestBtn = document.getElementById("new-test-btn");
       if (newTestBtn) {
         newTestBtn.addEventListener("click", function () {
@@ -20258,9 +20497,14 @@
 
       app.querySelectorAll(".js-delete-test").forEach(function (button) {
         button.addEventListener("click", async function () {
+          var deletedTestId = button.dataset.id;
+          var deletedTitle = ((tests.find(function (t) { return t.id === deletedTestId; }) || {}).title) || "Test";
           showOverlayLoader("Deleting test.", { delayMs: 320 });
           try {
-            await store.deleteTest(button.dataset.id);
+            await store.deleteTest(deletedTestId);
+            studioUndoToast("\u201c" + deletedTitle + "\u201d moved to the recycle bin", function () {
+              return store.restoreTrash("tests", deletedTestId);
+            }, function () { rerenderAdminPreserveScroll(user); });
             if (runtime.adminSelectedTestId === button.dataset.id) {
               runtime.adminSelectedTestId = null;
             }
@@ -20294,9 +20538,14 @@
 
       app.querySelectorAll(".js-delete-question").forEach(function (button) {
         button.addEventListener("click", async function () {
+          var deletedQuestionId = button.dataset.id;
           showOverlayLoader("Deleting question.", { delayMs: 420 });
           try {
-            await store.deleteQuestion(button.dataset.id);
+            await store.deleteQuestion(deletedQuestionId);
+            runtime.adminBankChecked = (runtime.adminBankChecked || []).filter(function (id) { return id !== deletedQuestionId; });
+            studioUndoToast("Question moved to the recycle bin", function () {
+              return store.restoreTrash("questions", deletedQuestionId);
+            }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
             if (runtime.adminEditingQuestionId === button.dataset.id) {
               runtime.adminEditingQuestionId = null;
             }
@@ -20328,10 +20577,18 @@
           if (!selectedTestId) {
             return;
           }
+          var detachTestId = selectedTestId;
+          var detachId = button.dataset.id;
+          var detachBefore = selectedQuestionIds.slice();
           showOverlayLoader("Removing question.", { delayMs: 420 });
           try {
-            await store.detachQuestionFromTest(selectedTestId, button.dataset.id);
+            await store.detachQuestionFromTest(detachTestId, detachId);
+            if (runtime.adminEditingQuestionId === detachId) runtime.adminEditingQuestionId = null;
             rerenderAdminPreserveScroll(user, selectedTestId);
+            studioUndoToast("Removed from the paper. It is still in the question bank.", function () {
+              var now = (store.getTests().find(function (t) { return t.id === detachTestId; }) || {}).questionIds || [];
+              return store.reorderTestQuestions(detachTestId, reinsertIds(now, detachBefore, [detachId]));
+            }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
           } catch (error) {
             uiAlert(error && error.message ? error.message : "Could not remove the question.", { tone: "error" });
           } finally {
@@ -20651,6 +20908,57 @@
         });
       }
 
+      app.querySelectorAll(".js-bank-check").forEach(function (checkbox) {
+        checkbox.addEventListener("change", function () {
+          var id = checkbox.getAttribute("data-id");
+          var list = runtime.adminBankChecked.filter(function (x) { return x !== id; });
+          if (checkbox.checked) list.push(id);
+          runtime.adminBankChecked = list;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      });
+      var bankCheckPage = app.querySelector(".js-bank-check-page");
+      if (bankCheckPage) {
+        bankCheckPage.addEventListener("change", function () {
+          var pageIds = filteredBankQuestions.map(function (q) { return q.id; });
+          var rest = runtime.adminBankChecked.filter(function (id) { return pageIds.indexOf(id) === -1; });
+          runtime.adminBankChecked = bankCheckPage.checked ? rest.concat(pageIds) : rest;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      }
+      var bankClearSelected = document.getElementById("bank-clear-selected");
+      if (bankClearSelected) {
+        bankClearSelected.addEventListener("click", function () {
+          runtime.adminBankChecked = [];
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      }
+      var bankDeleteSelected = document.getElementById("bank-delete-selected");
+      if (bankDeleteSelected) {
+        bankDeleteSelected.addEventListener("click", async function () {
+          var ids = runtime.adminBankChecked.slice();
+          if (!ids.length) return;
+          showOverlayLoader("Moving " + plural(ids.length, "question") + " to the recycle bin.", { delayMs: 200 });
+          try {
+            var result = await store.deleteQuestionsMany(ids);
+            runtime.adminBankChecked = result.failed.map(function (f) { return f.id; });
+            if (result.done.indexOf(runtime.adminEditingQuestionId) !== -1) runtime.adminEditingQuestionId = null;
+            rerenderAdminPreserveScroll(user, selectedTestId);
+            if (result.done.length) {
+              studioUndoToast(trashResultText("moved to the recycle bin", result, "question"), function () {
+                return store.restoreTrashMany("questions", result.done);
+              }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
+            } else {
+              uiAlert(result.failed[0] ? result.failed[0].message : "Nothing was deleted.", { tone: "error" });
+            }
+          } catch (error) {
+            uiAlert(error && error.message ? error.message : "Could not delete the questions.", { tone: "error" });
+          } finally {
+            hideOverlayLoader();
+          }
+        });
+      }
+
       app.querySelectorAll(".js-test-q-checkbox").forEach(function (checkbox) {
         checkbox.addEventListener("change", function () {
           var id = checkbox.getAttribute("data-id");
@@ -20724,7 +21032,9 @@
       if (detachSelectedBulkBtn) {
         detachSelectedBulkBtn.addEventListener("click", async function () {
           if (!selectedTestId || !runtime.adminCheckedTestQuestionIds.length) return;
-          if (!(await uiConfirm("Remove " + runtime.adminCheckedTestQuestionIds.length + " questions from this test?", { confirmLabel: "Remove questions", destructive: true }))) return;
+          var bulkTestId = selectedTestId;
+          var bulkRemoved = runtime.adminCheckedTestQuestionIds.slice();
+          var bulkBefore = selectedQuestionIds.slice();
           showOverlayLoader("Removing selected questions...", { delayMs: 200 });
           try {
             if (typeof store.detachQuestionsBulk === "function") {
@@ -20735,7 +21045,12 @@
               }
             }
             runtime.adminCheckedTestQuestionIds = [];
+            if (bulkRemoved.indexOf(runtime.adminEditingQuestionId) !== -1) runtime.adminEditingQuestionId = null;
             rerenderAdminPreserveScroll(user, selectedTestId);
+            studioUndoToast(plural(bulkRemoved.length, "question") + " removed from the paper", function () {
+              var now = (store.getTests().find(function (t) { return t.id === bulkTestId; }) || {}).questionIds || [];
+              return store.reorderTestQuestions(bulkTestId, reinsertIds(now, bulkBefore, bulkRemoved));
+            }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
           } catch (error) {
             uiAlert(error && error.message ? error.message : "Failed to bulk remove questions.", { tone: "error" });
           } finally {

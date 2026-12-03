@@ -22197,7 +22197,7 @@ body[data-theme="dark"] .qf-option.is-correct { background: rgba(70, 195, 123, 0
   .studio-q-workspace { grid-template-columns: 1fr; }
   .studio-q-navigator { position: static; max-height: none; }
   .studio-topbar-inner { flex-wrap: wrap; }
-  .studio-test-switch { order: 3; flex-basis: 100%; max-width: none; }
+  .studio-switch-group { order: 3; flex-basis: 100%; max-width: none; }
 }
 /* Tablet and phone: the sidebar becomes one horizontal strip of groups */
 @media (max-width: 900px) {
@@ -22699,4 +22699,131 @@ body[data-theme="dark"] .studio-body .admin-card { box-shadow: 0 1px 0 rgba(255,
 .studio-footer .app-footer-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
 @media (max-width: 760px) {
   .studio-footer { justify-content: center; text-align: center; }
+}
+
+
+/* ---- Easy deletions: tick boxes, select bar, bulk bar, recycle bin ---- */
+.bank-row-check { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; cursor: pointer; font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); }
+.bank-row-check input { margin: 0; }
+.bank-select-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 4px 16px 8px; }
+.studio-body .bank-row.is-ticked { background: color-mix(in srgb, var(--gold) 9%, transparent); }
+.studio-body .bank-row.is-ticked .bank-row-check input { accent-color: var(--gold-strong); }
+.studio-bulk-floatbar { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 24px); }
+/* The Undo toast sits above an open bulk bar instead of under it */
+body:has(.studio-bulk-floatbar) .undo-toast { bottom: calc(96px + var(--safe-bottom)); }
+.trash-bulk:empty { display: none; }
+.trash-bulk { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+@media (max-width: 760px) {
+  .studio-body .bank-row .bank-row-check { align-self: flex-start; }
+}
+
+
+/* ---- Create button (header): rounded-square plus, like a social app's "create" ---- */
+.studio-create-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), transform 160ms var(--ease-out);
+}
+.studio-create-btn svg { transition: transform 220ms var(--ease-out); }
+.studio-create-btn:hover { background: var(--studio-hover); color: var(--gold-strong); }
+.studio-create-btn:hover svg { transform: rotate(90deg); }
+.studio-create-btn:active { transform: scale(0.92); }
+.studio-create-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+body[data-theme="dark"] .studio-create-btn { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  .studio-create-btn svg, .studio-create-btn { transition: none; }
+  .studio-create-btn:hover svg { transform: none; }
+}
+
+.studio-switch-group { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; max-width: 580px; }
+.studio-switch-group .studio-test-switch { flex: 1 1 auto; max-width: none; }
+
+
+/* ---- Studio pages use the full height: no short inner scroll boxes ---- */
+/* Lists flow with the page (modals keep their own caps: they live outside .studio-body). */
+.studio-body .list-scroll-card,
+.studio-body .table-scroll-card,
+.studio-body .question-bank.bank-flow-list {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+/* The work area reaches the footer divider; the last card on a page stretches to meet it. */
+@media (min-width: 901px) {
+  .studio-frame { align-items: stretch; min-height: calc(var(--app-vh, 100vh) - 132px); }
+  .studio-frame > .studio-sidebar { align-self: start; }
+  .studio-body { display: flex; flex-direction: column; gap: 16px; }
+  .studio-body > :last-child:not(.studio-bulk-floatbar) { flex: 1 0 auto; }
+}
+
+
+/* ---- Comfortable scrolling in the Studio ---- */
+/* Anchors and focus jumps land below the sticky header, not under it. */
+html:has(.studio-layout-shell) { scroll-padding-top: 96px; }
+@media (min-width: 1101px) {
+  .studio-topbar-banner {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    transition: box-shadow var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
+    border-bottom: 1px solid transparent;
+  }
+  .studio-topbar-banner.is-scrolled {
+    border-bottom-color: var(--studio-line);
+    box-shadow: 0 8px 24px rgba(20, 17, 15, 0.08);
+  }
+  body[data-theme="dark"] .studio-topbar-banner.is-scrolled { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+  /* Side panels pin just below the header and scroll on their own without dragging the page */
+  .studio-sidebar.studio-stepper,
+  .studio-q-navigator,
+  .pb-side {
+    top: 85px;
+    max-height: calc(var(--app-vh, 100vh) - 101px);
+  }
+}
+.studio-sidebar.studio-stepper,
+.studio-q-navigator,
+.pb-side { overscroll-behavior: contain; }
+/* No small boxes that scroll inside the page */
+.studio-body .pb-coverage .import-table-wrap,
+.studio-body .latex-preview { max-height: none; overflow: visible; }
+/* Long lists: rows off screen skip layout and paint until they come near the viewport */
+.studio-body .bank-row { content-visibility: auto; contain-intrinsic-size: auto 76px; }
+
+.studio-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: calc(24px + var(--safe-bottom, 0px));
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--studio-line, rgba(20, 17, 15, 0.09));
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 10px 28px rgba(20, 17, 15, 0.14);
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s linear 180ms, color var(--dur-hover) var(--ease-out);
+}
+.studio-to-top.is-visible { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.studio-to-top:hover { color: var(--gold-strong); }
+.studio-to-top:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+body[data-theme="dark"] .studio-to-top { background: #262321; border-color: rgba(255, 255, 255, 0.08); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+@media (prefers-reduced-motion: reduce) {
+  .studio-to-top { transition: none; transform: none; }
 }

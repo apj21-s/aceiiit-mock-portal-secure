@@ -98,6 +98,34 @@ describe("GET /api/admin/questions", () => {
     expect((await admin.get("/api/admin/questions?sort=random")).status).toBe(400);
   });
 
+  test("a restored question goes back into its old slot, but never into a paper that went live", async () => {
+    const { admin, questions } = await seedBank();
+    const Test = require("../../models/Test");
+    const q = questions[10];
+    const draftA = await createTest({ status: "draft", questions: [questions[11], q, questions[12]] });
+    const draftB = await createTest({ status: "draft", questions: [q, questions[13]] });
+    const ids = async (t) => (await Test.findById(t._id).lean()).questionIds.map(String);
+
+    expect((await admin.del(`/api/admin/questions/${q._id}`)).status).toBe(200);
+    expect(await ids(draftA)).not.toContain(String(q._id));
+    expect(await ids(draftB)).not.toContain(String(q._id));
+
+    const restored = await admin.post(`/api/admin/trash/questions/${q._id}/restore`);
+    expect(restored.status).toBe(200);
+    expect(restored.body.reattached).toBe(2);
+    expect(await ids(draftA)).toEqual([questions[11], q, questions[12]].map((x) => String(x._id)));
+    expect(await ids(draftB)).toEqual([q, questions[13]].map((x) => String(x._id)));
+    expect((await Question.findById(q._id).lean()).trashedFromTests).toBeUndefined();
+
+    // Deleted from a draft that is live by the time of the restore: the live paper is left alone.
+    expect((await admin.del(`/api/admin/questions/${q._id}`)).status).toBe(200);
+    await Test.updateOne({ _id: draftA._id }, { $set: { status: "live" } });
+    const again = await admin.post(`/api/admin/trash/questions/${q._id}/restore`);
+    expect(again.body.reattached).toBe(1);
+    expect(await ids(draftA)).toEqual([questions[11], questions[12]].map((x) => String(x._id)));
+    expect(await ids(draftB)).toEqual([q, questions[13]].map((x) => String(x._id)));
+  });
+
   test("rejects bad input and non-admins", async () => {
     const { admin } = await seedBank();
     expect((await admin.get("/api/admin/questions?limit=1000")).status).toBe(400);
