@@ -20361,29 +20361,43 @@ body[data-theme="dark"] .support-chat-peek {
 body[data-theme="dark"] .ace-badge-shape { fill: #2b231b; stroke: rgba(230, 196, 93, 0.9); }
 
 /* ===================== Resources > Bookmarks (v2) =====================
-   Calm revision home: due line + counts, quick chips, search/sort/filters, compact rows with
-   sticky group headers, one panel (side panel >= 1024px, bottom sheet below). */
+   Calm revision home: "Today's revision" hero, one search row (search, Sort, More), three tabs,
+   compact rows; everything else opens from More. One panel (side panel >= 1024px, bottom sheet
+   below). */
 .bmx,
 .bmx-panel,
-.bmx-bulkbar {
+.bmx-bulkbar,
+.bmx-sheet,
+.bmx-menu,
+.portal-empty-card {
   --bmx-line: rgba(20, 17, 15, 0.08);
   --bmx-line-strong: rgba(20, 17, 15, 0.16);
   --bmx-soft: rgba(20, 17, 15, 0.05);
   --bmx-on: color-mix(in srgb, var(--gold) 18%, transparent);
+  --bmx-supr: var(--gold);
+  --bmx-reap: #2f7d84;
+  --bmx-paper: #fffcf3;
+  --bmx-paper-line: rgba(120, 92, 30, 0.24);
 }
 
 body[data-theme="dark"] .bmx,
 body[data-theme="dark"] .bmx-panel,
-body[data-theme="dark"] .bmx-bulkbar {
+body[data-theme="dark"] .bmx-bulkbar,
+body[data-theme="dark"] .bmx-sheet,
+body[data-theme="dark"] .bmx-menu,
+body[data-theme="dark"] .portal-empty-card {
   --bmx-line: rgba(244, 237, 226, 0.1);
   --bmx-line-strong: rgba(244, 237, 226, 0.2);
   --bmx-soft: rgba(244, 237, 226, 0.06);
+  --bmx-reap: #6cc0c2;
+  --bmx-paper: #231f19;
+  --bmx-paper-line: rgba(230, 196, 93, 0.16);
 }
 
 .bmx {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .bmx.is-empty > :not([data-bmx-list]) { display: none; }
@@ -20402,55 +20416,76 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-panel button,
 .bmx-bulkbar button { font: inherit; color: inherit; }
 
-/* Home */
+/* Sentences and questions read in the body font here (the site sets p/article in mono). */
+.bmx :is(p, article),
+.bmx-panel :is(p, article),
+.bmx-session :is(p, article),
+.bmx-sheet :is(p, article),
+.bmx-dialog p { font-family: var(--font-body); }
+
+/* Home: the "Today's revision" hero card */
 .bmx-hero {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.bmx-hero-line {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.bmx-hero-line strong { font-size: 1.7rem; font-weight: 900; margin-right: 4px; }
-.bmx-hero-sub { margin: 0; color: var(--ink-soft); font-size: 0.9rem; }
-.bmx-start { min-width: 112px; }
-
-.bmx-counts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  max-width: 560px;
-  border: 1px solid var(--bmx-line);
-  border-radius: var(--radius-sm);
-  background: var(--bmx-line);
-  overflow: hidden;
-}
-
-.bmx-count {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-height: 56px;
-  padding: 8px 12px;
-  border: 0;
+  gap: 14px;
+  padding: 20px 22px;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  cursor: pointer;
-  text-align: left;
+  box-shadow: 0 1px 0 var(--bmx-line), 0 10px 30px rgba(20, 17, 15, 0.05);
 }
 
-.bmx-count strong { font-family: var(--font-display); font-size: 1.15rem; font-weight: 800; color: var(--ink); }
-.bmx-count span { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
-.bmx-count:hover { background: var(--surface-soft); }
+.bmx-hero-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.bmx-hero-text { display: grid; gap: 4px; min-width: 0; flex: 1 1 220px; }
+.bmx-hero-titlerow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.bmx-hero-title { margin: 0; font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; color: var(--ink); }
+.bmx-hero-sub { margin: 0; color: var(--ink-soft); font-size: 0.95rem; }
+.bmx-hero-sub .bmx-linkbtn { min-height: 44px; }
+.bmx-start { min-width: 168px; min-height: 48px; }
 
-.bmx-quick,
+.bmx-countdown {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--bmx-on);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.bmx-today { display: flex; align-items: center; gap: 12px; }
+.bmx-today-bar { flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--bmx-soft); overflow: hidden; }
+.bmx-today-bar span { display: block; height: 100%; border-radius: 3px; background: var(--gold); transition: width 400ms var(--ease-out); }
+.bmx-today-text { flex: 0 0 auto; font-size: 0.82rem; font-weight: 600; color: var(--ink-soft); }
+
+.bmx-week { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
+.bmx-wk-days { display: flex; gap: 10px; }
+.bmx-wk-day { display: grid; justify-items: center; gap: 3px; }
+.bmx-wk-dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--bmx-line-strong); }
+.bmx-wk-day.is-on .bmx-wk-dot { border-color: var(--gold); background: var(--gold); }
+.bmx-wk-day.is-today .bmx-wk-dot { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--gold-strong); }
+.bmx-wk-day.is-future { opacity: 0.45; }
+.bmx-wk-name { font-size: 0.66rem; font-weight: 700; color: var(--ink-soft); }
+.bmx-streak { font-size: 0.82rem; font-weight: 700; color: var(--gold-strong); }
+
+.bmx-tip { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 4px 4px 0; }
+.bmx-tip p { margin: 0; flex: 1 1 220px; font-size: 0.9rem; color: var(--ink-soft); }
+
+/* Ace moments (the mentor's character, still): no bookmarks, all caught up, session done */
+.bmx-ace { position: relative; display: inline-block; flex: 0 0 auto; width: 56px; height: 56px; }
+.bmx-ace .ace-buddy { width: 56px; height: 56px; }
+.bmx-ace .ace-ground { animation: none; }
+.bmx-ace:is(.is-cheer, .is-thumbs) .ace-eye-open { opacity: 0; }
+.bmx-ace:is(.is-cheer, .is-thumbs) .ace-eye-happy { opacity: 1; }
+.bmx-ace.is-cheer .ace-star { animation: ace-star 2.4s ease-in-out infinite; }
+.bmx-ace.is-cheer .ace-star.is-late { animation-delay: 1.2s; }
+.bmx-ace.is-celebrating .ace-bit { animation: ace-confetti 1600ms 300ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+.bmx-ace-prop { position: absolute; fill: var(--gold); }
+.bmx-ace-prop.is-ribbon { right: -6px; bottom: 2px; width: 18px; height: 26px; transform: rotate(14deg); filter: drop-shadow(0 2px 3px rgba(20, 17, 15, 0.25)); }
+.bmx-ace-prop-line { fill: none; stroke: rgba(255, 250, 235, 0.7); stroke-width: 1.6; stroke-linecap: round; }
+.bmx-ace-prop.is-thumb { right: -10px; bottom: 4px; width: 22px; height: 22px; filter: drop-shadow(0 2px 3px rgba(20, 17, 15, 0.25)); }
+.portal-empty-card .bmx-ace { margin-bottom: 6px; }
+
 .bmx-active-chips,
 .bmx-views,
 .bmx-fgroup-chips,
@@ -20516,17 +20551,16 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-colchip,
 .bmx-view { display: inline-flex; align-items: center; gap: 2px; }
 
-/* Toolbar */
+/* Toolbar: search, Sort, More (one row) */
 .bmx-toolbar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .bmx-search {
   position: relative;
-  flex: 1 1 280px;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -20562,18 +20596,59 @@ body[data-theme="dark"] .bmx-bulkbar {
 
 .bmx-search-input:focus + .bmx-kbd { display: none; }
 
-.bmx-sort {
+.bmx-sort,
+.bmx-more-btn {
+  position: relative;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-height: 46px;
-  padding: 0 6px 0 14px;
-  border: 1px solid var(--bmx-line-strong);
+  padding: 0 14px;
+  border: 0;
   border-radius: 999px;
-  background: var(--surface);
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
 }
 
-.bmx-sort-label { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
+.bmx-sort { padding-right: 6px; }
+.bmx-sort:hover,
+.bmx-more-btn:hover,
+.bmx-more-btn[aria-expanded="true"] { background: var(--bmx-soft); }
+.bmx-sort svg,
+.bmx-more-btn svg { color: var(--ink-soft); }
+.bmx-sort:focus-within { outline: 2px solid var(--gold); outline-offset: 1px; }
+.bmx-sort select,
+body[data-theme="dark"] .bmx-sort select { max-width: 200px; background: transparent; color: var(--ink-soft); }
+.bmx-sort option { background: var(--surface); color: var(--ink); }
+.bmx-sort select:focus { outline: none; }
+.bmx.is-few .bmx-sort { display: none; }
+
+/* Tabs: All · To revise · Mastered */
+.bmx-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--bmx-line); }
+.bmx-tabs:empty { display: none; }
+.bmx-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.bmx-tab:hover { color: var(--ink); }
+.bmx-tab.is-on { color: var(--ink); border-bottom-color: var(--gold); }
+.bmx-tab-count { font-size: 0.76rem; font-weight: 600; color: var(--ink-soft); }
 
 .bmx-sort select,
 .bmx-bulk-select {
@@ -20612,22 +20687,88 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-tool-btn[aria-expanded="true"] { background: var(--bmx-on, rgba(197, 160, 40, 0.18)); border-color: var(--gold); }
 .bmx-tool-btn.is-danger { color: var(--red); }
 .bmx-tool-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.bmx-tool-count { margin-left: 2px; color: var(--ink-soft); }
 
-.bmx-sync { font-size: 0.78rem; color: var(--ink-soft); }
+.bmx-sync { margin-top: -8px; font-size: 0.78rem; color: var(--ink-soft); }
+.bmx-sync:empty { display: none; }
 .bmx-sync.is-offline { color: var(--wine); }
 
-/* Filters */
-.bmx-filterbox {
+/* More menu: popover under the button; a bottom sheet on phones */
+.bmx-menu {
+  position: absolute;
+  z-index: 1010;
   display: grid;
-  gap: 14px;
-  padding: 16px;
+  width: min(340px, calc(100vw - 16px));
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  padding: 6px;
   border: 1px solid var(--bmx-line);
   border-radius: var(--radius-sm);
   background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
 }
 
-.bmx-filterbox[hidden] { display: none; }
+.bmx-menu.is-in { opacity: 1; transform: none; }
+.bmx-menu-backdrop { display: none; }
+
+.bmx-menu-item {
+  display: grid;
+  gap: 2px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bmx-menu-item:hover,
+.bmx-menu-item:focus { background: var(--bmx-soft); outline: none; }
+.bmx-menu-item:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.bmx-menu-label { font-size: 0.92rem; font-weight: 700; }
+.bmx-menu-desc { font-size: 0.8rem; color: var(--ink-soft); }
+
+/* Sheets: Filters, Topic map, Saved views */
+.bmx-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1020;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(20, 17, 15, 0.4);
+  opacity: 0;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.bmx-sheet-overlay.is-in { opacity: 1; }
+
+.bmx-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(84vh, 760px);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.bmx-sheet-head { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 16px 8px 22px; }
+.bmx-sheet-head .bmx-grab { display: none; }
+.bmx-sheet-title { margin: 0; font-family: var(--font-display); font-size: 1.15rem; font-weight: 800; }
+.bmx-sheet-title:focus { outline: none; }
+.bmx-sheet-x { min-height: 44px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--ink-soft); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
+.bmx-sheet-x:hover { background: var(--bmx-soft); color: var(--ink); }
+.bmx-sheet-body { display: grid; gap: 18px; padding: 8px 22px 18px; overflow-y: auto; }
+.bmx-sheet-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 12px 22px 18px; border-top: 1px solid var(--bmx-line); }
+.bmx-sheet-foot[hidden] { display: none; }
 
 .bmx-fgroup-title {
   margin: 0 0 8px;
@@ -20639,7 +20780,6 @@ body[data-theme="dark"] .bmx-bulkbar {
 }
 
 .bmx-topic-chips { max-height: 184px; overflow-y: auto; padding: 2px; }
-.bmx-views-label { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
 .bmx-active:empty { display: none; }
 .bmx-active { display: grid; gap: 8px; }
 
@@ -20658,9 +20798,7 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-selectall input,
 .bmx-check input { width: 18px; height: 18px; accent-color: var(--gold-strong); cursor: pointer; }
 .bmx-shown { margin-right: auto; }
-
-.bmx-list { border-top: 1px solid var(--bmx-line); }
-.bmx.is-empty .bmx-list { border-top: 0; }
+.bmx-done { min-height: 44px; }
 
 .bmx-group {
   position: sticky;
@@ -20685,14 +20823,20 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-group-count { font-family: var(--font-body); font-weight: 700; letter-spacing: 0; }
 
 .bmx-row {
+  --bmx-sec: transparent;
   display: flex;
   align-items: stretch;
   border-bottom: 1px solid var(--bmx-line);
+  box-shadow: inset 3px 0 0 var(--bmx-sec);
 }
+
+.bmx-row.is-supr { --bmx-sec: var(--bmx-supr); }
+.bmx-row.is-reap { --bmx-sec: var(--bmx-reap); }
+.bmx-row:not(:has(.bmx-check)) .bmx-row-main { padding-left: 14px; }
 
 .bmx-row:hover { background: var(--bmx-soft); }
 .bmx-row.is-selected { background: color-mix(in srgb, var(--gold) 9%, transparent); }
-.bmx-row.is-open { box-shadow: inset 3px 0 0 var(--gold); background: var(--bmx-soft); }
+.bmx-row.is-open { box-shadow: inset 5px 0 0 var(--bmx-sec, var(--gold)); background: var(--bmx-soft); }
 
 .bmx-check {
   flex: 0 0 44px;
@@ -20707,8 +20851,8 @@ body[data-theme="dark"] .bmx-bulkbar {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 56px;
-  padding: 8px 12px 8px 0;
+  min-height: 60px;
+  padding: 10px 12px 10px 0;
   border: 0;
   background: none;
   text-align: left;
@@ -20728,6 +20872,9 @@ body[data-theme="dark"] .bmx-bulkbar {
   color: var(--ink-soft);
 }
 
+.bmx-sec.is-supr { background: color-mix(in srgb, var(--bmx-supr) 16%, transparent); color: var(--ink); }
+.bmx-sec.is-reap { background: color-mix(in srgb, var(--bmx-reap) 16%, transparent); color: var(--ink); }
+
 .bmx-row-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -20738,8 +20885,8 @@ body[data-theme="dark"] .bmx-bulkbar {
   white-space: nowrap;
 }
 
-.bmx-topic { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--ink); font-size: 0.9rem; }
-.bmx-excerpt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); font-size: 0.88rem; }
+.bmx-topic { flex: 0 1 auto; max-width: 40%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--ink); font-size: 0.92rem; }
+.bmx-excerpt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); font-size: 0.9rem; }
 .bmx-row-main mark { background: color-mix(in srgb, var(--gold) 32%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 
 .bmx-row-tags { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
@@ -20747,7 +20894,6 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-pill,
 .bmx-tag,
 .bmx-due,
-.bmx-pending,
 .bmx-picked {
   display: inline-flex;
   align-items: center;
@@ -20764,7 +20910,6 @@ body[data-theme="dark"] .bmx-bulkbar {
 .bmx-tag.is-mastered { background: rgba(21, 115, 71, 0.1); color: var(--green); }
 .bmx-due { color: var(--gold-strong); }
 .bmx-due-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
-.bmx-pending { color: var(--ink-soft); font-weight: 600; font-style: italic; }
 body[data-theme="dark"] .bmx-pill.is-wrong { background: rgba(239, 127, 115, 0.12); }
 body[data-theme="dark"] .bmx-tag.is-mastered { background: rgba(70, 195, 123, 0.12); }
 body[data-theme="dark"] .bmx-due { color: var(--gold); }
@@ -20780,6 +20925,7 @@ body[data-theme="dark"] .bmx-due { color: var(--gold); }
 
 .bmx-empty-title { margin: 0; font-family: var(--font-display); font-size: 1.1rem; font-weight: 800; color: var(--ink); }
 .bmx-empty-text { margin: 0 0 6px; color: var(--ink-soft); }
+.bmx-empty.is-caught-up { justify-items: center; text-align: center; }
 
 /* Bulk bar */
 .bmx-bulkbar {
@@ -20902,6 +21048,67 @@ body[data-theme="dark"] .bmx-card.bookmark-card {
   background: transparent;
 }
 
+/* Exam-paper card: cream paper (warm dark paper in dark mode) with a small stamp line */
+.bmx-card.bookmark-card.bmx-paper,
+body[data-theme="dark"] .bmx-card.bookmark-card.bmx-paper {
+  padding: 16px 18px 18px;
+  border: 1px solid var(--bmx-paper-line);
+  border-radius: 10px;
+  background: var(--bmx-paper);
+  box-shadow: 0 1px 2px rgba(20, 17, 15, 0.06);
+}
+
+.bmx-stamp {
+  justify-self: start;
+  margin: 0 0 10px;
+  padding: 2px 8px;
+  border: 1px dashed color-mix(in srgb, var(--gold-strong) 55%, transparent);
+  border-radius: 4px;
+  color: var(--gold-strong);
+  font-family: 'Geist Mono', monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bmx-card.is-session .bmx-stamp { margin-bottom: 0; }
+.bmx-stamp { width: fit-content; }
+body[data-theme="dark"] .bmx-start { color: #14110f; }
+
+/* "Mastered" seal in the panel; stamps in right after marking */
+.bmx-seal-slot { display: flex; justify-content: flex-end; height: 0; }
+.bmx-seal-slot:empty { display: none; }
+.bmx-seal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 78px;
+  height: 78px;
+  margin: -6px -4px 0 0;
+  border: 2px solid var(--gold);
+  border-radius: 50%;
+  outline: 1px dashed var(--gold);
+  outline-offset: -7px;
+  background: color-mix(in srgb, var(--gold) 14%, var(--surface));
+  color: var(--gold-strong);
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+
+.bmx-seal.is-new { animation: bmx-seal-in 420ms cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+
+@keyframes bmx-seal-in {
+  0% { opacity: 0; transform: rotate(-12deg) scale(1.8); }
+  100% { opacity: 1; transform: rotate(-12deg) scale(1); }
+}
+
 .bookmark-option.is-picked { border-color: var(--bmx-line-strong); }
 .bmx-picked { margin-left: auto; background: var(--bmx-soft); color: var(--ink-soft); }
 .bmx-card .bookmark-image img { max-width: 100%; }
@@ -21004,20 +21211,34 @@ body.bmx-panel-open .image-lightbox[data-standalone-lightbox] { z-index: 1150; }
 }
 
 @media (max-width: 640px) {
-  .bmx-counts { max-width: none; }
-  .bmx-count { padding: 8px 10px; }
-  /* Quick chips scroll sideways on phones instead of stacking four rows deep. */
-  .bmx-quick { flex-wrap: nowrap; overflow-x: auto; margin: 0 calc(-1 * var(--phone-gutter)); padding: 2px var(--phone-gutter); scrollbar-width: none; }
-  .bmx-quick::-webkit-scrollbar { display: none; }
-  .bmx-quick .bmx-chip { flex: 0 0 auto; }
-  .bmx-sort { flex: 1 1 auto; }
-  .bmx-sort select { flex: 1 1 auto; min-width: 0; }
+  .bmx-hero { padding: 16px; }
+  .bmx-start { flex: 1 1 100%; }
   .bmx-kbd { display: none; }
-  .bmx-row-main { flex-wrap: wrap; gap: 4px 10px; padding: 10px 10px 10px 0; }
-  .bmx-row-text { flex: 1 1 calc(100% - 70px); flex-direction: column; align-items: stretch; gap: 2px; white-space: normal; }
-  .bmx-topic { max-width: 100%; white-space: nowrap; }
-  .bmx-excerpt { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; }
-  .bmx-row-tags { flex: 1 1 100%; flex-wrap: wrap; padding-left: 58px; }
+  .bmx-toolbar { gap: 2px; }
+  .bmx-search-input { padding-right: 10px; padding-left: 38px; }
+  .bmx-search svg { left: 12px; }
+  .bmx-sort,
+  .bmx-more-btn { padding: 0 9px; gap: 4px; }
+  .bmx-more-btn svg { display: none; }
+  /* Phones: "Sort" with its icon; the native picker opens over it. */
+  .bmx-sort select { position: absolute; inset: 0; width: 100%; max-width: none; opacity: 0; }
+  .bmx-row-main { gap: 10px; padding: 10px 10px 10px 0; }
+  .bmx-row:not(:has(.bmx-check)) .bmx-row-main { padding-left: 12px; }
+  .bmx-row-text { flex-direction: column; align-items: stretch; gap: 2px; }
+  .bmx-topic { max-width: 100%; }
+  .bmx-row-tags { flex-direction: column; align-items: flex-end; }
+  .bmx-pill { font-size: 0.68rem; padding: 2px 6px; }
+  .bmx-menu { left: 0; right: 0; bottom: 0; width: auto; max-height: 82vh; padding: 8px 8px calc(12px + var(--safe-bottom)); border-radius: 20px 20px 0 0; transform: translateY(16px); }
+  .bmx-menu-backdrop { display: block; position: fixed; inset: 0; z-index: 1005; background: rgba(20, 17, 15, 0.4); opacity: 0; transition: opacity 200ms var(--ease-out); }
+  .bmx-menu-backdrop.is-in { opacity: 1; }
+  .bmx-menu { position: fixed; top: auto !important; right: 0 !important; }
+  .bmx-sheet-overlay { place-items: end stretch; padding: 0; }
+  .bmx-sheet { width: 100%; max-height: 88vh; border-radius: 20px 20px 0 0; padding-bottom: var(--safe-bottom); }
+  .bmx-sheet-head { padding: 18px 12px 6px 18px; }
+  .bmx-sheet-head .bmx-grab { display: block; position: absolute; top: 6px; left: 50%; width: 40px; height: 4px; border-radius: 2px; background: var(--bmx-line-strong); transform: translateX(-50%); }
+  .bmx-sheet-body { padding: 6px 18px 16px; }
+  .bmx-sheet-foot { padding: 12px 18px 16px; }
+  .bmx-sheet-foot .button { flex: 1 1 0; }
   .bmx-bulkbar { border-radius: 16px; width: calc(100vw - 16px); }
   .bmx-panel-head { padding-left: 14px; }
   .bmx-panel-scroll { padding: 12px 14px 20px; }
@@ -21044,22 +21265,8 @@ body[data-theme="dark"] .bmx-dialog {
 .bmx-group { transition: top 300ms cubic-bezier(0.4, 0, 0.2, 1); }
 body:has(.dashboard-header:not(.is-hidden)) .bmx-group { top: var(--bmx-head-h, 0px); }
 
-.bmx-hero-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 240px; }
-.bmx-plan-line { margin: 0; font-size: 0.88rem; color: var(--ink); }
-.bmx-plan-line .bmx-linkbtn { min-height: 32px; }
-
-.bmx-ring { position: relative; flex: 0 0 auto; width: 56px; height: 56px; }
-.bmx-ring svg { display: block; }
-.bmx-ring-track { fill: none; stroke: var(--bmx-line-strong); stroke-width: 5; }
-.bmx-ring-fill { fill: none; stroke: var(--green); stroke-width: 5; stroke-linecap: round; }
-.bmx-ring-pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.74rem; font-weight: 800; color: var(--ink); }
-
-.bmx-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.bmx-newlimit { min-height: 44px; }
-.bmx-tool-btn.is-small { min-height: 40px; padding: 0 12px; font-size: 0.8rem; }
-
-/* Topic map */
-.bmx-topicmap { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--bmx-line); border-radius: var(--radius-sm); background: var(--surface); }
+/* Topic map (in its sheet) */
+.bmx-topicmap { display: grid; gap: 14px; }
 .bmx-tm-sec { display: grid; gap: 8px; }
 .bmx-tm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 
@@ -21135,9 +21342,15 @@ body[data-theme="dark"] .bookmark-option.bmx-opt.is-wrong { border-color: rgba(2
 }
 
 .bmx-grade-btn small { font-size: 0.74rem; font-weight: 600; color: var(--ink-soft); }
-.bmx-grade-btn.is-again.is-suggested { border-color: var(--red); background: rgba(180, 35, 24, 0.07); }
-.bmx-grade-btn.is-good.is-suggested { border-color: var(--green); background: rgba(21, 115, 71, 0.09); }
+/* Again is a plain button; Got it is the gold one. */
+.bmx-grade-btn.is-good { border-color: var(--gold); background: var(--gold); color: #14110f; }
+.bmx-grade-btn.is-good small { color: rgba(20, 17, 15, 0.72); }
+.bmx-grade-btn.is-again.is-suggested { border-color: var(--ink-soft); }
+.bmx-grade-btn.is-good.is-suggested { box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 35%, transparent); }
 .bmx-grade-btn:hover { border-color: var(--gold); }
+.bmx-grade-btn.is-good:hover { background: var(--gold-strong); border-color: var(--gold-strong); }
+body[data-theme="dark"] .bmx-grade-btn.is-good:hover { background: #e2bd52; }
+.bmx-ss-summary > .bmx-ace { justify-self: start; }
 .bmx-suggest { margin: 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--green) 10%, transparent); font-size: 0.88rem; font-weight: 600; }
 .bmx-next-btn { justify-self: start; }
 .bmx-grade-row:has(.bmx-hint) { grid-template-columns: 1fr; }
@@ -21228,26 +21441,23 @@ body.bmx-session-open { overflow: hidden; }
   .bmx-ss-keys { display: none; }
 }
 
-/* Dashboard card */
+/* Dashboard card: one line */
 .bmx-dash {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px 20px;
   margin: 0 0 24px;
-  padding: 16px 20px;
+  padding: 12px 12px 12px 20px;
   border: 1px solid rgba(20, 17, 15, 0.08);
   border-radius: var(--radius-sm);
   background: var(--surface);
 }
 
 body[data-theme="dark"] .bmx-dash { border-color: rgba(244, 237, 226, 0.1); }
-.bmx-dash .section-label { margin: 0 0 2px; }
-.bmx-dash-title { margin: 0; font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; color: var(--ink); }
-.bmx-dash-title strong { font-size: 1.5rem; font-weight: 900; }
-.bmx-dash-sub { margin: 2px 0 0; font-size: 0.86rem; color: var(--ink-soft); }
-.bmx-dash-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bmx-dash-title { margin: 0; font-family: var(--font-display); font-size: 1.05rem; font-weight: 700; color: var(--ink); }
+.bmx-dash-title strong { font-weight: 900; }
+.bmx-dash-btn { flex: 0 0 auto; }
 
 /* Print view */
 .bmx-print {
@@ -21303,17 +21513,17 @@ body[data-theme="dark"] .bmx-dash { border-color: rgba(244, 237, 226, 0.1); }
 
 @media (max-width: 640px) {
   .bmx-tm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .bmx-tools .bmx-tool-btn,
-  .bmx-tools .bmx-newlimit { flex: 1 1 auto; justify-content: center; }
-  .bmx-dash { padding: 14px 16px; }
-  .bmx-dash-actions { width: 100%; }
-  .bmx-dash-actions .button { flex: 1 1 0; }
-  .bmx-listhead .bmx-tool-btn.is-small { flex: 1 1 auto; justify-content: center; }
+  .bmx-dash { padding: 10px 10px 10px 16px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bmx-group,
-  .bmx-ss-bar span { transition: none; }
+  .bmx-ss-bar span,
+  .bmx-today-bar span,
+  .bmx-menu,
+  .bmx-sheet-overlay { transition: none; }
+  .bmx-ace *,
+  .bmx-seal.is-new { animation: none !important; }
 }
 
 /* Toast with Undo */
