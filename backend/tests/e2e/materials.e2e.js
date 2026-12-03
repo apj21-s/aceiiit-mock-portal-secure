@@ -10,7 +10,7 @@ const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
-const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage } = require("./helpers");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
 const PORT = 4988;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -150,7 +150,7 @@ function fakeDrive() {
     const page = await newHermeticPage(browser);
     await page.setViewport({ width: 1366, height: 900 });
     page.on("pageerror", (e) => pageErrors.push(e.stack || e.message));
-    page.on("dialog", async (d) => { const a = answers.shift(); log("dialog:", d.message().split("\n")[0], "→", a === undefined ? "accept" : a); await (a === false ? d.dismiss() : d.accept(a === undefined || a === true ? undefined : a)); });
+    answerDialogs(page, (d) => { const a = answers.shift(); log("dialog:", d.text.split("\n")[0], "→", a === undefined ? "accept" : a); return a === false ? "dismiss" : a === undefined || a === true ? "accept" : a; });
     page.interceptHook = (r) => fake.hook(r);
     await login(page, "riya@test.local");
     await page.goto(`${BASE}/#/resources/materials`, { waitUntil: "networkidle2" });

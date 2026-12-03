@@ -6,7 +6,7 @@ const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
 const { PredefinedNetworkConditions } = require("puppeteer-core");
-const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage } = require("./helpers");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
 const ONLY = process.argv[2] ? process.argv[2].split(",") : null;
 const PORT = 4983;
@@ -317,7 +317,7 @@ async function flowExamLayout(browser) {
 // FLOW 1: the whole exam on a phone, by touch.
 async function flowExamFull(browser) {
   const page = await newHermeticPage(browser);
-  page.on("dialog", (d) => d.accept());
+  answerDialogs(page);
   await page.emulate({ viewport: PHONE, userAgent: (await browser.userAgent()) + " Mobile" });
   await login(page, "student@test.local");
 
@@ -441,7 +441,7 @@ async function flowBack(browser) {
   const page = await newHermeticPage(browser);
   let dialogAction = "accept";
   const dialogs = [];
-  page.on("dialog", async (d) => { dialogs.push(d.message()); await (dialogAction === "accept" ? d.accept() : d.dismiss()); });
+  answerDialogs(page, (d) => { dialogs.push(d.text); return dialogAction; });
   await page.emulate({ viewport: PHONE, userAgent: (await browser.userAgent()) + " Mobile" });
   await login(page, "student@test.local");
   await startExam(page);
@@ -584,7 +584,7 @@ async function waitState(page, wanted, timeout = 20000) {
 
 async function freshExam(browser, email) {
   const page = await newHermeticPage(browser);
-  page.on("dialog", (d) => d.accept());
+  answerDialogs(page);
   await page.emulate({ viewport: PHONE, userAgent: (await browser.userAgent()) + " Mobile" });
   await login(page, email);
   // Each flow starts clean: abandon any session left by an earlier flow.
@@ -854,7 +854,7 @@ async function flowSubmit(browser, { uri }) {
 // iPhone Safari has no element Fullscreen API: the exam must never be blocked by a prompt.
 async function flowNoFullscreenApi(browser) {
   const page = await newHermeticPage(browser);
-  page.on("dialog", (d) => d.accept());
+  answerDialogs(page);
   await page.evaluateOnNewDocument(() => {
     Object.defineProperty(Document.prototype, "fullscreenEnabled", { configurable: true, get: () => false });
     Element.prototype.requestFullscreen = undefined;
@@ -937,7 +937,7 @@ async function flowAuthForms(browser) {
 
 async function flowAdmin(browser, { uri }) {
   const page = await newHermeticPage(browser);
-  page.on("dialog", (d) => d.accept());
+  answerDialogs(page);
   await page.emulate({ viewport: PHONE, userAgent: (await browser.userAgent()) + " Mobile" });
   await login(page, "admin@test.local");
   await page.goto(`${BASE}/#/admin`, { waitUntil: "domcontentloaded" });
