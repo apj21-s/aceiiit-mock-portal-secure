@@ -40,13 +40,28 @@ describe("static file exposure", () => {
     expect(res.text).toMatch(/<div id="app">/);
   });
 
-  test("a typed portal view with a sub-path still gets the SPA shell", async () => {
-    const res = await request(app).get("/instructions/abc123");
+  test.each(["/login", "/dashboard/", "/reset-password", "/activate"])(
+    "typed portal view %s gets the SPA shell",
+    async (p) => {
+      const res = await request(app).get(p);
+      expect(res.status).toBe(200);
+      expect(res.text).toMatch(/<div id="app">/);
+    }
+  );
+
+  test("the 404 page itself is served as a static file", async () => {
+    const res = await request(app).get("/404.html");
     expect(res.status).toBe(200);
-    expect(res.text).toMatch(/<div id="app">/);
+    expect(res.text).toMatch(/Page not on record/);
   });
 
-  test.each(["/zzz-nope", "/some/deep/missing-page", "/Dashboardx"])(
+  test("a missing static file gets the JSON 404, not an HTML page", async () => {
+    const res = await request(app).get("/some-image.png");
+    expect(res.status).toBe(404);
+    expect(res.headers["content-type"]).toMatch(/json/);
+  });
+
+  test.each(["/zzz-nope", "/kuchbhi", "/some/deep/missing-page", "/Dashboardx", "/dashboard/unknown", "/instructions/abc123"])(
     "unknown page %s gets the branded 404 page with a 404 status",
     async (p) => {
       const res = await request(app).get(p);
