@@ -10,7 +10,7 @@ if (process.env.ACEIIIT_SKIP_DOTENV !== "1") {
 
 const mongoose = require("mongoose");
 
-const { validateEnv } = require("./config/env");
+const { validateEnv, adminEmailsStrictStatus } = require("./config/env");
 const { initSentry, captureException, flushSentry } = require("./utils/sentry");
 const { logger } = require("./utils/logger");
 const { createApp } = require("./app");
@@ -63,6 +63,15 @@ async function main() {
   initSentry();
   if (envInfo.insecureDevAuth) {
     logger.warn("ALLOW_INSECURE_DEV_AUTH is enabled. Mock OAuth logins are accepted (development only).");
+  }
+  const adminStrict = adminEmailsStrictStatus(process.env);
+  if (adminStrict.unrecognized) {
+    logger.warn('ADMIN_EMAILS_STRICT has an unrecognized value (use "true" or "false"); admin roles stay sticky.');
+  }
+  if (adminStrict.strict && !adminStrict.active) {
+    logger.warn({ reason: adminStrict.reason }, "ADMIN_EMAILS_STRICT is on but ADMIN_EMAILS is not usable; no admin will be demoted.");
+  } else if (adminStrict.active) {
+    logger.info({ adminEmails: adminStrict.adminCount }, "ADMIN_EMAILS_STRICT is on: admins not listed in ADMIN_EMAILS are demoted at their next sign-in or page load.");
   }
 
   const app = createApp();
