@@ -4514,7 +4514,7 @@
   // of recent scores draws itself underneath. On phones (icon only) the first line peeks out in
   // a small bubble once per session. One timer drives whichever pill is on the page, so
   // re-rendering the shell never stacks timers.
-  var mentorPill = { timer: null, lines: [], index: 0, userId: null, sparkDrawn: false, peeked: false };
+  var mentorPill = { timer: null, lines: [], index: 0, userId: null, sparkDrawn: false, peeked: false, spoken: 0, resting: false, restKey: "", enterStart: 0, enterRoute: null, enterTimer: 0, trickTimer: 0, wakeTimer: 0, speakRoute: null };
 
   function mentorPillReduced() {
     return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -4588,7 +4588,14 @@
     window.setTimeout(function () {
       if (el._mentorSay !== token || !el.isConnected) return;
       el.classList.remove("is-thinking");
-      if (button) button.classList.remove("is-thinking");
+      if (button) {
+        button.classList.remove("is-thinking");
+        button.classList.add("is-talking");
+        button.setAttribute("data-mood", aceBuddyMood(text));
+      }
+      var bubble = el.closest(".support-chat-copy");
+      if (bubble) { bubble.classList.remove("is-pop"); void bubble.offsetWidth; bubble.classList.add("is-pop"); }
+      if (button && aceBuddyMood(text) === "proud") aceCapToss(button, true); // score went up: celebrate
       el.classList.add("is-typing");
       var i = 0;
       (function type() {
@@ -4596,7 +4603,10 @@
         i += 1;
         el.textContent = text.slice(0, i);
         if (i < text.length) window.setTimeout(type, 24 + Math.random() * 34);
-        else window.setTimeout(function () { if (el._mentorSay === token) el.classList.remove("is-typing"); }, 1200);
+        else {
+          if (button) button.classList.remove("is-talking");
+          window.setTimeout(function () { if (el._mentorSay === token) el.classList.remove("is-typing"); }, 1200);
+        }
       })();
     }, 1100);
   }
@@ -4616,40 +4626,210 @@
     window.setTimeout(function () { button.classList.remove("is-peeking"); }, 5200);
   }
 
-  function startMentorPill(user) {
-    if (!user) return;
-    if (mentorPill.userId !== user.id) mentorPill.index = 0;
-    mentorPill.userId = user.id;
-    mentorPill.lines = mentorPillLines(user);
-    window.setTimeout(mentorPillPeek, 1800);
-    if (mentorPill.timer || mentorPillReduced()) return;
-    var tick = function () {
-      mentorPill.timer = window.setTimeout(tick, 6500);
-      var el = document.querySelector(".js-mentor-toggle:not(.is-morphed) .support-chat-say");
-      if (!el || document.hidden || (mentorState && mentorState.open) || mentorPill.lines.length < 2) return;
-      if (window.getComputedStyle(el).display === "none") return;
-      mentorPill.index = (mentorPill.index + 1) % mentorPill.lines.length;
-      mentorPillSay(el, mentorPill.lines[mentorPill.index]);
-    };
-    mentorPill.timer = window.setTimeout(tick, 4000);
+  // Ace speaks in rounds: it says its lines, then rests for a while (the bubble folds away and a
+  // small chat badge stays on Ace; hover brings the bubble back), then starts a new round. A page
+  // change wakes it straight away (it jumps in and talks again).
+  var ACE_REST_MS = 45000;
+
+  function mentorPillTick() {
+    mentorPill.timer = null;
+    if (mentorPill.resting) return;
+    var el = document.querySelector(".js-mentor-toggle:not(.is-morphed) .support-chat-say");
+    var waiting = !el || document.hidden || (mentorState && mentorState.open) || window.getComputedStyle(el.closest(".support-chat-copy")).display === "none";
+    if (!waiting && (mentorPill.lines.length < 2 || mentorPill.spoken >= mentorPill.lines.length - 1)) { mentorPillRest(); return; }
+    mentorPill.timer = window.setTimeout(mentorPillTick, 6500);
+    if (waiting) return;
+    mentorPill.spoken += 1;
+    mentorPill.index = (mentorPill.index + 1) % mentorPill.lines.length;
+    mentorPillSay(el, mentorPill.lines[mentorPill.index]);
   }
 
-  // The thumbnail: a coin whose front is a chat bubble with a live bar chart and an AI sparkle
-  // ("chat about your scores"), flipping now and then to the AceIIIT logo on the back, inside
-  // three orbiting electrons, one per UGEE section.
-  var MENTOR_THUMB_HTML =
-    '<span class="mentor-atom"><span class="mentor-orbit is-physics"><i></i></span><span class="mentor-orbit is-maths"><i></i></span><span class="mentor-orbit is-logic"><i></i></span></span>' +
-    '<span class="mentor-coin">' +
-    '<span class="mentor-face is-front">' +
-    '<svg viewBox="0 0 24 24" width="24" height="24" focusable="false">' +
-    '<path class="mentor-bubble-shape" d="M3.5 6A2.5 2.5 0 0 1 6 3.5h11A2.5 2.5 0 0 1 19.5 6v7.5A2.5 2.5 0 0 1 17 16h-6l-4 3.5V16H6a2.5 2.5 0 0 1-2.5-2.5z"/>' +
-    '<rect class="mentor-bar is-b1" x="7" y="9" width="2.2" height="4.5" rx="1.1"/>' +
-    '<rect class="mentor-bar is-b2" x="10.4" y="7" width="2.2" height="6.5" rx="1.1"/>' +
-    '<rect class="mentor-bar is-b3" x="13.8" y="5.5" width="2.2" height="8" rx="1.1"/>' +
-    '<path class="mentor-spark" d="M20.5 1.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7z"/>' +
-    '</svg></span>' +
-    '<span class="mentor-face is-back"><img src="assets/favicon-current.jpeg" alt=""></span>' +
-    '</span>';
+  function mentorPillRest() {
+    mentorPill.resting = true;
+    document.querySelectorAll(".js-mentor-toggle").forEach(function (button) {
+      button.classList.add("is-resting");
+      button.classList.remove("is-talking", "is-thinking");
+    });
+    window.clearTimeout(mentorPill.wakeTimer);
+    mentorPill.wakeTimer = window.setTimeout(function () { mentorPillWake(true); }, ACE_REST_MS);
+  }
+
+  // live: the button is already on the page (rest over); otherwise a page change is about to
+  // render a fresh, awake button.
+  function mentorPillWake(live) {
+    window.clearTimeout(mentorPill.wakeTimer);
+    mentorPill.wakeTimer = 0;
+    if (!mentorPill.resting) return;
+    mentorPill.resting = false;
+    mentorPill.spoken = 0;
+    if (live) {
+      mentorPill.index = (mentorPill.index + 1) % Math.max(1, mentorPill.lines.length);
+      document.querySelectorAll(".js-mentor-toggle").forEach(function (button) { button.classList.remove("is-resting"); });
+    }
+    if (!mentorPill.timer && !mentorPillReduced()) mentorPill.timer = window.setTimeout(mentorPillTick, live ? 600 : 4000);
+  }
+
+  function startMentorPill(user) {
+    if (!user) return;
+    if (mentorPill.userId !== user.id) { mentorPill.index = 0; mentorPill.spoken = 0; }
+    mentorPill.userId = user.id;
+    mentorPill.lines = mentorPillLines(user);
+    var key = user.id + "|" + mentorPill.lines.join("|");
+    if (key !== mentorPill.restKey) {
+      // New results (or a different student): start a fresh round.
+      mentorPill.restKey = key;
+      mentorPill.spoken = 0;
+      mentorPillWake(false);
+    }
+    var route = String(window.location.hash || "").split("?")[0];
+    if (route !== mentorPill.speakRoute) {
+      mentorPill.speakRoute = route;
+      mentorPillWake(false);
+    }
+    window.setTimeout(mentorPillPeek, 1800);
+    bindAceBuddyLook();
+    startAceTricks();
+    if (mentorPill.timer || mentorPill.resting || mentorPillReduced()) return;
+    mentorPill.timer = window.setTimeout(mentorPillTick, 4000);
+  }
+
+  // Confetti for the cap toss when the score went up (gold, crimson and cream, like the brand).
+  var ACE_CONFETTI_HTML = '<g class="ace-confetti" transform="translate(34 -32)">' +
+    '<rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:29.7px;--dy:3.6px;--r:-180deg"/><circle class="ace-bit" r="2.4" style="--dx:34.2px;--dy:14.9px;--r:-113deg"/><rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:31.7px;--dy:28.8px;--r:-46deg"/><circle class="ace-bit" r="2.4" style="--dx:10.9px;--dy:22.3px;--r:21deg"/><rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:1.0px;--dy:31.2px;--r:88deg"/><circle class="ace-bit" r="2.4" style="--dx:-15.3px;--dy:36.4px;--r:155deg"/>' +
+    '<rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:-18.7px;--dy:18.8px;--r:-138deg"/><circle class="ace-bit" r="2.4" style="--dx:-33.3px;--dy:16.3px;--r:-71deg"/><rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:-47.1px;--dy:7.6px;--r:-4deg"/><circle class="ace-bit" r="2.4" style="--dx:-29.7px;--dy:-3.6px;--r:63deg"/><rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:-34.2px;--dy:-14.9px;--r:130deg"/><circle class="ace-bit" r="2.4" style="--dx:-31.7px;--dy:-28.8px;--r:-163deg"/>' +
+    '<rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:-10.9px;--dy:-22.3px;--r:-96deg"/><circle class="ace-bit" r="2.4" style="--dx:-1.0px;--dy:-31.2px;--r:-29deg"/><rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:15.3px;--dy:-36.4px;--r:38deg"/><circle class="ace-bit" r="2.4" style="--dx:18.7px;--dy:-18.8px;--r:105deg"/><rect class="ace-bit" x="-1.8" y="-3.5" width="3.6" height="7" rx="1" style="--dx:33.3px;--dy:-16.3px;--r:172deg"/><circle class="ace-bit" r="2.4" style="--dx:47.1px;--dy:-7.6px;--r:-121deg"/>' +
+    '</g>';
+
+  // The launcher is a character, not a button: "Ace", the AceIIIT mentor. A gold face (the
+  // brand gold) in a graduation cap whose tassel ends in the red arrow of the AceIIIT wordmark.
+  // It breathes, blinks, follows the pointer with its eyes, moves its mouth while it types a
+  // line into its speech bubble, and its face matches the line: proud when the score went up,
+  // determined when it went down, thinking between lines. Hovering tips the cap.
+  var ACE_BUDDY_HTML =
+    '<span class="ace-buddy">' +
+    '<svg viewBox="0 0 64 64" width="64" height="64" focusable="false">' +
+    '<defs><radialGradient id="ace-head-gold" cx="38%" cy="30%" r="75%"><stop offset="0" stop-color="#ffe9a0"/><stop offset="0.45" stop-color="#ecc24a"/><stop offset="1" stop-color="#b3841a"/></radialGradient>' +
+    '<clipPath id="ace-head-clip"><circle cx="32" cy="38" r="20"/></clipPath></defs>' +
+    '<ellipse class="ace-ground" cx="32" cy="61" rx="13" ry="2.2"/>' +
+    '<g class="ace-float"><g class="ace-lean"><g class="ace-figure">' +
+    '<circle class="ace-head" cx="32" cy="38" r="20"/>' +
+    '<g clip-path="url(#ace-head-clip)"><g class="ace-sweep"><path d="M4 10h6l-14 60h-6z"/></g></g>' +
+    '<ellipse class="ace-shine" cx="23.5" cy="28.5" rx="6" ry="3.2" transform="rotate(-32 23.5 28.5)"/>' +
+    '<ellipse class="ace-cheek" cx="20.2" cy="44.2" rx="3.4" ry="2.1"/><ellipse class="ace-cheek" cx="43.8" cy="44.2" rx="3.4" ry="2.1"/>' +
+    '<g class="ace-eye-open"><ellipse class="ace-eye-white" cx="25.5" cy="37" rx="4.6" ry="5.4"/><ellipse class="ace-eye-white" cx="38.5" cy="37" rx="4.6" ry="5.4"/>' +
+    '<g class="ace-pupils"><circle class="ace-pupil" cx="25.5" cy="38" r="2.6"/><circle class="ace-pupil" cx="38.5" cy="38" r="2.6"/>' +
+    '<circle class="ace-glint" cx="26.5" cy="36.9" r="0.9"/><circle class="ace-glint" cx="39.5" cy="36.9" r="0.9"/></g></g>' +
+    '<g class="ace-eye-happy"><path d="M21.5 38.6q4-4.8 8 0"/><path d="M34.5 38.6q4-4.8 8 0"/></g>' +
+    '<g class="ace-brows"><path d="M21.4 31.4l7-2.1"/><path d="M42.6 31.4l-7-2.1"/></g>' +
+    '<path class="ace-smile" d="M27.5 46q4.5 4.2 9 0"/>' +
+    '<path class="ace-smirk" d="M27.2 46.6q5.4 3 9.8-1.6"/>' +
+    '<ellipse class="ace-talk" cx="32" cy="47.2" rx="3.4" ry="2.6"/>' +
+    '<circle class="ace-o" cx="33.6" cy="47.4" r="1.8"/>' +
+    '<g class="ace-shades"><path class="ace-shades-frame" d="M17.6 33h28.8v2.2h-1.2l-1 4.6a3 3 0 0 1-2.9 2.3h-5.2a3 3 0 0 1-2.9-2.4l-.8-3.4h-.8l-.8 3.4a3 3 0 0 1-2.9 2.4h-5.2a3 3 0 0 1-2.9-2.3l-1-4.6h-1.2z"/>' +
+    '<path class="ace-shades-glint" d="M21.6 36.4l2.6-2.4M24.4 37.6l3.2-3M38.2 36.4l2.6-2.4M41 37.6l3.2-3"/></g>' +
+    '<g class="ace-speed"><path d="M25 12v-7"/><path d="M32 9v-9"/><path d="M39 12v-7"/></g>' +
+    '<ellipse class="ace-puff" cx="32" cy="18" rx="13" ry="3"/>' +
+    '<g class="ace-trail is-t2"><path d="M32 8l23 7.5L32 23L9 15.5z"/></g>' +
+    '<g class="ace-trail is-t1"><path d="M32 8l23 7.5L32 23L9 15.5z"/></g>' +
+    '<g class="ace-cap-toss"><g class="ace-cap">' +
+    '<path class="ace-cap-skull" d="M21 17.5v5.5c0 2.6 5 4.5 11 4.5s11-1.9 11-4.5v-5.5z"/>' +
+    '<path class="ace-cap-board" d="M32 8l23 7.5L32 23L9 15.5z"/>' +
+    '<path class="ace-cap-rim" d="M14 15.2L32 9.3l18 5.9"/>' +
+    '<g class="ace-tassel"><path class="ace-tassel-cord" d="M32 15.5L49 19v8.4"/><path class="ace-tassel-arrow" d="M46.4 27.2L49 32.8l2.6-5.6L49 28.6z"/></g>' +
+    '<circle class="ace-cap-button" cx="32" cy="15.5" r="1.7"/>' +
+    '</g></g>' +
+    '</g></g></g>' +
+    '<g transform="translate(35 -52)"><path class="ace-flash" d="M0-9l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></g>' +
+    ACE_CONFETTI_HTML +
+    '<g class="ace-badge"><path class="ace-badge-shape" d="M2 21a6 6 0 0 1 6-6h6a6 6 0 0 1 0 12h-5l-4 3v-3.6A6 6 0 0 1 2 21z"/>' +
+    '<circle class="ace-badge-dot" cx="7.6" cy="21" r="1.2"/><circle class="ace-badge-dot" cx="11" cy="21" r="1.2"/><circle class="ace-badge-dot" cx="14.4" cy="21" r="1.2"/></g>' +
+    '<path class="ace-star" d="M8 27l1 2.6 2.6 1-2.6 1-1 2.6-1-2.6-2.6-1 2.6-1z"/>' +
+    '<path class="ace-star is-late" d="M56.5 31l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>' +
+    '</svg></span>';
+
+  // Ace jumps in (bounces up, cap flying off and landing back) on every page load and every
+  // page change. The shell often re-renders on the same page (e.g. right after login), so the
+  // entrance carries on across those re-renders: the new button resumes the animation at the
+  // time already elapsed instead of starting again.
+  var ACE_ENTRANCE_MS = 3700;
+  function aceBuddyEntranceAttrs() {
+    var route = String(window.location.hash || "").split("?")[0];
+    if (route !== mentorPill.enterRoute) {
+      mentorPill.enterRoute = route;
+      mentorPill.enterStart = mentorPillReduced() ? -1 : Date.now();
+      window.clearTimeout(mentorPill.enterTimer);
+      mentorPill.enterTimer = 0;
+    }
+    var elapsed = mentorPill.enterStart > 0 ? Date.now() - mentorPill.enterStart : ACE_ENTRANCE_MS;
+    if (elapsed >= ACE_ENTRANCE_MS) return "";
+    if (!mentorPill.enterTimer) {
+      mentorPill.enterTimer = window.setTimeout(function () {
+        mentorPill.enterTimer = 0;
+        document.querySelectorAll(".js-mentor-toggle.is-entering").forEach(function (button) {
+          button.classList.remove("is-entering");
+          button.style.removeProperty("--ace-enter-t");
+        });
+      }, ACE_ENTRANCE_MS - elapsed + 50);
+    }
+    return ' is-entering" style="--ace-enter-t:-' + elapsed + 'ms';
+  }
+
+  // The graduation cap toss: Ace crouches, throws the cap high (spinning, with a gold trail),
+  // watches it with a "wow", catches it, and the shades drop on for a cool second. When the score
+  // went up, confetti bursts at the top.
+  var ACE_TOSS_MS = 3000;
+  // celebrate: the score went up, so confetti bursts at the top of the toss (only then).
+  function aceCapToss(button, celebrate) {
+    if (!button || mentorPillReduced() || button.classList.contains("is-tricking") || button.classList.contains("is-entering")) return;
+    button.classList.add("is-tricking");
+    if (celebrate) button.classList.add("is-celebrating");
+    window.setTimeout(function () { button.classList.remove("is-tricking", "is-celebrating"); }, ACE_TOSS_MS);
+  }
+
+  // While resting, Ace shows off now and then with the cap toss.
+  function startAceTricks() {
+    if (mentorPill.trickTimer || mentorPillReduced()) return;
+    mentorPill.trickTimer = window.setInterval(function () {
+      var button = document.querySelector(".js-mentor-toggle.is-resting:not(.is-morphed):not(.is-entering)");
+      if (!button || document.hidden || button.matches(":hover")) return;
+      aceCapToss(button);
+    }, 40000);
+  }
+
+  // One face per line: the mood follows what the mentor is saying.
+  function aceBuddyMood(text) {
+    text = String(text || "");
+    if (/^Hi /.test(text)) return "hello";
+    if (/^Up /.test(text)) return "proud";
+    if (/^Down /.test(text)) return "focus"; // concerned, supportive
+    return "calm";
+  }
+
+  // The eyes follow a mouse pointer (one listener for the page, one frame per move).
+  var aceBuddyLook = { bound: false, frame: 0, x: 0, y: 0 };
+  function bindAceBuddyLook() {
+    if (aceBuddyLook.bound || mentorPillReduced() || !window.requestAnimationFrame) return;
+    aceBuddyLook.bound = true;
+    document.addEventListener("pointermove", function (event) {
+      if (event.pointerType && event.pointerType !== "mouse") return;
+      aceBuddyLook.x = event.clientX;
+      aceBuddyLook.y = event.clientY;
+      if (aceBuddyLook.frame) return;
+      aceBuddyLook.frame = window.requestAnimationFrame(function () {
+        aceBuddyLook.frame = 0;
+        var buddy = document.querySelector(".js-mentor-toggle:not(.is-morphed) .ace-buddy");
+        if (!buddy) return;
+        var r = buddy.getBoundingClientRect();
+        var dx = aceBuddyLook.x - (r.left + r.width / 2);
+        var dy = aceBuddyLook.y - (r.top + r.height * 0.58);
+        var dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        var reach = Math.min(1, dist / 240);
+        buddy.style.setProperty("--look-x", (dx / dist * reach * 1.8).toFixed(2) + "px");
+        buddy.style.setProperty("--look-y", (dy / dist * reach * 2).toFixed(2) + "px");
+        buddy.style.setProperty("--lean", (dx / dist * reach * 5).toFixed(1) + "deg");
+      });
+    }, { passive: true });
+  }
 
   function buildShell(content, options) {
     options = options || {};
@@ -4673,17 +4853,17 @@
     var mentorOpen = Boolean(mentorState && mentorState.open);
     var pillLines = currentUser ? mentorPillLines(currentUser) : [];
     var pillLine = pillLines.length ? pillLines[mentorPill.userId === currentUser.id ? mentorPill.index % pillLines.length : 0] : "Ask about your performance";
+    if (currentUser && !options.hideSupportChat) startMentorPill(currentUser);
     var supportChatHtml = options.hideSupportChat || !currentUser
       ? ""
       : (
-        '<button type="button" class="support-chat-button js-mentor-toggle' + (mentorOpen ? ' is-morphed" inert="' : '') + '" aria-haspopup="dialog" aria-expanded="' + (mentorOpen ? "true" : "false") + '"' +
-        (mentorState && mentorState.el ? ' aria-controls="mentor-panel"' : '') + ' aria-label="ACEIIIT Mentor: ask about your performance" title="Chat with ACEIIIT Mentor about your scores">' +
-        '<span class="support-chat-icon" aria-hidden="true">' + MENTOR_THUMB_HTML + '</span>' +
-        '<span class="support-chat-copy" aria-hidden="true"><strong>ACEIIIT Mentor</strong><small class="support-chat-say">' + escapeHtml(pillLine) + '</small>' + mentorPillSparkHtml(currentUser) + '</span>' +
+        '<button type="button" class="support-chat-button js-mentor-toggle' + (mentorPill.resting ? ' is-resting' : '') + (mentorOpen ? '' : aceBuddyEntranceAttrs()) + (mentorOpen ? ' is-morphed" inert="' : '') + '" data-mood="' + aceBuddyMood(pillLine) + '" aria-haspopup="dialog" aria-expanded="' + (mentorOpen ? "true" : "false") + '"' +
+        (mentorState && mentorState.el ? ' aria-controls="mentor-panel"' : '') + ' aria-label="ACEIIIT Mentor: ask about your performance">' +
+        '<span class="support-chat-icon" aria-hidden="true">' + ACE_BUDDY_HTML + '</span>' +
+        '<span class="support-chat-copy" aria-hidden="true"><strong class="ace-name">ACE<span>IIIT</span> Mentor</strong><small class="support-chat-say">' + escapeHtml(pillLine) + '</small>' + mentorPillSparkHtml(currentUser) + '</span>' +
         '<span class="support-chat-peek" aria-hidden="true">' + escapeHtml(pillLine) + '</span>' +
         '</button>'
       );
-    if (currentUser && !options.hideSupportChat) startMentorPill(currentUser);
     if (options.fluid) {
       shellClass += " is-fluid";
     }

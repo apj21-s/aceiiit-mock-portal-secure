@@ -172,9 +172,20 @@ function fakeMentor() {
     check(/ACEIIIT Mentor/.test(button.text) && /(Hi .+, I read every mock you take|Ask about your performance)/.test(button.text), `it reads "ACEIIIT Mentor" plus a mentor line (${button.text})`);
     const thumb = await page.evaluate(() => {
       const b = document.querySelector(".support-chat-button");
-      return { bubble: Boolean(b.querySelector(".mentor-face.is-front svg .mentor-bubble-shape")), bars: b.querySelectorAll(".mentor-face.is-front .mentor-bar").length, logo: Boolean(b.querySelector(".mentor-face.is-back img")), orbits: b.querySelectorAll(".mentor-orbit").length, title: b.getAttribute("title") || "" };
+      const r = b.getBoundingClientRect();
+      const bubble = b.querySelector(".support-chat-copy");
+      return { cap: Boolean(b.querySelector(".ace-buddy .ace-cap .ace-tassel-arrow")), eyes: b.querySelectorAll(".ace-eye-open .ace-pupil").length, mouth: Boolean(b.querySelector(".ace-smile")), mood: b.getAttribute("data-mood") || "", round: Math.abs(r.width - r.height) < 2 && r.width <= 72, bubbleLeft: bubble.getBoundingClientRect().right <= r.left + 2, title: b.getAttribute("title") || "" };
     });
-    check(thumb.bubble && thumb.bars === 3 && thumb.logo && thumb.orbits === 3 && /Mentor/.test(thumb.title), `the thumbnail explains itself: chat bubble with a chart, logo on the back, orbits, tooltip (${JSON.stringify(thumb)})`);
+    check(thumb.cap && thumb.eyes === 2 && thumb.mouth && thumb.mood && thumb.round && thumb.bubbleLeft && !thumb.title, `the launcher is Ace: a round character with a cap, eyes and mouth, speaking in a bubble beside it (${JSON.stringify(thumb)})`);
+    // The eyes follow the mouse.
+    await page.mouse.move(10, 10);
+    await page.mouse.move(20, 20);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const look = await page.evaluate(() => {
+      const buddy = document.querySelector(".js-mentor-toggle .ace-buddy");
+      return { x: parseFloat(buddy.style.getPropertyValue("--look-x")), y: parseFloat(buddy.style.getPropertyValue("--look-y")) };
+    });
+    check(look.x < 0 && look.y < 0, `Ace looks toward the pointer (${JSON.stringify(look)})`);
     check(/ACEIIIT Mentor/.test(button.label || "") && button.expanded === "false" && button.fixed === "fixed", "it has an accessible name with the visible text and aria-expanded=false");
 
     // ---- Real server, no Gemini key: not set up, nothing to send ----
