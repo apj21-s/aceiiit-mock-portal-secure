@@ -14,6 +14,13 @@ const User = require("../models/User");
 const { logAuditEvent } = require("../services/auditLogService");
 const { clearSessionCookie } = require("../services/sessionService");
 const { removeGoogleCalendarData } = require("../services/accountPurgeService");
+const {
+  NAME_CHANGE_LIMIT,
+  NAME_CHANGE_COOLDOWN_MS,
+  NAME_HISTORY_CAP,
+  validateDisplayName,
+  nameChangeState,
+} = require("../utils/nameChange");
 
 // Self-service data rights: download your data, and delete your account.
 
@@ -129,4 +136,80 @@ async function deleteMyAccount(req, res, next) {
   }
 }
 
-module.exports = { exportMyData, deleteMyAccount };
+function nameBlockedResponse(res, user, now) {
+  if (Number(user.nameChangeCount || 0) >= NAME_CHANGE_LIMIT) {
+    return res.status(403).json({
+      error: `You've used all ${NAME_CHANGE_LIMIT} name changes. Contact support to change it again.`,
+      code: "NAME_CHANGE_LIMIT",
+      nameChangesLeft: 0,
+      nextNameChangeAt: null,
+    });
+  }
+  const state = nameChangeState(user, now);
+  return res.status(429).json({
+    error: "You can change your name once every 3 days.",
+    code: "NAME_CHANGE_COOLDOWN",
+    nameChangesLeft: state.nameChangesLeft,
+    nextNameChangeAt: state.nextNameChangeAt,
+  });
+}
+
+/**
+ * PATCH /api/account/name { name }. Students get NAME_CHANGE_LIMIT changes in total, at most one
+ * per 72 h; admins are not limited. The limit is enforced by one conditional updateOne, so two
+ * parallel requests cannot both pass the check.
+ */
+async function changeMyName(req, res, next) {
+  try {
+    const parsed = validateDisplayName(req.body && req.body.name);
+    if (!parsed.ok) return res.status(400).json({ error: parsed.error, code: "INVALID_NAME" });
+    const name = parsed.name;
+
+    const user = await User.findById(req.auth.userId).select("name role nameChangeCount nameChangedAt deletedAt").lean();
+    if (!user || user.deletedAt) return res.status(404).json({ error: "User not found" });
+    const current = String(user.name || "").replace(/\s+/g, " ").trim();
+    if (current.toLowerCase() === name.toLowerCase()) {
+      return res.status(400).json({ error: "That's already your name.", code: "NAME_UNCHANGED" });
+    }
+
+    const now = new Date();
+    const isAdmin = user.role === "admin";
+    const filter = { _id: user._id, deletedAt: null };
+    const update = {
+      $set: { name },
+      $push: { nameHistory: { $each: [{ from: user.name, to: name, at: now }], $slice: -NAME_HISTORY_CAP } },
+    };
+    if (!isAdmin) {
+      filter.role = "student";
+      filter.nameChangeCount = { $not: { $gte: NAME_CHANGE_LIMIT } };
+      filter.$or = [{ nameChangedAt: null }, { nameChangedAt: { $lte: new Date(now.getTime() - NAME_CHANGE_COOLDOWN_MS) } }];
+      update.$set.nameChangedAt = now;
+      update.$inc = { nameChangeCount: 1 };
+    }
+    const result = await User.updateOne(filter, update);
+    if (!result.modifiedCount) {
+      const fresh = await User.findById(user._id).select("role nameChangeCount nameChangedAt").lean();
+      if (!fresh) return res.status(404).json({ error: "User not found" });
+      return nameBlockedResponse(res, fresh, now.getTime());
+    }
+
+    await logAuditEvent({
+      actorUserId: user._id,
+      action: "USER_NAME_CHANGED",
+      entityType: "User",
+      entityId: String(user._id),
+      before: { name: user.name },
+      after: { name },
+      metadata: { selfService: true },
+    });
+
+    const state = isAdmin
+      ? nameChangeState({ role: "admin" })
+      : nameChangeState({ role: "student", nameChangeCount: Number(user.nameChangeCount || 0) + 1, nameChangedAt: now }, now.getTime());
+    return res.json({ name, ...state });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { exportMyData, deleteMyAccount, changeMyName };
