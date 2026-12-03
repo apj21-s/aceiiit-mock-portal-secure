@@ -111,8 +111,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await page.evaluate(() => document.querySelector(".js-bank-multi-checkbox").click());
     await sleep(300);
     await page.evaluate(() => document.getElementById("attach-bank-selected-bulk").click());
-    await page.waitForFunction(() => /2 \/ 90 Questions Attached/.test(document.body.innerText), { timeout: 10000 }).catch(() => null);
-    check(/2 \/ 90 Questions Attached/.test(await page.evaluate(() => document.body.innerText)), "attaching from the drawer adds the question to the test");
+    await page.waitForFunction(() => /2 \/ 90 questions/i.test(document.body.innerText), { timeout: 10000 }).catch(() => null);
+    check(/2 \/ 90 questions/i.test(await page.evaluate(() => document.body.innerText)), "attaching from the drawer adds the question to the test");
 
     // Question images: add, size, replace (and a failed replace), reorder, remove; Save sends
     // exactly the working copy. Uploads are answered here with the app's own /assets images.
@@ -288,6 +288,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await wb.xlsx.writeFile(xlsxPath);
     await page.evaluate(() => document.querySelector('.js-studio-tab[data-tab="questions"]').click());
     await page.waitForSelector(".js-open-question-import", { timeout: 10000 });
+    await page.click(".studio-add-menu > summary"); // "+ Add questions" menu
     await page.click(".js-open-question-import");
     await page.waitForSelector("[data-import-dialog] #import-file", { timeout: 5000 });
     check(/Brand New Mock 7/.test(await page.$eval(".import-target", (el) => el.innerText)), "import offers to add the questions to the test being edited");
@@ -305,7 +306,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     check(/^2 ready · 1 with errors/.test(pv.summary) && pv.focused, `preview summary is focused (${pv.summary})`);
     check(pv.katex >= 4, `preview renders the maths with KaTeX (${pv.katex} formulas)`);
     check(/question: formula/.test(pv.errorRow), "the broken formula is flagged on its row (row 3)");
-    check(pv.button === "Import 2 questions", `the import button counts only the ready rows (${pv.button})`);
+    check(pv.button === "Import 2 ready questions, skip 1", `the import button counts only the ready rows (${pv.button})`);
     await page.click("[data-import-commit]");
     await page.waitForFunction(() => /2 questions added to Brand New Mock 7 \(SUPR 1, REAP 1\)/.test((document.querySelector("[data-import-status]") || {}).textContent || ""), { timeout: 15000 }).catch(() => null);
     check(/2 questions added to Brand New Mock 7 \(SUPR 1, REAP 1\)/.test(await page.$eval("[data-import-status]", (el) => el.textContent)), "import says how many were added and where");
@@ -316,8 +317,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await mongoose.disconnect();
     check(JSON.stringify(mock7.questionIds.map((id) => byId[String(id)])) === JSON.stringify(["Kinetic energy of mass $m$ at speed $v$", "Next: 2, 6, 12, 20, ?"]), "the questions are attached in sheet order, LaTeX unchanged");
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => /2 \/ 90 Questions Attached/.test((document.querySelector(".studio-question-progress") || {}).innerText || ""), { timeout: 10000 }).catch(() => null);
-    check(/2 \/ 90 Questions Attached/.test(await page.$eval(".studio-question-progress", (el) => el.innerText)), "Questions Studio shows the imported questions");
+    await page.waitForFunction(() => /2 \/ 90 questions/i.test((document.querySelector(".studio-question-progress") || {}).innerText || ""), { timeout: 10000 }).catch(() => null);
+    check(/2 \/ 90 questions/i.test(await page.$eval(".studio-question-progress", (el) => el.innerText)), "Questions Studio shows the imported questions");
 
     // CSV into the question bank only (from the Bank tab).
     const csvPath = path.join(sheetDir, "bank.csv");
@@ -434,7 +435,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await page.reload({ waitUntil: "networkidle2" });
     await page.waitForSelector('.js-studio-tab[data-tab="review"]', { timeout: 20000 });
     const reviewLabel = await page.$eval('.js-studio-tab[data-tab="review"]', (b) => b.textContent);
-    check(/\(3 errors\)/.test(reviewLabel), `the Review tab label counts the blocking issues (${reviewLabel.trim()})`);
+    check(/3 errors/.test(reviewLabel), `the Review tab label counts the blocking issues (${reviewLabel.trim()})`);
     await page.evaluate(() => document.querySelector('.js-studio-tab[data-tab="review"]').click());
     await page.waitForSelector("[data-paper-review]", { timeout: 10000 });
     const health = await page.evaluate(() => ({

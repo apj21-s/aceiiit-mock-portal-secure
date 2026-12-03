@@ -24,6 +24,12 @@ const questionSchema = new mongoose.Schema(
     // active entitlement (any season).
     practiceTier: { type: String, enum: ["free", "paid"], default: "free" },
     deletedAt: { type: Date, default: null },
+    // Set when the question goes to the recycle bin: the tests it was in and its slot in each,
+    // so Restore (or Undo) puts it back where it was. Cleared on restore.
+    trashedFromTests: {
+      type: [{ _id: false, testId: { type: mongoose.Schema.Types.ObjectId, ref: "Test" }, position: Number }],
+      default: undefined,
+    },
   },
   { timestamps: true }
 );

@@ -36,7 +36,7 @@
     pendingUploadedQuestionImageUrls: [],
     questionUploadContext: "",
     submittingAttemptId: null,
-    adminLatexPreviewVisible: false,
+    adminLatexPreviewVisible: true,
     keepAliveTimerId: null,
     keepAliveInFlight: false,
     keepAliveLastPingAt: 0,
@@ -2287,6 +2287,8 @@
     if (!store.getWhatsNew) return;
     if (whatsNewCheckedFor === user.id) return;
     if (isExamLikeRoute(view) || view === "instructions") return;
+    // Studio is where notes are written; never cover admin work with one (Preview shows it on demand).
+    if (view === "admin") return;
     whatsNewCheckedFor = user.id;
     window.setTimeout(function () {
       Promise.resolve(store.getWhatsNew(false)).then(function (note) {
@@ -2294,7 +2296,7 @@
         var current = routeParts()[0] || "";
         var busy = document.querySelector("[data-admin-modal='true'], [data-whats-new], [data-quick-search], .sync-overlay, .question-editor-modal, .ui-dialog-overlay") ||
           (document.getElementById("mentor-panel") && !document.getElementById("mentor-panel").hidden);
-        if (busy || isExamLikeRoute(current) || current === "instructions" || document.hidden) {
+        if (busy || isExamLikeRoute(current) || current === "instructions" || current === "admin" || document.hidden) {
           whatsNewCheckedFor = ""; // try again on the next page
           return;
         }
@@ -2516,11 +2518,22 @@
   function mountAdminReports(onFix) {
     var root = document.getElementById("reports-admin-root");
     if (!root || !store.listQuestionReports) return;
+    // The Studio re-renders on its own data loads: show the last list at once (no "Loading"
+    // flash that swallows a click or a half-typed note), then refresh.
+    if (reportsAdmin.data) renderAdminReports(root, onFix);
+    var shownJson = reportsAdmin.data ? JSON.stringify(reportsAdmin.data) + "|" + reportsAdmin.status : "";
+    // Only the newest request may draw: a slower, older list must never bring back a report
+    // that was just resolved.
+    var seq = reportsAdmin.seq = (reportsAdmin.seq || 0) + 1;
     Promise.resolve(store.listQuestionReports(reportsAdmin.status)).then(function (data) {
+      if (seq !== reportsAdmin.seq) return;
       reportsAdmin.data = data || { items: [], openTotal: 0 };
       var current = document.getElementById("reports-admin-root");
+      // Same list as on screen: keep the DOM, so a click in progress isn't lost to a redraw.
+      if (current && current.querySelector(".reports-head") && shownJson === JSON.stringify(reportsAdmin.data) + "|" + reportsAdmin.status && !reportsAdmin.focusNext) return;
       if (current) renderAdminReports(current, onFix);
     }).catch(function (error) {
+      if (seq !== reportsAdmin.seq) return;
       var current = document.getElementById("reports-admin-root");
       if (current) current.innerHTML = '<div class="admin-card"><p class="helper-text">Couldn\'t load reports: ' + escapeHtml((error && error.message) || "network error") + '</p></div>';
     });
@@ -2555,7 +2568,7 @@
           ? '<div class="report-actions">' +
             (q && !q.deleted && q.tests.length ? '<button type="button" class="button button-secondary button-compact" data-report-fix="' + escapeAttribute(item.questionId) + '" data-test="' + escapeAttribute(q.tests[0].id) + '">Fix question</button>' : '') +
             '<label class="sr-only" for="resolve-note-' + escapeAttribute(item.questionId) + '">Resolution note</label>' +
-            '<input id="resolve-note-' + escapeAttribute(item.questionId) + '" class="report-resolve-note" maxlength="300" placeholder="What did you do? (optional)">' +
+            '<input id="resolve-note-' + escapeAttribute(item.questionId) + '" class="report-resolve-note" data-note-for="' + escapeAttribute(item.questionId) + '" maxlength="300" placeholder="What did you do? (optional)" value="' + escapeAttribute((reportsAdmin.notes || {})[item.questionId] || "") + '">' +
             '<button type="button" class="button button-primary button-compact" data-report-resolve="' + escapeAttribute(item.questionId) + '">Resolve</button>' +
             '</div>'
           : '') +
@@ -2563,16 +2576,40 @@
     }).join("");
     root.innerHTML =
       '<div class="admin-card reports-head">' +
-      '<div><p class="section-label" style="margin:0;">12. Student reports</p>' +
+      '<div><p class="section-label" style="margin:0;">Student reports</p>' +
       '<p class="helper-text" style="margin:4px 0 0;">Problems students flagged from their answer review, grouped by question. Fix the question, then resolve.</p></div>' +
       '<div class="reports-toggle" role="group" aria-label="Show">' +
       '<button type="button" class="button button-compact ' + (open ? 'button-primary' : 'button-secondary') + '" data-reports-status="open" aria-pressed="' + open + '">Open (' + data.openTotal + ')</button>' +
       '<button type="button" class="button button-compact ' + (!open ? 'button-primary' : 'button-secondary') + '" data-reports-status="resolved" aria-pressed="' + !open + '">Resolved</button>' +
       '</div></div>' +
-      '<p class="import-message is-success" role="status" tabindex="-1" data-reports-message>' + escapeHtml(reportsAdmin.message) + '</p>' +
+      '<p class="import-message is-success" role="status" tabindex="-1" data-reports-message>' + escapeHtml(reportsAdmin.message && Date.now() - (reportsAdmin.messageAt || 0) < 8000 ? reportsAdmin.message : "") + '</p>' +
+      (open && data.items.length ? '<p class="reports-queue-hint helper-text">' + data.items.length + (data.items.length === 1 ? ' question' : ' questions') + ' to go. Type a note and press Enter to resolve; the next one comes up.</p>' : '') +
       (cards || '<div class="admin-card"><p class="helper-text">' + (open ? "No open reports. Students can report a problem from any question in their answer review." : "Nothing resolved yet.") + '</p></div>');
     renderLatexInElement(root);
-    reportsAdmin.message = "";
+    // Queue: after a resolve, the next open report's note box takes the cursor.
+    if (reportsAdmin.focusNext) {
+      reportsAdmin.focusNext = false;
+      var nextNote = root.querySelector(".report-resolve-note");
+      if (nextNote) {
+        nextNote.focus({ preventScroll: true });
+        nextNote.closest(".report-card").scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      } else {
+        var msg = root.querySelector("[data-reports-message]");
+        if (msg) msg.focus();
+      }
+    }
+    root.querySelectorAll(".report-resolve-note").forEach(function (input) {
+      input.addEventListener("input", function () {
+        reportsAdmin.notes = reportsAdmin.notes || {};
+        reportsAdmin.notes[input.getAttribute("data-note-for")] = input.value;
+      });
+      input.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        var btn = input.closest(".report-actions").querySelector("[data-report-resolve]");
+        if (btn && !btn.disabled) btn.click();
+      });
+    });
     root.querySelectorAll("[data-reports-status]").forEach(function (button) {
       button.addEventListener("click", function () {
         reportsAdmin.status = button.getAttribute("data-reports-status");
@@ -2589,9 +2626,16 @@
         button.disabled = true;
         Promise.resolve(store.resolveQuestionReports(id, note)).then(function (res) {
           reportsAdmin.message = (res && res.resolved) + " report" + (res && res.resolved === 1 ? "" : "s") + " resolved.";
+          reportsAdmin.messageAt = Date.now();
+          if (reportsAdmin.notes) delete reportsAdmin.notes[id];
+          // Drop it from the cached list now, so the instant redraw doesn't show it again.
+          if (reportsAdmin.data && reportsAdmin.status === "open") {
+            reportsAdmin.data.items = (reportsAdmin.data.items || []).filter(function (item) { return String(item.questionId) !== String(id); });
+            reportsAdmin.data.openTotal = Math.max(0, Number(reportsAdmin.data.openTotal || 0) - ((res && res.resolved) || 0));
+          }
+          reportsAdmin.focusNext = true;
           runtime.reportCountsAt = 0; // refresh the counts behind the tab label and Paper Health
           mountAdminReports(onFix);
-          window.setTimeout(function () { var m = document.querySelector("[data-reports-message]"); if (m) m.focus(); }, 300);
         }).catch(function (error) {
           button.disabled = false;
           uiAlert((error && error.message) || "Couldn't resolve.", { tone: "error" });
@@ -2606,7 +2650,7 @@
   var pbAdmin = {
     summary: null,
     list: null,
-    filters: { search: "", section: "all", practiceTier: "all", difficulty: "all", page: 1 },
+    filters: { search: "", section: "all", practiceTier: "all", difficulty: "all", sort: "newest", page: 1 },
     editing: null,
     message: "",
     error: "",
@@ -2635,7 +2679,7 @@
     pbAdmin.loading = true;
     return Promise.all([
       withSummary || !pbAdmin.summary ? store.getPracticeBank() : Promise.resolve(pbAdmin.summary),
-      store.listPracticeBankQuestions({ page: f.page, limit: 20, search: f.search, section: f.section, practiceTier: f.practiceTier, difficulty: f.difficulty }),
+      store.listPracticeBankQuestions({ page: f.page, limit: 20, search: f.search, section: f.section, practiceTier: f.practiceTier, difficulty: f.difficulty, sort: f.sort }),
     ]).then(function (results) {
       pbAdmin.summary = results[0];
       pbAdmin.list = results[1];
@@ -2655,44 +2699,55 @@
       : '<span class="meta-chip pb-tier">Free</span>';
   }
 
+  // Practice question editor. Practice-specific: who can use it (Free / Premium) comes first,
+  // 2-8 options, scoring defaults to the section's marks, images are plain links.
   function pbEditorHtml(q) {
     var options = (q.options && q.options.length ? q.options : ["", "", "", ""]).slice(0, 8);
     var letters = "ABCDEFGH";
-    return '<form class="pb-editor" data-pb-form novalidate>' +
-      '<h3 class="wn-form-title">' + (q.id ? "Edit practice question" : "New practice question") + '</h3>' +
-      '<div class="grid-two">' +
+    var isPaid = q.practiceTier === "paid";
+    var hasExtras = (q.marks !== undefined && q.marks !== null && q.marks !== "") || (q.negativeMarks !== undefined && q.negativeMarks !== null && q.negativeMarks !== "") || (q.imageUrls && q.imageUrls.length);
+    return '<form class="pb-editor question-form-v3" data-pb-form novalidate>' +
+      '<div class="studio-pane-head"><p class="studio-pane-title">' + (q.id ? "Edit practice question" : "New practice question") + '</p>' +
+      '<button type="button" class="button button-secondary button-compact" data-pb-cancel>Close</button></div>' +
+      '<input type="hidden" id="pb-tier" data-pb-field="practiceTier" value="' + (isPaid ? "paid" : "free") + '">' +
+      '<div class="pb-tier-switch" role="radiogroup" aria-label="Who can practise this question">' +
+      '<label class="pb-tier-choice' + (!isPaid ? ' is-on' : '') + '"><input type="radio" name="pb-tier-choice" value="free"' + (!isPaid ? ' checked' : '') + '><strong>Free</strong><span>Every student</span></label>' +
+      '<label class="pb-tier-choice' + (isPaid ? ' is-on' : '') + '"><input type="radio" name="pb-tier-choice" value="paid"' + (isPaid ? ' checked' : '') + '><strong>Premium</strong><span>Test-series students only</span></label>' +
+      '</div>' +
+      '<div class="qf-row qf-meta pb-meta">' +
       '<div class="field"><label for="pb-section">Section</label><select id="pb-section" data-pb-field="section">' +
       ["SUPR", "REAP"].map(function (v) { return '<option value="' + v + '"' + (q.section === v ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></div>' +
-      '<div class="field"><label for="pb-topic">Topic</label><input id="pb-topic" data-pb-field="topic" maxlength="80" required value="' + escapeAttribute(q.topic || "") + '" placeholder="e.g. Probability"></div>' +
+      '<div class="field qf-topic"><label for="pb-topic">Topic</label><input id="pb-topic" data-pb-field="topic" maxlength="80" required value="' + escapeAttribute(q.topic || "") + '" placeholder="e.g. Probability" list="pb-topic-list"></div>' +
       '<div class="field"><label for="pb-difficulty">Difficulty</label><select id="pb-difficulty" data-pb-field="difficulty">' +
       ["easy", "medium", "hard"].map(function (v) { return '<option value="' + v + '"' + ((q.difficulty || "medium") === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>'; }).join("") + '</select></div>' +
-      '<div class="field"><label for="pb-tier">Access</label><select id="pb-tier" data-pb-field="practiceTier">' +
-      '<option value="free"' + (q.practiceTier !== "paid" ? ' selected' : '') + '>Free (every student)</option>' +
-      '<option value="paid"' + (q.practiceTier === "paid" ? ' selected' : '') + '>Premium (paid students only)</option></select></div>' +
       '</div>' +
-      '<div class="field"><label for="pb-passage">Passage (optional)</label><textarea id="pb-passage" data-pb-field="passage" rows="2">' + escapeHtml(q.passage || "") + '</textarea></div>' +
-      '<div class="field"><label for="pb-prompt">Question</label><textarea id="pb-prompt" data-pb-field="prompt" rows="3" required>' + escapeHtml(q.prompt || "") + '</textarea></div>' +
-      '<fieldset class="pb-options"><legend>Options (select the correct one)</legend>' +
+      '<div class="field"><label for="pb-prompt">Question</label><textarea id="pb-prompt" data-pb-field="prompt" rows="4" required>' + escapeHtml(q.prompt || "") + '</textarea><div class="helper-text">LaTeX: <code>$...$</code> inline, <code>$$...$$</code> display.</div></div>' +
+      '<details class="qf-collapse"' + (q.passage ? ' open' : '') + '><summary>Passage or context <span class="helper-text">optional</span></summary>' +
+      '<div class="field"><label for="pb-passage" class="sr-only">Passage</label><textarea id="pb-passage" data-pb-field="passage" rows="3">' + escapeHtml(q.passage || "") + '</textarea></div></details>' +
+      '<fieldset class="qf-options pb-options"><legend>Options <span class="helper-text">select the correct one, 2 to 8 options</span></legend>' +
       options.map(function (opt, i) {
-        return '<div class="pb-option-row" data-pb-option="' + i + '">' +
-          '<input type="radio" name="pb-correct" value="' + i + '" aria-label="Option ' + letters[i] + ' is correct"' + (Number(q.correctOption) === i ? ' checked' : '') + '>' +
-          '<label class="pb-option-letter" for="pb-opt-' + i + '">' + letters[i] + '</label>' +
-          '<div class="field pb-option-field"><input id="pb-opt-' + i + '" data-pb-opt value="' + escapeAttribute(opt) + '"></div>' +
-          '<button type="button" class="button button-secondary button-compact" data-pb-remove-opt="' + i + '" aria-label="Remove option ' + letters[i] + '"' + (options.length <= 2 ? ' disabled' : '') + '>✕</button>' +
+        var isCorrect = Number(q.correctOption) === i;
+        return '<div class="qf-option pb-option-row' + (isCorrect ? ' is-correct' : '') + '" data-pb-option="' + i + '">' +
+          '<label class="qf-correct" title="Mark ' + letters[i] + ' correct"><input type="radio" name="pb-correct" value="' + i + '" aria-label="Option ' + letters[i] + ' is correct"' + (isCorrect ? ' checked' : '') + '><span>' + letters[i] + '</span></label>' +
+          '<label for="pb-opt-' + i + '" class="sr-only">Option ' + letters[i] + '</label>' +
+          '<input id="pb-opt-' + i + '" data-pb-opt name="pb-opt-' + i + '" placeholder="Option ' + letters[i] + '" value="' + escapeAttribute(opt) + '">' +
+          '<button type="button" class="pb-remove-opt" data-pb-remove-opt="' + i + '" aria-label="Remove option ' + letters[i] + '"' + (options.length <= 2 ? ' disabled' : '') + '>✕</button>' +
           '</div>';
       }).join("") +
-      '<div class="button-row"><button type="button" class="button button-secondary button-compact" data-pb-add-opt' + (options.length >= 8 ? ' disabled' : '') + '>+ Add option</button></div>' +
+      '<button type="button" class="button button-secondary button-compact pb-add-opt" data-pb-add-opt' + (options.length >= 8 ? ' disabled' : '') + '>+ Add option</button>' +
       '</fieldset>' +
-      '<div class="field"><label for="pb-explanation">Explanation (shown in the review)</label><textarea id="pb-explanation" data-pb-field="explanation" rows="3">' + escapeHtml(q.explanation || "") + '</textarea></div>' +
-      '<div class="grid-two">' +
-      '<div class="field"><label for="pb-marks">Marks (blank = section default)</label><input id="pb-marks" data-pb-field="marks" inputmode="decimal" value="' + escapeAttribute(q.marks === undefined || q.marks === null ? "" : String(q.marks)) + '"></div>' +
-      '<div class="field"><label for="pb-negative">Negative marks (blank = section default)</label><input id="pb-negative" data-pb-field="negativeMarks" inputmode="decimal" value="' + escapeAttribute(q.negativeMarks === undefined || q.negativeMarks === null ? "" : String(q.negativeMarks)) + '"></div>' +
+      '<div class="field"><label for="pb-explanation">Solution <span class="helper-text">shown after the student answers</span></label><textarea id="pb-explanation" data-pb-field="explanation" rows="3">' + escapeHtml(q.explanation || "") + '</textarea></div>' +
+      '<details class="qf-collapse"' + (hasExtras ? ' open' : '') + '><summary>Scoring and images <span class="helper-text">optional, blank uses the section defaults</span></summary>' +
+      '<div class="qf-row pb-extras">' +
+      '<div class="field"><label for="pb-marks">Marks</label><input id="pb-marks" data-pb-field="marks" inputmode="decimal" placeholder="Default" value="' + escapeAttribute(q.marks === undefined || q.marks === null ? "" : String(q.marks)) + '"></div>' +
+      '<div class="field"><label for="pb-negative">Negative marks</label><input id="pb-negative" data-pb-field="negativeMarks" inputmode="decimal" placeholder="Default" value="' + escapeAttribute(q.negativeMarks === undefined || q.negativeMarks === null ? "" : String(q.negativeMarks)) + '"></div>' +
       '</div>' +
-      '<div class="field"><label for="pb-images">Image links (one per line, optional)</label><textarea id="pb-images" data-pb-field="imageUrls" rows="2" placeholder="https://…">' + escapeHtml((q.imageUrls || []).join("\n")) + '</textarea></div>' +
+      '<div class="field"><label for="pb-images">Image links, one per line</label><textarea id="pb-images" data-pb-field="imageUrls" rows="2" placeholder="https://…">' + escapeHtml((q.imageUrls || []).join("\n")) + '</textarea></div>' +
+      '</details>' +
       '<p class="import-message is-error" role="alert" data-pb-form-error></p>' +
-      '<div class="button-row" style="margin-top:12px;">' +
-      '<button type="submit" class="button button-primary">' + (q.id ? "Save changes" : "Add to practice bank") + '</button>' +
-      '<button type="button" class="button button-secondary" data-pb-cancel>Cancel</button>' +
+      '<div class="qf-actions">' +
+      '<div class="button-row"><button type="submit" class="button button-primary">' + (q.id ? "Save changes" : "Add to practice bank") + '</button>' +
+      (q.id ? '' : '<span class="helper-text">Section, topic, difficulty and access carry over to the next one.</span>') + '</div>' +
       '</div>' +
       '</form>';
   }
@@ -2712,13 +2767,16 @@
 
     var rowsHtml = list.questions.length
       ? '<div class="question-bank list-scroll-card bank-flow-list pb-list">' + list.questions.map(function (q) {
-          return '<div class="studio-compact-row pb-row" data-pb-id="' + escapeAttribute(q.id) + '">' +
-            '<div class="pb-row-prompt rich-text">' + formatRichText(q.prompt) + '</div>' +
-            '<span class="meta-chip">' + escapeHtml(q.section) + '</span>' +
-            '<span class="helper-text">' + escapeHtml(formatTopicName(q.topic || "-")) + '</span>' +
-            '<span class="helper-text">' + escapeHtml(q.difficulty || "medium") + '</span>' +
-            pbTierChip(q.practiceTier) +
-            '<div class="button-row">' +
+          var isEditingRow = pbAdmin.editing && pbAdmin.editing.id === q.id;
+          var isTicked = (pbAdmin.selected || []).indexOf(q.id) !== -1;
+          return '<div class="bank-row pb-row' + (isEditingRow ? ' is-active' : '') + (isTicked ? ' is-ticked' : '') + '" data-pb-id="' + escapeAttribute(q.id) + '" title="ID ' + escapeAttribute(q.id) + '">' +
+            '<label class="bank-row-check"><input type="checkbox" data-pb-check="' + escapeAttribute(q.id) + '"' + (isTicked ? ' checked' : '') + ' aria-label="Select this question"></label>' +
+            '<div class="bank-row-main">' +
+            '<div class="bank-row-meta"><span class="meta-chip">' + escapeHtml(q.section) + '</span>' + pbTierChip(q.practiceTier) +
+            '<span>' + escapeHtml(formatTopicName(q.topic || "-")) + '</span><span>' + escapeHtml(q.difficulty || "medium") + '</span></div>' +
+            '<div class="bank-row-prompt pb-row-prompt rich-text">' + formatRichText(q.prompt) + '</div>' +
+            '</div>' +
+            '<div class="button-row bank-row-actions">' +
             '<button type="button" class="button button-secondary button-compact" data-pb-edit="' + escapeAttribute(q.id) + '">Edit</button>' +
             '<button type="button" class="button button-secondary button-compact" data-pb-toggle="' + escapeAttribute(q.id) + '" data-pb-to="' + (q.practiceTier === "paid" ? "free" : "paid") + '">' + (q.practiceTier === "paid" ? "Make free" : "Make premium") + '</button>' +
             '<button type="button" class="button button-danger button-compact" data-pb-delete="' + escapeAttribute(q.id) + '">Delete</button>' +
@@ -2732,60 +2790,78 @@
       }).join("") + '</select>';
     };
 
+    var topicOptions = '<datalist id="pb-topic-list">' + s.topics.map(function (t) { return '<option value="' + escapeAttribute(t.topic) + '">'; }).join("") + '</datalist>';
     root.innerHTML =
-      '<section class="admin-card" aria-labelledby="pb-admin-title">' +
-      '<div class="button-row" style="justify-content:space-between;align-items:center;">' +
-      '<p class="section-label" id="pb-admin-title" style="margin:0;">13. Practice Bank</p>' +
+      // Header: what the bank holds, the free-plan limit, and the two ways to add questions.
+      '<section class="admin-card pb-head" aria-labelledby="pb-admin-title">' +
+      '<div class="pb-head-top">' +
+      '<div><p class="section-label" id="pb-admin-title" style="margin:0;">Practice bank</p>' +
+      '<p class="helper-text">Custom Practice draws only from this bank, never from mock tests. Free questions are open to everyone; premium needs the test series.</p></div>' +
       '<div class="button-row">' +
-      '<button type="button" class="button button-secondary button-compact" data-pb-import>⇪ Import from Excel/CSV</button>' +
+      '<button type="button" class="button button-secondary button-compact" data-pb-import>Import Excel / CSV</button>' +
       '<button type="button" class="button button-primary button-compact" data-pb-new>+ New practice question</button>' +
       '</div></div>' +
-      '<p class="helper-text">Custom Practice draws only from this bank, never from mock-test questions. Free questions are open to every student; premium questions need the test series.</p>' +
-      '<div class="meta-row active-paper-chips">' +
-      '<span class="meta-chip">Total: ' + s.totals.total + '</span>' +
-      '<span class="meta-chip">Free: ' + s.totals.free + '</span>' +
-      '<span class="meta-chip">Premium: ' + s.totals.paid + '</span>' +
-      '<span class="meta-chip">SUPR: ' + section("SUPR") + '</span>' +
-      '<span class="meta-chip">REAP: ' + section("REAP") + '</span>' +
-      '<span class="meta-chip">Practice papers built: ' + (s.papersCreated || 0) + '</span>' +
-      '</div>' +
-      '</section>' +
-
-      '<section class="admin-card" aria-labelledby="pb-plans-title">' +
-      '<p class="section-label" id="pb-plans-title">Free and premium plans</p>' +
-      '<form class="pb-settings" data-pb-settings novalidate>' +
-      '<div class="field"><label for="pb-free-limit">Practice sessions a free account may create (0 = premium only)</label>' +
-      '<input id="pb-free-limit" type="number" min="0" max="1000" step="1" value="' + escapeAttribute(String(s.settings.freeSessionLimit)) + '"></div>' +
-      '<button type="submit" class="button button-secondary">Save</button>' +
+      '<div class="pb-stats">' +
+      '<div class="pb-stat"><strong>' + s.totals.total + '</strong><span>Questions</span></div>' +
+      '<div class="pb-stat"><strong>' + s.totals.free + '</strong><span>Free</span></div>' +
+      '<div class="pb-stat"><strong>' + s.totals.paid + '</strong><span>Premium</span></div>' +
+      '<div class="pb-stat"><strong>' + section("SUPR") + '</strong><span>SUPR</span></div>' +
+      '<div class="pb-stat"><strong>' + section("REAP") + '</strong><span>REAP</span></div>' +
+      '<div class="pb-stat"><strong>' + (s.papersCreated || 0) + '</strong><span>Papers built by students</span></div>' +
+      '<form class="pb-settings pb-stat pb-stat-form" data-pb-settings novalidate>' +
+      '<label for="pb-free-limit">Free sessions per account <span class="helper-text">(0 = premium only)</span></label>' +
+      '<div class="pb-settings-row"><input id="pb-free-limit" type="number" min="0" max="1000" step="1" value="' + escapeAttribute(String(s.settings.freeSessionLimit)) + '">' +
+      '<button type="submit" class="button button-secondary button-compact">Save</button></div>' +
       '</form>' +
-      '<p class="helper-text">Free accounts: free-tier questions only, up to this many sessions (custom, mistake and bookmark practice together). Premium accounts: every question, unlimited sessions.</p>' +
-      '</section>' +
-
-      (pbAdmin.editing ? '<section class="admin-card" aria-label="Practice question editor">' + pbEditorHtml(pbAdmin.editing) + '</section>' : '') +
-
-      '<section class="admin-card" aria-labelledby="pb-list-title">' +
-      '<p class="section-label" id="pb-list-title">Questions (' + list.total + ')</p>' +
+      '</div>' +
       '<p class="import-message is-success" role="status" data-pb-message>' + escapeHtml(pbAdmin.message) + '</p>' +
       '<p class="import-message is-error" role="alert" data-pb-error>' + escapeHtml(pbAdmin.error) + '</p>' +
+      '</section>' +
+
+      '<div class="pb-workspace' + (pbAdmin.editing ? ' is-editing' : '') + '">' +
+      '<section class="admin-card pb-list-card" aria-labelledby="pb-list-title">' +
+      '<div class="studio-pane-head"><p class="studio-pane-title" id="pb-list-title">Questions <span class="helper-text">' + list.total + ' found</span></p></div>' +
       '<div class="admin-bank-toolbar pb-toolbar">' +
       '<div class="field"><label for="pb-search">Search</label><input id="pb-search" data-pb-filter="search" value="' + escapeAttribute(f.search) + '" placeholder="Topic, question text or ID"></div>' +
       '<div class="field"><label for="pb-filter-section">Section</label>' + select("pb-filter-section", "section", [["all", "All"], ["SUPR", "SUPR"], ["REAP", "REAP"]]) + '</div>' +
       '<div class="field"><label for="pb-filter-tier">Access</label>' + select("pb-filter-tier", "practiceTier", [["all", "All"], ["free", "Free"], ["paid", "Premium"]]) + '</div>' +
       '<div class="field"><label for="pb-filter-difficulty">Difficulty</label>' + select("pb-filter-difficulty", "difficulty", [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]) + '</div>' +
+      '<div class="field"><label for="pb-filter-sort">Sort by</label>' + select("pb-filter-sort", "sort", [["newest", "Newest first"], ["oldest", "Oldest first"], ["updated", "Recently edited"], ["topic", "Topic A-Z"], ["section", "Section, then topic"]]) + '</div>' +
       '</div>' +
+      (list.questions.length
+        ? '<div class="bank-select-bar">' +
+          '<label class="bank-row-check"><input type="checkbox" data-pb-check-page' + (list.questions.every(function (q) { return (pbAdmin.selected || []).indexOf(q.id) !== -1; }) ? ' checked' : '') + ' aria-label="Select every question on this page"> Select page</label>' +
+          ((pbAdmin.selected || []).length ? '<span class="helper-text">' + plural(pbAdmin.selected.length, "question") + ' selected</span>' : '<span class="helper-text">Tick questions to delete or change access for several at once</span>') +
+          '</div>'
+        : '') +
       rowsHtml +
+      ((pbAdmin.selected || []).length
+        ? '<div class="studio-bulk-floatbar" role="region" aria-label="Selected practice questions">' +
+          '<strong>' + plural(pbAdmin.selected.length, "question") + ' selected</strong>' +
+          '<div class="button-row" style="gap: 8px;">' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-bulk-tier="free">Make free</button>' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-bulk-tier="paid">Make premium</button>' +
+          '<button type="button" class="button button-danger button-compact" data-pb-bulk-delete>Delete</button>' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-bulk-clear>Cancel</button>' +
+          '</div></div>'
+        : '') +
       (list.pages > 1
         ? '<div class="button-row pb-pager"><button type="button" class="button button-secondary button-compact" data-pb-page="-1"' + (list.page <= 1 ? ' disabled' : '') + '>← Previous</button>' +
           '<span class="helper-text">Page ' + list.page + ' of ' + list.pages + '</span>' +
           '<button type="button" class="button button-secondary button-compact" data-pb-page="1"' + (list.page >= list.pages ? ' disabled' : '') + '>Next →</button></div>'
         : '') +
       '</section>' +
-
-      '<section class="admin-card" aria-labelledby="pb-topics-title">' +
-      '<p class="section-label" id="pb-topics-title">Coverage by topic</p>' +
-      '<p class="helper-text">Students only see a topic once it has at least 5 questions they can use (free students count free questions only).</p>' +
+      '<aside class="pb-side">' +
+      (pbAdmin.editing
+        ? '<section class="admin-card pb-editor-card" aria-label="Practice question editor">' + pbEditorHtml(pbAdmin.editing) + topicOptions + '</section>'
+        : '') +
+      '<section class="admin-card pb-coverage" aria-labelledby="pb-topics-title">' +
+      '<p class="studio-pane-title" id="pb-topics-title">Coverage by topic</p>' +
+      '<p class="helper-text">A topic shows up for students once it has 5 questions they can use (free students count free questions only).</p>' +
       topicsHtml +
-      '</section>';
+      '</section>' +
+      '</aside>' +
+      '</div>';
     renderLatexInElement(root);
     bindAdminPracticeBank(root);
   }
@@ -2889,16 +2965,81 @@
     Array.prototype.forEach.call(root.querySelectorAll("[data-pb-delete]"), function (btn) {
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-pb-delete");
-        uiConfirm("Move this practice question to the recycle bin? Students' finished practice papers keep their results.", { title: "Delete practice question", confirmLabel: "Delete", cancelLabel: "Keep", tone: "danger" }).then(function (ok) {
-          if (!ok) return;
-          Promise.resolve(store.deletePracticeQuestion(id)).then(function () {
-            if (pbAdmin.editing && pbAdmin.editing.id === id) pbAdmin.editing = null;
-            flash("Question moved to the recycle bin.");
-            reload(true);
-          }).catch(function (error) {
-            flash("", (error && error.message) || "Couldn't delete the question.");
-            renderAdminPracticeBank(root);
+        btn.disabled = true;
+        Promise.resolve(store.deletePracticeQuestion(id)).then(function () {
+          if (pbAdmin.editing && pbAdmin.editing.id === id) pbAdmin.editing = null;
+          pbAdmin.selected = (pbAdmin.selected || []).filter(function (x) { return x !== id; });
+          flash("");
+          reload(true);
+          // Students' finished practice papers keep their results either way.
+          studioUndoToast("Practice question moved to the recycle bin", function () {
+            return store.restoreTrash("questions", id);
+          }, function () { if (root.isConnected) reload(true); });
+        }).catch(function (error) {
+          flash("", (error && error.message) || "Couldn't delete the question.");
+          renderAdminPracticeBank(root);
+        });
+      });
+    });
+
+    // Selection for bulk actions (kept across pages until cleared).
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-check]"), function (box) {
+      box.addEventListener("change", function () {
+        var id = box.getAttribute("data-pb-check");
+        var list = (pbAdmin.selected || []).filter(function (x) { return x !== id; });
+        if (box.checked) list.push(id);
+        pbAdmin.selected = list;
+        renderAdminPracticeBank(root);
+      });
+    });
+    var pbCheckPage = root.querySelector("[data-pb-check-page]");
+    if (pbCheckPage) {
+      pbCheckPage.addEventListener("change", function () {
+        var pageIds = ((pbAdmin.list && pbAdmin.list.questions) || []).map(function (q) { return q.id; });
+        var rest = (pbAdmin.selected || []).filter(function (id) { return pageIds.indexOf(id) === -1; });
+        pbAdmin.selected = pbCheckPage.checked ? rest.concat(pageIds) : rest;
+        renderAdminPracticeBank(root);
+      });
+    }
+    var pbBulkClear = root.querySelector("[data-pb-bulk-clear]");
+    if (pbBulkClear) pbBulkClear.addEventListener("click", function () { pbAdmin.selected = []; renderAdminPracticeBank(root); });
+    var pbBulkDelete = root.querySelector("[data-pb-bulk-delete]");
+    if (pbBulkDelete) {
+      pbBulkDelete.addEventListener("click", function () {
+        var ids = (pbAdmin.selected || []).slice();
+        if (!ids.length) return;
+        pbBulkDelete.disabled = true;
+        Promise.resolve(store.deleteQuestionsMany(ids)).then(function (result) {
+          pbAdmin.selected = result.failed.map(function (f) { return f.id; });
+          if (pbAdmin.editing && result.done.indexOf(pbAdmin.editing.id) !== -1) pbAdmin.editing = null;
+          flash("", result.failed.length && !result.done.length ? result.failed[0].message : "");
+          reload(true);
+          if (result.done.length) {
+            studioUndoToast(trashResultText("moved to the recycle bin", result, "practice question"), function () {
+              return store.restoreTrashMany("questions", result.done);
+            }, function () { if (root.isConnected) reload(true); });
+          }
+        }).catch(function (error) {
+          flash("", (error && error.message) || "Couldn't delete the questions.");
+          renderAdminPracticeBank(root);
+        });
+      });
+    }
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-bulk-tier]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var tier = btn.getAttribute("data-pb-bulk-tier");
+        var ids = (pbAdmin.selected || []).slice();
+        if (!ids.length) return;
+        btn.disabled = true;
+        var failed = 0;
+        ids.reduce(function (chain, id) {
+          return chain.then(function () {
+            return Promise.resolve(store.savePracticeQuestion(id, { practiceTier: tier })).catch(function () { failed += 1; });
           });
+        }, Promise.resolve()).then(function () {
+          pbAdmin.selected = [];
+          flash(plural(ids.length - failed, "question") + " now " + (tier === "paid" ? "premium" : "free") + (failed ? ". " + failed + " could not be changed." : "."));
+          reload(true);
         });
       });
     });
@@ -2913,6 +3054,22 @@
     form.querySelector("[data-pb-cancel]").addEventListener("click", function () {
       pbAdmin.editing = null;
       renderAdminPracticeBank(root);
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("input[name='pb-tier-choice']"), function (radio) {
+      radio.addEventListener("change", function () {
+        form.querySelector("#pb-tier").value = radio.value;
+        Array.prototype.forEach.call(form.querySelectorAll(".pb-tier-choice"), function (el) {
+          el.classList.toggle("is-on", !!el.querySelector("input:checked"));
+        });
+      });
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("input[name='pb-correct']"), function (radio) {
+      radio.addEventListener("change", function () {
+        Array.prototype.forEach.call(form.querySelectorAll(".pb-option-row"), function (row) {
+          var r = row.querySelector("input[name='pb-correct']");
+          row.classList.toggle("is-correct", !!(r && r.checked));
+        });
+      });
     });
     form.querySelector("[data-pb-add-opt]").addEventListener("click", function () {
       var q = pbReadEditor(form);
@@ -3041,7 +3198,7 @@
     root.innerHTML =
       '<section class="admin-card" aria-labelledby="wn-admin-title">' +
       '<div class="button-row" style="justify-content:space-between;align-items:center;">' +
-      '<p class="section-label" id="wn-admin-title" style="margin:0;">11. What\'s New</p>' +
+      '<p class="section-label" id="wn-admin-title" style="margin:0;">What\'s new</p>' +
       '<button type="button" class="button button-secondary button-compact" data-wn-new>+ New note</button>' +
       '</div>' +
       '<p class="helper-text">Published notes pop up each time someone signs in, for 14 days after publishing, and stay under “What\'s new” in the footer.</p>' +
@@ -3312,7 +3469,7 @@
     function rowHtml(row) {
       var q = row.question || {};
       var status = row.errors.length
-        ? '<ul class="import-problems is-error">' + row.errors.map(function (e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>'
+        ? '<span class="import-bad">Fix first</span><ul class="import-problems is-error">' + row.errors.map(function (e) { return '<li>' + escapeHtml(e) + '</li>'; }).join("") + '</ul>'
         : '<span class="import-ok">Ready</span>' + (row.warnings.length
           ? '<ul class="import-problems is-warning">' + row.warnings.map(function (w) { return '<li>' + escapeHtml(w) + '</li>'; }).join("") + '</ul>'
           : "");
@@ -3331,19 +3488,58 @@
       return ["SUPR", "REAP"].filter(function (s) { return counts && counts[s]; }).map(function (s) { return s + " " + counts[s]; }).join(", ");
     }
 
+    // Error report for the sheet's owner: one line per problem, row numbers as in the sheet.
+    function downloadProblemReport(data) {
+      var lines = [["row", "level", "problem"]];
+      data.rows.forEach(function (r) {
+        r.errors.forEach(function (e) { lines.push([r.row, "error", e]); });
+        r.warnings.forEach(function (w) { lines.push([r.row, "warning", w]); });
+      });
+      var csv = lines.map(function (cols) {
+        return cols.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(",");
+      }).join("\r\n");
+      var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      var a = document.createElement("a");
+      a.href = url;
+      a.download = "import-problems.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+
     function renderPreview(data) {
       var s = data.summary;
       var parts = [s.ready + " ready"];
       if (s.withErrors) parts.push(s.withErrors + " with errors (skipped)");
       if (s.withWarnings) parts.push(s.withWarnings + " with warnings");
-      var importLabel = s.ready === 1 ? "Import 1 question" : "Import " + s.ready + " questions";
+      var importLabel = (s.ready === 1 ? "Import 1 ready question" : "Import " + s.ready + " ready questions") + (s.withErrors ? ", skip " + s.withErrors : "");
+      var problemRows = data.rows.filter(function (r) { return r.errors.length; });
+      // Chips double as filters for the table below.
+      var chip = function (key, label, count, tone) {
+        return '<button type="button" class="import-filter' + (tone ? ' is-' + tone : '') + (key === "all" ? ' is-on' : '') + '" data-import-filter="' + key + '"' + (count === 0 && key !== "all" ? ' disabled' : '') + '>' + label + ' <strong>' + count + '</strong></button>';
+      };
       resultEl.innerHTML =
         '<section class="import-step" aria-labelledby="import-step-3">' +
         '<h4 id="import-step-3">3. Review and import</h4>' +
         '<p class="import-summary" tabindex="-1" data-import-summary>' + escapeHtml(parts.join(" · ")) + '</p>' +
-        (s.withErrors ? '<p class="helper-text">Rows with errors won\'t be imported. Fix them in the sheet and check it again, or import the ready rows now.</p>' : "") +
+        '<div class="import-filters" role="toolbar" aria-label="Show rows">' +
+        chip("all", "All rows", data.rows.length, "") +
+        chip("errors", "Problems", s.withErrors || 0, "error") +
+        chip("warnings", "Warnings", s.withWarnings || 0, "warning") +
+        chip("ready", "Ready", s.ready || 0, "ok") +
+        ((s.withErrors || s.withWarnings) ? '<button type="button" class="button button-secondary button-compact" data-import-report>Download problem list (.csv)</button>' : '') +
+        '</div>' +
+        (problemRows.length
+          ? '<div class="import-fixlist"><p><strong>Problems to fix</strong> <span class="helper-text">These rows won\'t be imported. Fix them in the sheet and check it again, or import the ready rows now.</span></p><ul>' +
+            problemRows.slice(0, 50).map(function (r) {
+              return '<li><button type="button" class="import-jump" data-import-jump="' + r.row + '">Row ' + r.row + '</button> ' + escapeHtml(r.errors.join("; ")) + '</li>';
+            }).join("") +
+            (problemRows.length > 50 ? '<li class="helper-text">… and ' + (problemRows.length - 50) + ' more rows. Download the problem list for all of them.</li>' : '') +
+            '</ul></div>'
+          : "") +
         (data.notes && data.notes.length ? '<ul class="import-notes">' + data.notes.map(function (n) { return '<li>' + escapeHtml(n) + '</li>'; }).join("") + '</ul>' : "") +
-        '<div class="import-table-wrap"><table class="import-table">' +
+        '<div class="import-table-wrap"><table class="import-table" data-import-table data-show="all">' +
         '<thead><tr><th scope="col">Row</th><th scope="col">Section</th><th scope="col">Topic</th><th scope="col">Question and options</th><th scope="col">Status</th></tr></thead>' +
         '<tbody>' + data.rows.map(rowHtml).join("") + '</tbody></table></div>' +
         '<div class="button-row import-actions">' +
@@ -3356,6 +3552,26 @@
       if (summary) summary.focus();
       var commitBtn = resultEl.querySelector("[data-import-commit]");
       if (commitBtn) commitBtn.addEventListener("click", commit);
+      var table = resultEl.querySelector("[data-import-table]");
+      Array.prototype.forEach.call(resultEl.querySelectorAll("[data-import-filter]"), function (btn) {
+        btn.addEventListener("click", function () {
+          table.setAttribute("data-show", btn.getAttribute("data-import-filter"));
+          Array.prototype.forEach.call(resultEl.querySelectorAll("[data-import-filter]"), function (b) { b.classList.toggle("is-on", b === btn); });
+        });
+      });
+      Array.prototype.forEach.call(resultEl.querySelectorAll("[data-import-jump]"), function (btn) {
+        btn.addEventListener("click", function () {
+          table.setAttribute("data-show", "all");
+          var row = table.querySelector('[data-import-row="' + btn.getAttribute("data-import-jump") + '"]');
+          if (!row) return;
+          row.scrollIntoView({ block: "center", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+          row.classList.remove("is-flash");
+          void row.offsetWidth;
+          row.classList.add("is-flash");
+        });
+      });
+      var reportBtn = resultEl.querySelector("[data-import-report]");
+      if (reportBtn) reportBtn.addEventListener("click", function () { downloadProblemReport(data); });
     }
 
     async function check() {
@@ -3422,6 +3638,7 @@
       showError("");
       resultEl.innerHTML = "";
       preview = null;
+      if (fileInput.files && fileInput.files[0]) window.setTimeout(check, 0);
     });
     Array.prototype.forEach.call(overlay.querySelectorAll("input[name='import-target']"), function (radio) {
       radio.addEventListener("change", function () {
@@ -6570,7 +6787,7 @@
       });
     }
     if (user && auth.isAdmin(user)) {
-      [["setup", "Setup & basic info"], ["questions", "Questions Studio"], ["bank", "Question bank"], ["review", "Review & validate"], ["tests", "Existing tests"], ["payments", "User payments"], ["seasons", "Seasons"], ["audit", "Audit logs"], ["materials", "Study materials"], ["mentor", "ACEIIIT Mentor"], ["whatsnew", "What's new"], ["reports", "Student reports"], ["practicebank", "Practice bank"]].forEach(function (tab) {
+      [["setup", "Test setup"], ["questions", "Questions"], ["review", "Review & publish"], ["tests", "All tests"], ["bank", "Question bank"], ["practicebank", "Practice bank"], ["materials", "Study materials"], ["reports", "Student reports"], ["payments", "Payments"], ["seasons", "Seasons"], ["mentor", "AceIIIT Mentor"], ["whatsnew", "What's new"], ["audit", "Audit logs"]].forEach(function (tab) {
         items.push({ group: "Studio", label: tab[1], hint: "Studio", keywords: "admin " + tab[0], run: function () { runtime.adminStudioTab = tab[0]; navigate("admin"); if ((routeParts()[0] || "") === "admin") renderRoute(); } });
       });
     }
@@ -7720,6 +7937,36 @@
 
   // A small toast with an optional Undo (bottom centre; above the phone tab bar).
   var undoToastState = { el: null, timer: 0 };
+  // Studio deletes act at once and offer Undo (everything goes to the recycle bin first).
+  function studioUndoToast(message, undo, after) {
+    showUndoToast(message, {
+      undo: function () {
+        Promise.resolve().then(undo).then(function (result) {
+          if (after) after(result);
+        }).catch(function (error) {
+          showUndoToast((error && error.message) || "Could not undo. The item is still in the recycle bin.");
+        });
+      }
+    });
+  }
+
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
+
+  // Removed ids go back to their old slots; anything added since stays where it is.
+  function reinsertIds(current, previous, removed) {
+    var out = (current || []).slice();
+    (previous || []).forEach(function (id, index) {
+      if (removed.indexOf(id) !== -1 && out.indexOf(id) === -1) out.splice(Math.min(index, out.length), 0, id);
+    });
+    return out;
+  }
+
+  function trashResultText(verb, result, noun) {
+    var text = plural(result.done.length, noun) + " " + verb;
+    if (result.failed.length) text += ". " + result.failed.length + " skipped: " + result.failed[0].message;
+    return text;
+  }
+
   function showUndoToast(message, options) {
     options = options || {};
     var el = undoToastState.el;
@@ -17239,6 +17486,20 @@
   // ---- Studio → User Payments: all users (server-paginated) and the user details window ---
   var ADMIN_USERS_PAGE_SIZE = 50;
 
+  // Payments waiting for an admin (manual/offline records not yet verified), newest first.
+  function loadPendingPayments(onDone) {
+    var previous = runtime.adminPendingPayments;
+    if (previous && (previous.loading || previous.items || previous.error)) return;
+    runtime.adminPendingPayments = { loading: true, items: null };
+    Promise.resolve(store.listPayments({ status: "pending", limit: "100" })).then(function (data) {
+      runtime.adminPendingPayments = { loading: false, items: (data && data.payments) || [], total: (data && data.pagination && data.pagination.total) || 0 };
+    }).catch(function (error) {
+      runtime.adminPendingPayments = { loading: false, items: null, error: (error && error.message) || "Network error" };
+    }).then(function () {
+      if (typeof onDone === "function") onDone();
+    });
+  }
+
   function loadAdminUsers(onDone) {
     var filter = runtime.adminUserFilterTab || "paid";
     var search = String(runtime.adminUserSearchQuery || "").trim();
@@ -17760,7 +18021,7 @@
 
   function buildPaperReviewHtml(test, review) {
     if (!test) {
-      return '<div class="admin-card"><p class="section-label">4. Review &amp; Validate</p><p class="helper-text">Pick or create a test first.</p></div>';
+      return '<div class="admin-card"><p class="section-label">Review &amp; publish</p><p class="helper-text">Pick or create a test first.</p></div>';
     }
     var bp = review.blueprint;
     var errorCount = review.errors.length;
@@ -17852,7 +18113,7 @@
     return '<div class="paper-review" data-paper-review>' +
       '<div class="pr-top">' +
       '<section class="admin-card pr-health is-' + tone + '" aria-labelledby="pr-health-title">' +
-      '<p class="section-label" id="pr-health-title">4. Paper health</p>' +
+      '<p class="section-label" id="pr-health-title">Paper health</p>' +
       '<div class="pr-health-body">' +
       buildDonut([{ label: "health", value: review.score, tone: "score" }, { label: "to go", value: 100 - review.score, tone: "rest" }], {
         className: "pr-ring", thickness: 10, centerValue: review.score, centerLabel: "of 100",
@@ -17969,7 +18230,9 @@
       var editingQuestion = runtime.adminEditingQuestionId
         ? questions.find(function (question) { return question.id === runtime.adminEditingQuestionId; }) || null
         : null;
-      var questionEditorOpen = !!runtime.adminQuestionEditorOpen || !!editingQuestion;
+      // On the Questions tab an existing question edits in the right-hand pane; elsewhere
+      // (Review "Fix", Reports "Fix") it still opens the focused editor window.
+      var questionEditorOpen = !!runtime.adminQuestionEditorOpen || (!!editingQuestion && (runtime.adminStudioTab || "questions") !== "questions");
       var questionMarkDefaults = getSectionDefaultMarking(editingQuestion ? editingQuestion.section : "SUPR");
       var pendingUploadedImageUrls = dedupeUrls(runtime.pendingUploadedQuestionImageUrls || []);
       var savedAdminTestId = (function () { try { return localStorage.getItem("aceiiit_last_admin_testid"); } catch (_e) { return ""; } })();
@@ -18033,8 +18296,24 @@
         limit: 50,
         search: String(runtime.adminBankQuery || "").trim().slice(0, 64),
         section: runtime.adminBankSectionFilter,
+        difficulty: runtime.adminBankDifficulty || "all",
+        usage: runtime.adminBankUsage || "all",
+        sort: runtime.adminBankSort || "oldest",
         excludeTestId: runtime.adminBankModalOpen && selectedTest ? selectedTest.id : ""
       };
+      // Extra bank filters + sort (Bank tab and drawer share them). Server-side, so they apply
+      // across every page, not just the 50 rows on screen.
+      function bankSelect(key, label, current, options) {
+        return '<div class="field bank-param-field"><label>' + label + '<select class="js-bank-param" data-bank-param="' + key + '">' +
+          options.map(function (o) { return '<option value="' + o[0] + '"' + (current === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join("") +
+          '</select></label></div>';
+      }
+      var bankFiltersActive = !!(runtime.adminBankQuery || (runtime.adminBankSectionFilter && runtime.adminBankSectionFilter !== "all") || (runtime.adminBankDifficulty && runtime.adminBankDifficulty !== "all") || (runtime.adminBankUsage && runtime.adminBankUsage !== "all"));
+      var bankExtraFiltersHtml =
+        bankSelect("adminBankDifficulty", "Difficulty", runtime.adminBankDifficulty || "all", [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]) +
+        bankSelect("adminBankUsage", "Used in tests", runtime.adminBankUsage || "all", [["all", "All"], ["unused", "Not in any test"], ["used", "In a test"]]) +
+        bankSelect("adminBankSort", "Sort by", runtime.adminBankSort || "oldest", [["oldest", "Oldest first"], ["newest", "Newest first"], ["updated", "Recently edited"], ["topic", "Topic A-Z"], ["section", "Section, then topic"]]) +
+        (bankFiltersActive ? '<div class="field bank-param-field bank-clear-field"><button type="button" class="button button-secondary button-compact js-bank-clear">Clear filters</button></div>' : '');
       var bankKey = JSON.stringify(bankParams) + "#" + ((adminSnapshot && adminSnapshot.__version) || 0);
       var bankState = runtime.adminBankResult && runtime.adminBankResult.key === bankKey ? runtime.adminBankResult : null;
       var bankNeeded = runtime.adminBankModalOpen || runtime.adminStudioTab === "bank";
@@ -18052,6 +18331,8 @@
       // While a new page loads, keep showing the previous one rather than flashing empty.
       var bankShown = bankState || (runtime.adminBankResult && !runtime.adminBankResult.error ? runtime.adminBankResult : null);
       var filteredBankQuestions = bankShown ? bankShown.questions : [];
+      // Bank tab selection for bulk delete (separate from the drawer's "add to paper" picks).
+      var bankChecked = runtime.adminBankChecked = runtime.adminBankChecked || [];
       var bankEmptyHtml = !bankShown
         ? '<div class="empty-state">Loading questions…</div>'
         : (bankShown.error ? '<div class="empty-state">' + escapeHtml(bankShown.error) + '</div>' : '<div class="empty-state">No matching questions found.</div>');
@@ -18074,31 +18355,39 @@
       });
 
       var questionFormHtml = tests.length ? (
-        '<form id="question-form" class="grid-two">' +
-        '<div class="field"><label for="question-test">Attach to test</label><select id="question-test" name="testId" required>' +
-        tests.map(function (test) {
-          return '<option value="' + escapeHtml(test.id) + '" ' + (test.id === selectedTestId ? "selected" : "") + '>' + escapeHtml(test.title) + '</option>';
-        }).join("") +
-        '</select></div>' +
+        // Sections: details row, question, options (correct answer = radio beside each option),
+        // solution, live preview, sticky save bar. The paper comes from the header switcher.
+        '<form id="question-form" class="question-form-v3">' +
+        '<input type="hidden" id="question-test" name="testId" value="' + escapeAttribute(selectedTestId) + '">' +
+        '<div class="qf-row qf-meta">' +
         '<div class="field"><label for="question-section">Section</label><select id="question-section" name="section"><option ' + (editingQuestion && editingQuestion.section === "SUPR" ? 'selected' : '') + '>SUPR</option><option ' + (editingQuestion && editingQuestion.section === "REAP" ? 'selected' : '') + '>REAP</option></select></div>' +
-        '<div class="field"><label for="question-topic">Topic</label><input id="question-topic" name="topic" placeholder="logic / DI / comprehension" value="' + escapeAttribute(editingQuestion ? editingQuestion.topic : "") + '" required></div>' +
+        '<div class="field qf-topic"><label for="question-topic">Topic</label><input id="question-topic" name="topic" placeholder="logic / DI / comprehension" value="' + escapeAttribute(editingQuestion ? editingQuestion.topic : "") + '" required></div>' +
         '<div class="field"><label for="question-difficulty">Difficulty</label><select id="question-difficulty" name="difficulty"><option ' + (editingQuestion && editingQuestion.difficulty === "easy" ? 'selected' : '') + '>easy</option><option ' + (editingQuestion && editingQuestion.difficulty === "medium" ? 'selected' : '') + '>medium</option><option ' + (editingQuestion && editingQuestion.difficulty === "hard" ? 'selected' : '') + '>hard</option></select></div>' +
-        '<div class="field" style="grid-column: 1 / -1;"><label for="question-prompt">Question prompt</label><textarea id="question-prompt" name="prompt" rows="3" required>' + escapeHtml(editingQuestion ? editingQuestion.prompt : "") + '</textarea><div class="helper-text">Supports LaTeX: $...$ (inline), $$...$$ (display math).</div></div>' +
-        '<div class="field" style="grid-column: 1 / -1;"><label for="question-passage">Passage or context</label><textarea id="question-passage" name="passage" rows="2" placeholder="Optional">' + escapeHtml(editingQuestion ? editingQuestion.passage || "" : "") + '</textarea></div>' +
+        '<div class="field"><label for="question-marks">Marks</label><input id="question-marks" name="marks" type="number" step="any" inputmode="decimal" value="' + (editingQuestion ? editingQuestion.marks : questionMarkDefaults.marks) + '"></div>' +
+        '<div class="field"><label for="question-negative">Negative</label><input id="question-negative" name="negativeMarks" type="number" step="any" value="' + (editingQuestion ? Math.abs(editingQuestion.negativeMarks) : questionMarkDefaults.negativeMarks) + '"></div>' +
+        '</div>' +
+        '<div class="field"><label for="question-prompt">Question</label><textarea id="question-prompt" name="prompt" rows="4" required>' + escapeHtml(editingQuestion ? editingQuestion.prompt : "") + '</textarea><div class="helper-text">LaTeX: <code>$...$</code> inline, <code>$$...$$</code> display.</div></div>' +
+        '<details class="qf-collapse"' + (editingQuestion && editingQuestion.passage ? ' open' : '') + '><summary>Passage or context <span class="helper-text">optional</span></summary>' +
+        '<div class="field"><label for="question-passage" class="sr-only">Passage or context</label><textarea id="question-passage" name="passage" rows="3" placeholder="Shared passage, table or data set">' + escapeHtml(editingQuestion ? editingQuestion.passage || "" : "") + '</textarea></div>' +
+        '</details>' +
         // Images: one working copy (add, replace, remove, reorder, size), saved with the question.
         (ensureQuestionImageDraft(editingQuestion), '') +
-        '<div class="field qimg-field" id="qimg-root" style="grid-column: 1 / -1;">' + buildQuestionImageManagerHtml() + '</div>' +
-        '<div class="field"><label for="option-0">Option A</label><input id="option-0" name="option0" value="' + escapeAttribute(editingQuestion ? editingQuestion.options[0] : "") + '" required></div>' +
-        '<div class="field"><label for="option-1">Option B</label><input id="option-1" name="option1" value="' + escapeAttribute(editingQuestion ? editingQuestion.options[1] : "") + '" required></div>' +
-        '<div class="field"><label for="option-2">Option C</label><input id="option-2" name="option2" value="' + escapeAttribute(editingQuestion ? editingQuestion.options[2] : "") + '" required></div>' +
-        '<div class="field"><label for="option-3">Option D</label><input id="option-3" name="option3" value="' + escapeAttribute(editingQuestion ? editingQuestion.options[3] : "") + '" required></div>' +
-        '<div class="field"><label for="correct-option">Correct option</label><select id="correct-option" name="correctOption"><option value="0" ' + (editingQuestion && Number(editingQuestion.correctOption) === 0 ? 'selected' : '') + '>A</option><option value="1" ' + (editingQuestion && Number(editingQuestion.correctOption) === 1 ? 'selected' : '') + '>B</option><option value="2" ' + (editingQuestion && Number(editingQuestion.correctOption) === 2 ? 'selected' : '') + '>C</option><option value="3" ' + (editingQuestion && Number(editingQuestion.correctOption) === 3 ? 'selected' : '') + '>D</option></select></div>' +
-        '<div class="field"><label for="question-marks">Marks</label><input id="question-marks" name="marks" type="number" step="any" inputmode="decimal" value="' + (editingQuestion ? editingQuestion.marks : questionMarkDefaults.marks) + '"></div>' +
-        '<div class="field"><label for="question-negative">Negative marks</label><input id="question-negative" name="negativeMarks" type="number" step="any" value="' + (editingQuestion ? Math.abs(editingQuestion.negativeMarks) : questionMarkDefaults.negativeMarks) + '"></div>' +
-        '<div class="field" style="grid-column: 1 / -1;"><label for="question-explanation">Solution / Explanation</label><textarea id="question-explanation" name="explanation" rows="3" required>' + escapeHtml(editingQuestion ? editingQuestion.explanation : "") + '</textarea></div>' +
-        '<div class="field" style="grid-column: 1 / -1;">' +
+        '<div class="field qimg-field" id="qimg-root">' + buildQuestionImageManagerHtml() + '</div>' +
+        '<fieldset class="qf-options"><legend>Options <span class="helper-text">select the correct one</span></legend>' +
+        [0, 1, 2, 3].map(function (i) {
+          var letter = "ABCD".charAt(i);
+          var isCorrect = editingQuestion ? Number(editingQuestion.correctOption) === i : i === 0;
+          return '<div class="qf-option' + (isCorrect ? ' is-correct' : '') + '">' +
+            '<label class="qf-correct" title="Mark ' + letter + ' correct"><input type="radio" name="correctOption" value="' + i + '"' + (isCorrect ? ' checked' : '') + (i === 0 ? ' id="correct-option"' : '') + '><span>' + letter + '</span></label>' +
+            '<label for="option-' + i + '" class="sr-only">Option ' + letter + '</label>' +
+            '<input id="option-' + i + '" name="option' + i + '" placeholder="Option ' + letter + '" value="' + escapeAttribute(editingQuestion ? editingQuestion.options[i] : "") + '" required>' +
+            '</div>';
+        }).join("") +
+        '</fieldset>' +
+        '<div class="field"><label for="question-explanation">Solution</label><textarea id="question-explanation" name="explanation" rows="3" required>' + escapeHtml(editingQuestion ? editingQuestion.explanation : "") + '</textarea></div>' +
+        '<div class="field qf-preview">' +
         '<div class="latex-preview-toolbar">' +
-        '<div><p class="section-label" style="margin:0;">Live LaTeX preview</p></div>' +
+        '<p class="studio-pane-title" style="margin:0;">Student view</p>' +
         '<div class="button-row">' +
         '<button type="button" class="button button-secondary button-compact" id="latex-preview-toggle">' + (runtime.adminLatexPreviewVisible ? "Hide preview" : "Show preview") + '</button>' +
         '<button type="button" class="button button-secondary button-compact" id="latex-preview-full">Full screen</button>' +
@@ -18106,16 +18395,14 @@
         '</div>' +
         '<div id="latex-preview-inline" class="latex-preview" style="display:' + (runtime.adminLatexPreviewVisible ? "block" : "none") + ';"></div>' +
         '</div>' +
-        '<div class="question-editor-actions-bar" style="grid-column: 1 / -1; margin-top: 20px; padding-bottom: 36px; position: relative; z-index: 100;">' +
-        '<div class="button-row" style="justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">' +
-        '<div class="button-row" style="gap: 12px;">' +
-        '<button class="button button-primary" type="submit" id="question-save-btn">' + (editingQuestion ? 'Update Question' : 'Save Question') + '</button>' +
-        '<button class="button button-secondary" type="button" id="question-save-next" style="background:var(--gold); color:#fff; border-color:var(--gold-strong); font-weight: 700;">⚡ Save & Add Next (Ctrl+Enter)</button>' +
+        '<div class="question-editor-actions-bar qf-actions">' +
+        '<div class="button-row">' +
+        '<button class="button button-primary" type="submit" id="question-save-btn">' + (editingQuestion ? 'Update' : 'Save') + '</button>' +
+        '<button class="button button-secondary" type="button" id="question-save-next">Save &amp; next <kbd>Ctrl+Enter</kbd></button>' +
         '</div>' +
-        '<div class="button-row" style="gap: 12px;">' +
-        (editingQuestion ? '<button class="button button-secondary js-duplicate-question" type="button" data-id="' + escapeAttribute(editingQuestion.id) + '">📋 Duplicate</button>' : '') +
-        '<button class="button button-secondary" type="button" id="cancel-question-edit">' + (editingQuestion ? 'Cancel Edit' : 'Clear Form') + '</button>' +
-        '</div>' +
+        '<div class="button-row">' +
+        (editingQuestion ? '<button class="button button-secondary js-duplicate-question" type="button" data-id="' + escapeAttribute(editingQuestion.id) + '">Duplicate</button>' : '') +
+        '<button class="button button-secondary" type="button" id="cancel-question-edit">' + (editingQuestion ? 'Cancel' : 'Clear') + '</button>' +
         '</div>' +
         '</div>' +
         '</form>'
@@ -18154,6 +18441,7 @@
           '<div class="admin-bank-toolbar">' +
           '<div class="field"><label for="bank-drawer-search">Search</label><input id="bank-drawer-search" value="' + escapeAttribute(runtime.adminBankQuery || "") + '" placeholder="Search by ID, prompt, topic"></div>' +
           '<div class="field"><label for="bank-drawer-section">Section</label><select id="bank-drawer-section"><option value="all"' + (runtime.adminBankSectionFilter === "all" ? ' selected' : '') + '>All</option><option value="SUPR"' + (runtime.adminBankSectionFilter === "SUPR" ? ' selected' : '') + '>SUPR</option><option value="REAP"' + (runtime.adminBankSectionFilter === "REAP" ? ' selected' : '') + '>REAP</option></select></div>' +
+          bankExtraFiltersHtml +
           '</div>' +
           '<div class="button-row" style="margin: 12px 0; justify-content: space-between;">' +
           '<span class="helper-text">Selected: <strong>' + runtime.adminCheckedBankQuestionIds.length + '</strong> questions</span>' +
@@ -18250,7 +18538,7 @@
         activeTabContent =
           '<div class="admin-grid">' +
           '<div class="admin-card">' +
-          '<p class="section-label">1. Test Basic Information & Instructions</p>' +
+          '<p class="section-label">Test details</p>' +
           '<div class="setup-mode" role="status">' +
           (formTest
             ? '<span>Editing <strong>' + escapeHtml(formTest.title || "this test") + '</strong></span><button type="button" class="button button-secondary button-compact" id="new-test-btn">+ New test</button>'
@@ -18325,7 +18613,7 @@
           '<aside class="admin-card admin-sticky-side">' +
           activePaperSummaryHtml +
           '<div class="divider"></div>' +
-          '<p class="section-label">Quick Actions</p>' +
+          '<p class="section-label">Next step</p>' +
           '<div class="button-row" style="flex-direction:column; align-items:stretch;">' +
           '<button class="button button-secondary js-studio-tab" data-tab="questions">Proceed to Questions Studio →</button>' +
           '</div>' +
@@ -18334,42 +18622,56 @@
       } else if (activeTab === "questions") {
         activeTabContent =
           '<div class="studio-shell">' +
-          '<div class="studio-question-progress">' +
-          '<div class="button-row" style="justify-content:space-between; align-items:center;">' +
-          '<div>' +
-          '<strong>' + totalAttachedCount + ' / 90 Questions Attached</strong>' +
-          '<span class="helper-text" style="margin-left:12px;">(' + progressPercent + '% Complete)</span>' +
+          // Toolbar: progress on the left, one "Add questions" menu on the right.
+          '<div class="studio-question-progress studio-q-toolbar">' +
+          '<div class="studio-q-progress-main">' +
+          '<div class="studio-q-progress-head">' +
+          '<strong>' + totalAttachedCount + ' / 90 questions</strong>' +
+          '<span class="meta-chip' + (selectedSuprCount === 40 ? ' is-live' : '') + '">SUPR ' + selectedSuprCount + '/40' + (selectedSuprCount === 40 ? ' ✓' : '') + '</span>' +
+          '<span class="meta-chip' + (selectedReapCount === 50 ? ' is-live' : '') + '">REAP ' + selectedReapCount + '/50' + (selectedReapCount === 50 ? ' ✓' : '') + '</span>' +
           '</div>' +
-          '<div class="button-row">' +
-          (runtime.lastRandomBatch && runtime.lastRandomBatch.testId === selectedTest.id ? '<button class="button button-secondary button-compact js-undo-random-batch" type="button" style="background:#fff2f2; border-color:#fca5a5; color:#991b1b; font-weight:700;">↩ Undo Random Gen (' + runtime.lastRandomBatch.attachedCount + ' qns)</button>' : '') +
-          '<button class="button button-secondary button-compact" id="open-bank-drawer">📦 Select from Question Bank</button>' +
-          '<button class="button button-secondary button-compact" id="open-random-modal">🎲 Random Generator</button>' +
-          '<button class="button button-secondary button-compact js-open-question-import" type="button">⇪ Import from Excel/CSV</button>' +
-          '<button class="button button-secondary button-compact" id="open-question-editor">+ Create Question</button>' +
+          '<div class="studio-progress-bar-track" role="progressbar" aria-valuemin="0" aria-valuemax="90" aria-valuenow="' + totalAttachedCount + '" aria-label="Questions attached"><div class="studio-progress-bar-fill" style="width:' + progressPercent + '%;"></div></div>' +
           '</div>' +
+          '<div class="button-row studio-q-toolbar-actions">' +
+          (runtime.lastRandomBatch && runtime.lastRandomBatch.testId === selectedTest.id ? '<button class="button button-secondary button-compact js-undo-random-batch studio-undo-btn" type="button">Undo random (' + runtime.lastRandomBatch.attachedCount + ')</button>' : '') +
+          '<details class="studio-more studio-add-menu">' +
+          '<summary class="button button-primary button-compact">+ Add questions</summary>' +
+          '<div class="studio-more-menu" role="menu">' +
+          '<button type="button" role="menuitem" class="studio-more-item" id="open-question-editor"><strong>Write new</strong><span>Full-screen editor</span></button>' +
+          '<button type="button" role="menuitem" class="studio-more-item" id="open-bank-drawer"><strong>From question bank</strong><span>Search and attach</span></button>' +
+          '<button type="button" role="menuitem" class="studio-more-item" id="open-random-modal"><strong>Random from bank</strong><span>By section, topic, difficulty</span></button>' +
+          '<button type="button" role="menuitem" class="studio-more-item js-open-question-import"><strong>Import Excel / CSV</strong><span>Preview rows before saving</span></button>' +
           '</div>' +
-          '<div class="studio-progress-bar-track"><div class="studio-progress-bar-fill" style="width:' + progressPercent + '%;"></div></div>' +
-          '<div class="meta-row active-paper-chips">' +
-          '<span class="meta-chip">SUPR: ' + selectedSuprCount + ' / 40 ' + (selectedSuprCount === 40 ? '✓' : '') + '</span>' +
-          '<span class="meta-chip">REAP: ' + selectedReapCount + ' / 50 ' + (selectedReapCount === 50 ? '✓' : '') + '</span>' +
+          '</details>' +
           '</div>' +
           '</div>' +
 
-          '<div class="admin-grid" style="grid-template-columns: minmax(0, 1.2fr) minmax(360px, 0.8fr);">' +
-          '<div class="admin-card admin-fill-side">' +
-          '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">' +
-          '<p class="section-label" style="margin:0;">Compact Question List & Navigator</p>' +
-          '<button class="button button-secondary button-compact" type="button" id="open-question-editor">Open Broad Editor</button>' +
+          '<div class="studio-q-workspace">' +
+          '<div class="admin-card admin-fill-side studio-q-navigator">' +
+          '<div class="studio-pane-head">' +
+          '<p class="studio-pane-title">Paper</p>' +
+          '<span class="helper-text">Click a number to edit</span>' +
           '</div>' +
-          '<div class="studio-nav-grid" style="margin-bottom:16px;">' +
-          (selectedTestQuestions.length ? selectedTestQuestions.map(function (q, idx) {
-            var num = idx + 1;
-            var isComp = q.prompt && q.options && q.options.length >= 2 && q.correctOption !== undefined;
-            var isEditing = editingQuestion && editingQuestion.id === q.id;
-            return '<button type="button" class="studio-q-box js-edit-question-inline ' + (isEditing ? 'is-selected ' : '') + (isComp ? 'is-complete' : 'is-incomplete') + '" data-id="' + escapeAttribute(q.id) + '">' + num + '</button>';
-          }).join("") : '<div class="helper-text">No questions attached yet. Click "+ Create Question" or "Select from Question Bank".</div>') +
-          '</div>' +
+          (selectedTestQuestions.length ? (function () {
+            // Number grid split by section, numbered in paper order.
+            function boxes(section) {
+              return selectedTestQuestions.map(function (q, idx) {
+                if (q.section !== section) return "";
+                var isComp = q.prompt && q.options && q.options.length >= 2 && q.correctOption !== undefined;
+                var isEditing = editingQuestion && editingQuestion.id === q.id;
+                return '<button type="button" class="studio-q-box js-edit-question-inline ' + (isEditing ? 'is-selected ' : '') + (isComp ? 'is-complete' : 'is-incomplete') + '" data-id="' + escapeAttribute(q.id) + '" title="' + escapeAttribute((q.topic || "") + " · " + (q.difficulty || "medium")) + '">' + (idx + 1) + '</button>';
+              }).join("");
+            }
+            return '<div class="studio-nav-sections">' +
+              '<p class="studio-nav-section-label">SUPR <span>' + selectedSuprCount + '/40</span></p>' +
+              '<div class="studio-nav-grid">' + (boxes("SUPR") || '<span class="helper-text">None yet</span>') + '</div>' +
+              '<p class="studio-nav-section-label">REAP <span>' + selectedReapCount + '/50</span></p>' +
+              '<div class="studio-nav-grid">' + (boxes("REAP") || '<span class="helper-text">None yet</span>') + '</div>' +
+              '</div>';
+          })() : '<div class="helper-text">No questions yet. Use "+ Add questions".</div>') +
           (selectedTestQuestions.length ? (
+            '<details class="studio-q-listbox"' + (runtime.adminQuestionListOpen || runtime.adminCheckedTestQuestionIds.length ? ' open' : '') + '>' +
+            '<summary>List view, bulk select</summary>' +
             '<div class="question-bank compact-bank list-scroll-card bank-flow-list" style="--bank-max: 520px;">' +
             selectedTestQuestions.map(function (question, index) {
               var isEditing = editingQuestion && editingQuestion.id === question.id;
@@ -18377,32 +18679,35 @@
               return '<div class="studio-compact-row ' + (isEditing ? 'is-active' : '') + '">' +
                 '<input type="checkbox" class="js-test-q-checkbox" data-id="' + escapeAttribute(question.id) + '"' + isChecked + '>' +
                 '<strong>' + String(index + 1).padStart(2, '0') + '</strong>' +
-                '<div style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">' + formatRichText(question.prompt) + '</div>' +
+                '<div class="studio-compact-prompt">' + formatRichText(question.prompt) + '</div>' +
                 '<span class="meta-chip">' + escapeHtml(question.section) + '</span>' +
-                '<span class="helper-text">' + escapeHtml(question.topic || "-") + '</span>' +
-                '<span class="helper-text">Diff: ' + escapeHtml(question.difficulty || "medium") + '</span>' +
+                '<span class="helper-text">' + escapeHtml(question.topic || "-") + ' · ' + escapeHtml(question.difficulty || "medium") + '</span>' +
                 '<div class="button-row">' +
                 '<button class="button button-secondary button-compact js-edit-question-inline" data-id="' + escapeAttribute(question.id) + '">Edit</button>' +
                 '<button class="button button-secondary button-compact js-duplicate-question" data-id="' + escapeAttribute(question.id) + '">Copy</button>' +
-                '<button class="button button-secondary button-compact js-detach-question" data-id="' + escapeAttribute(question.id) + '">Del</button>' +
+                '<button class="button button-secondary button-compact js-detach-question" data-id="' + escapeAttribute(question.id) + '" title="Remove from this paper (stays in the bank)">Remove</button>' +
                 '</div>' +
                 '</div>';
             }).join("") +
-            '</div>'
-          ) : '<div class="empty-state">No questions in paper. Click "+ Create Question" or "Select from Question Bank".</div>') +
+            '</div>' +
+            '</details>'
+          ) : '') +
           '</div>' +
 
-          '<aside class="admin-card">' +
-          '<p class="section-label">' + (editingQuestion ? 'Edit Question #' + (selectedTestQuestions.findIndex(function (q) { return q.id === editingQuestion.id; }) + 1) : 'Rapid Question Authoring') + '</p>' +
+          '<section class="admin-card studio-q-editor">' +
+          '<div class="studio-pane-head">' +
+          '<p class="studio-pane-title">' + (editingQuestion ? 'Editing question ' + (selectedTestQuestions.findIndex(function (q) { return q.id === editingQuestion.id; }) + 1) : 'New question') + '</p>' +
+          '<span class="helper-text">Ctrl+Enter saves and starts the next one</span>' +
+          '</div>' +
           inlineAuthoringHtml +
-          '</aside>' +
+          '</section>' +
           '</div>' +
           (runtime.adminCheckedTestQuestionIds.length ? (
             '<div class="studio-bulk-floatbar">' +
-            '<strong>' + runtime.adminCheckedTestQuestionIds.length + ' Questions Selected</strong>' +
+            '<strong>' + runtime.adminCheckedTestQuestionIds.length + ' selected</strong>' +
             '<div class="button-row" style="gap: 8px;">' +
-            '<button class="button button-danger button-compact" id="detach-selected-bulk">Remove Selected</button>' +
-            '<button class="button button-secondary button-compact" id="clear-selected-bulk">Cancel Selection</button>' +
+            '<button class="button button-danger button-compact" id="detach-selected-bulk">Remove from paper</button>' +
+            '<button class="button button-secondary button-compact" id="clear-selected-bulk">Cancel</button>' +
             '</div>' +
             '</div>'
           ) : "") +
@@ -18411,32 +18716,54 @@
         activeTabContent =
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">' +
-          '<p class="section-label" style="margin:0;">Question Bank Workspace</p>' +
+          '<p class="section-label" style="margin:0;">Question bank</p>' +
           '<div class="button-row">' +
-          '<button class="button button-secondary button-compact js-open-question-import" type="button">⇪ Import from Excel/CSV</button>' +
-          '<button class="button button-secondary button-compact" type="button" id="open-bank-modal">Full Screen Modal</button>' +
+          '<button class="button button-secondary button-compact js-open-question-import" type="button">Import Excel / CSV</button>' +
+          '<button class="button button-secondary button-compact" type="button" id="open-bank-modal">Open full screen</button>' +
           '</div>' +
           '</div>' +
           '<div class="admin-bank-toolbar">' +
-          '<div class="field"><label for="bank-search">Search Question</label><input id="bank-search" value="' + escapeAttribute(runtime.adminBankQuery || "") + '" placeholder="Search by ID, topic, prompt"></div>' +
-          '<div class="field"><label for="bank-filter">Filter Section</label><select id="bank-filter"><option value="all"' + (runtime.adminBankSectionFilter === "all" ? ' selected' : '') + '>All</option><option value="SUPR"' + (runtime.adminBankSectionFilter === "SUPR" ? ' selected' : '') + '>SUPR</option><option value="REAP"' + (runtime.adminBankSectionFilter === "REAP" ? ' selected' : '') + '>REAP</option></select></div>' +
+          '<div class="field"><label for="bank-search">Search</label><input id="bank-search" value="' + escapeAttribute(runtime.adminBankQuery || "") + '" placeholder="Search by ID, topic, prompt"></div>' +
+          '<div class="field"><label for="bank-filter">Section</label><select id="bank-filter"><option value="all"' + (runtime.adminBankSectionFilter === "all" ? ' selected' : '') + '>All</option><option value="SUPR"' + (runtime.adminBankSectionFilter === "SUPR" ? ' selected' : '') + '>SUPR</option><option value="REAP"' + (runtime.adminBankSectionFilter === "REAP" ? ' selected' : '') + '>REAP</option></select></div>' +
+          bankExtraFiltersHtml +
           '</div>' +
           (filteredBankQuestions.length ? (
+            (function () {
+              var pageIds = filteredBankQuestions.map(function (q) { return q.id; });
+              var allOn = pageIds.every(function (id) { return bankChecked.indexOf(id) !== -1; });
+              return '<div class="bank-select-bar">' +
+                '<label class="bank-row-check"><input type="checkbox" class="js-bank-check-page"' + (allOn ? ' checked' : '') + ' aria-label="Select every question on this page"> Select page</label>' +
+                (bankChecked.length ? '<span class="helper-text">' + plural(bankChecked.length, "question") + ' selected</span>' : '<span class="helper-text">Tick questions to delete several at once</span>') +
+                '</div>';
+            })() +
             '<div class="question-bank list-scroll-card bank-flow-list">' +
             filteredBankQuestions.map(function (question) {
               var attachedTo = questionUsage[question.id] || [];
+              var isTicked = bankChecked.indexOf(question.id) !== -1;
               return (
-                '<div class="bank-item">' +
-                '<strong>' + escapeHtml(question.id) + ' | ' + escapeHtml(question.section) + ' | ' + escapeHtml(question.topic) + '</strong>' +
-                '<span>' + formatRichText(question.prompt) + '</span>' +
-                '<span class="helper-text">' + (attachedTo.length ? 'Attached to: ' + escapeHtml(attachedTo.join(", ")) : 'Not attached') + '</span>' +
-                '<div class="button-row"><button class="button button-secondary button-compact js-attach-question" data-question="' + escapeAttribute(question.id) + '">Attach to Paper</button><button class="button button-secondary button-compact js-edit-question" data-id="' + escapeAttribute(question.id) + '">Edit</button><button class="button button-danger button-compact js-delete-question" data-id="' + escapeAttribute(question.id) + '">Delete</button></div>' +
+                '<div class="bank-item bank-row' + (isTicked ? ' is-ticked' : '') + '" title="ID ' + escapeAttribute(question.id) + '">' +
+                '<label class="bank-row-check"><input type="checkbox" class="js-bank-check" data-id="' + escapeAttribute(question.id) + '"' + (isTicked ? ' checked' : '') + ' aria-label="Select this question"></label>' +
+                '<div class="bank-row-main">' +
+                '<div class="bank-row-meta"><span class="meta-chip">' + escapeHtml(question.section) + '</span><span>' + escapeHtml(question.topic || "No topic") + '</span><span>' + escapeHtml(question.difficulty || "medium") + '</span>' +
+                '<span class="bank-row-usage' + (attachedTo.length ? ' is-used' : '') + '">' + (attachedTo.length ? 'In ' + escapeHtml(attachedTo.join(", ")) : 'Not in any test') + '</span></div>' +
+                '<div class="bank-row-prompt">' + formatRichText(question.prompt) + '</div>' +
+                '</div>' +
+                '<div class="button-row bank-row-actions"><button class="button button-secondary button-compact js-attach-question" data-question="' + escapeAttribute(question.id) + '">Add to paper</button><button class="button button-secondary button-compact js-edit-question" data-id="' + escapeAttribute(question.id) + '">Edit</button><button class="button button-danger button-compact js-delete-question" data-id="' + escapeAttribute(question.id) + '">Delete</button></div>' +
                 '</div>'
               );
             }).join("") +
             '</div>'
           ) : bankEmptyHtml) +
           bankPagerHtml +
+          (bankChecked.length ? (
+            '<div class="studio-bulk-floatbar" role="region" aria-label="Selected bank questions">' +
+            '<strong>' + plural(bankChecked.length, "question") + ' selected</strong>' +
+            '<div class="button-row" style="gap: 8px;">' +
+            '<button class="button button-danger button-compact" type="button" id="bank-delete-selected">Delete</button>' +
+            '<button class="button button-secondary button-compact" type="button" id="bank-clear-selected">Cancel</button>' +
+            '</div>' +
+            '</div>'
+          ) : '') +
           '</div>';
       } else if (activeTab === "review") {
         activeTabContent = buildPaperReviewHtml(selectedTest, paperReview);
@@ -18444,14 +18771,14 @@
         activeTabContent =
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">' +
-          '<p class="section-label" style="margin:0;">Existing Tests Management</p>' +
+          '<p class="section-label" style="margin:0;">All tests</p>' +
           '<button class="button button-secondary button-compact js-studio-tab" data-tab="setup">+ Create New Test</button>' +
           '</div>' +
           (tests.length ? (
             '<p class="helper-text tests-order-help">Students see live tests in this order. Drag a row by its handle, or use the arrows. Drafts keep their place but students don\'t see them.</p>' +
             '<p class="tests-order-status" role="status" data-tests-order-status></p>' +
             '<div class="table-like tests-table table-scroll-card" data-tests-order>' +
-            '<div class="table-row header"><span>Order</span><span>Test Title</span><span>Status</span><span>Questions</span><span>Durations</span><span>Actions</span></div>' +
+            '<div class="table-row header"><span>Order</span><span>Test</span><span>Status</span><span>Questions</span><span>Time</span><span>Actions</span></div>' +
             tests.map(function (test, index) {
               return '<div class="table-row" data-test-row="' + escapeAttribute(test.id) + '">' +
                 '<span class="tests-order-cell">' +
@@ -18465,11 +18792,11 @@
                 '<span>' + (Array.isArray(test.questionIds) ? test.questionIds.length : 0) + ' / 90</span>' +
                 '<span>' + (test.sectionDurations ? test.sectionDurations.SUPR : 60) + 'm / ' + (test.sectionDurations ? test.sectionDurations.REAP : 120) + 'm</span>' +
                 '<span><div class="button-row">' +
-                '<button class="button button-secondary button-compact js-pick-test" data-id="' + escapeHtml(test.id) + '">' + (test.id === selectedTestId ? 'Active' : 'Select') + '</button>' +
+                '<button class="button button-secondary button-compact js-pick-test" data-id="' + escapeHtml(test.id) + '"' + (test.id === selectedTestId ? ' aria-current="true" title="You are editing this test"' : ' title="Edit this test in Setup, Questions and Review"') + '>' + (test.id === selectedTestId ? 'Editing' : 'Edit') + '</button>' +
                 '<button class="button button-secondary button-compact js-duplicate-test" data-id="' + escapeHtml(test.id) + '">Duplicate</button>' +
-                '<button class="button button-secondary button-compact js-toggle-live" data-id="' + escapeHtml(test.id) + '">' + (test.status === "live" ? 'Draft' : (test.status === "scheduled" ? 'Publish now' : 'Publish')) + '</button>' +
+                '<button class="button button-secondary button-compact js-toggle-live" data-id="' + escapeHtml(test.id) + '">' + (test.status === "live" ? 'Unpublish' : (test.status === "scheduled" ? 'Publish now' : 'Publish')) + '</button>' +
                 '<button class="button button-secondary button-compact js-export-pdf" data-id="' + escapeHtml(test.id) + '">PDF</button>' +
-                '<button class="button button-danger button-compact js-delete-test" data-id="' + escapeHtml(test.id) + '">Del</button>' +
+                '<button class="button button-danger button-compact js-delete-test" data-id="' + escapeHtml(test.id) + '">Delete</button>' +
                 '</div></span>' +
                 '</div>';
             }).join("") +
@@ -18487,36 +18814,76 @@
         var firstShown = userPages.total ? (userPages.page - 1) * userPages.limit + 1 : 0;
         var lastShown = Math.min(userPages.total, userPages.page * userPages.limit);
 
+        var pendingState = runtime.adminPendingPayments || {};
+        var pendingItems = pendingState.items || [];
+        var pendingQueueHtml =
+          '<div class="admin-card payments-queue' + (pendingState.items && !pendingItems.length ? ' is-clear' : '') + '" aria-labelledby="payments-queue-title">' +
+          '<div class="studio-pane-head"><p class="studio-pane-title" id="payments-queue-title">Waiting for verification' +
+          (pendingItems.length ? ' <span class="studio-step-badge">' + pendingItems.length + '</span>' : '') + '</p>' +
+          '<span class="helper-text">Verify grants access to the active season and emails the student. The next one comes up after each.</span></div>' +
+          (runtime.adminPendingMessage ? '<p class="import-message is-success" role="status">' + escapeHtml(runtime.adminPendingMessage) + '</p>' : '') +
+          (pendingState.error
+            ? '<div class="empty-state" role="alert">Couldn&rsquo;t load pending payments: ' + escapeHtml(pendingState.error) + '</div>'
+            : !pendingState.items
+              ? '<div class="empty-state" role="status">Loading…</div>'
+              : !pendingItems.length
+                ? '<p class="payments-queue-empty"><span class="payments-ok-dot" aria-hidden="true"></span>All clear. No payments are waiting for verification.</p>'
+                : '<div class="payments-queue-list">' + pendingItems.map(function (pmt) {
+                    var who = (pmt.user && pmt.user.name) || pmt.name || pmt.email;
+                    return '<div class="payments-queue-row" data-pending-id="' + escapeAttribute(pmt.id) + '">' +
+                      '<div class="payments-queue-who"><strong>' + escapeHtml(who) + '</strong><span>' + escapeHtml(pmt.email) + '</span></div>' +
+                      '<span class="meta-chip" title="' + (pmt.hasUserAccount ? 'This email already has a portal account' : 'Access starts when they sign up with this email') + '">' + (pmt.hasUserAccount ? 'Has an account' : 'No account yet') + '</span>' +
+                      '<span class="helper-text">' + escapeHtml((pmt.seasonId && pmt.seasonId.name) || "") + ' · ' + (pmt.source === "commerce" ? 'From checkout' : 'Added by an admin') + ' on ' + escapeHtml(formatDateOnly(pmt.createdAt)) + '</span>' +
+                      '<div class="button-row">' +
+                      '<button type="button" class="button button-primary button-compact js-pending-verify" id="pending-verify-' + escapeAttribute(pmt.id) + '" data-id="' + escapeAttribute(pmt.id) + '">Verify</button>' +
+                      '<button type="button" class="button button-secondary button-compact js-pending-reject" data-id="' + escapeAttribute(pmt.id) + '" data-email="' + escapeAttribute(pmt.email) + '">Reject</button>' +
+                      '</div></div>';
+                  }).join("") + '</div>') +
+          '</div>';
+
+        // Page: header with stat tiles, then the queue, the offline-payment form, the user list.
+        var paidCount = userCounts ? Number(userCounts.paid || 0) : null;
+        var allCount = userCounts ? Number(userCounts.all || 0) : null;
+        var paidShare = paidCount !== null && allCount ? Math.round((paidCount / allCount) * 100) + "%" : "…";
         activeTabContent =
-          '<div class="admin-card">' +
-          '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 12px;">' +
-          '<div>' +
-          '<p class="section-label" style="margin:0;">Payments & Entitlements</p>' +
-          '<h3 style="margin: 4px 0 0 0;">User Payment & Access Control</h3>' +
-          '<p style="margin: 6px 0 0; font-size: 0.85rem; color: var(--ink-soft);">Purchases from the AceIIIT checkout are provisioned automatically. Use "Add payment" for offline/manual cases; access is granted once the payment is verified.</p>' +
+          '<div class="admin-card payments-head">' +
+          '<div class="payments-head-copy">' +
+          '<p class="section-label" style="margin:0;">Payments &amp; access</p>' +
+          '<p class="helper-text">Checkout purchases are verified automatically. Record offline payments here; access starts once a payment is verified.</p>' +
+          '</div>' +
+          '<div class="payments-stats">' +
+          '<div class="pb-stat"><strong class="is-good">' + countText(userCounts && userCounts.paid) + '</strong><span>Paid, verified</span></div>' +
+          '<div class="pb-stat"><strong>' + countText(userCounts && userCounts.all) + '</strong><span>Registered users</span></div>' +
+          '<div class="pb-stat"><strong>' + paidShare + '</strong><span>Paid share</span></div>' +
+          '<div class="pb-stat"><strong class="' + (pendingItems.length ? 'is-warn' : '') + '">' + (pendingState.items ? pendingItems.length : "…") + '</strong><span>Waiting</span></div>' +
           '</div>' +
           '</div>' +
 
-          '<form id="admin-add-payment-form" class="grid-three" style="margin-bottom: 20px; align-items: end;">' +
+          pendingQueueHtml +
+
+          '<div class="admin-card payments-record">' +
+          '<div class="studio-pane-head"><p class="studio-pane-title">Record an offline payment</p><span class="helper-text">UPI, bank transfer or cash received outside the checkout</span></div>' +
+          '<form id="admin-add-payment-form" class="payments-form">' +
           '<div class="field"><label for="add-payment-email">Student email</label><input id="add-payment-email" name="email" type="email" required autocomplete="off" inputmode="email" placeholder="student@example.com"></div>' +
-          '<div class="field"><label for="add-payment-name">Name (optional)</label><input id="add-payment-name" name="name" maxlength="120"></div>' +
-          '<div class="field"><label for="add-payment-note">Note (optional)</label><input id="add-payment-note" name="note" maxlength="500" placeholder="e.g. UPI ref / offline receipt"></div>' +
-          '<div class="field"><label><input type="checkbox" name="verifyNow" checked> Verify now and grant access to the active season</label></div>' +
-          '<div class="field"><button class="button button-primary" type="submit">Add payment</button></div>' +
-          '</form>' +
-
-          '<div class="grid-three" style="margin-bottom: 20px;">' +
-          '<div class="metric-card" style="border-left: 4px solid var(--green);"><span class="metric-value" style="color:var(--green);">' + countText(userCounts && userCounts.paid) + '</span><span class="metric-label">Total Paid Verified Users</span></div>' +
-          '<div class="metric-card"><span class="metric-value">' + countText(userCounts && userCounts.all) + '</span><span class="metric-label">Total Registered Users</span></div>' +
+          '<div class="field"><label for="add-payment-name">Name <span class="helper-text">optional</span></label><input id="add-payment-name" name="name" maxlength="120"></div>' +
+          '<div class="field"><label for="add-payment-note">Reference <span class="helper-text">optional</span></label><input id="add-payment-note" name="note" maxlength="500" placeholder="UPI ref or receipt no."></div>' +
+          '<div class="payments-form-actions">' +
+          '<label class="payments-verify-now"><input type="checkbox" name="verifyNow" checked> Verify now and grant access to the active season</label>' +
+          '<button class="button button-primary button-compact" type="submit">Add payment</button>' +
           '</div>' +
+          '</form>' +
+          '</div>' +
+
+          '<div class="admin-card payments-users">' +
+          '<div class="studio-pane-head"><p class="studio-pane-title">Students</p></div>' +
 
           '<div class="button-row" style="gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">' +
-          '<button class="button button-compact ' + (filterTab === "paid" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="paid" aria-pressed="' + (filterTab === "paid") + '">🎓 Paid / Enrolled (' + countText(userCounts && userCounts.paid) + ')</button>' +
-          '<button class="button button-compact ' + (filterTab === "all" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="all" aria-pressed="' + (filterTab === "all") + '">👥 All Registered Users (' + countText(userCounts && userCounts.all) + ')</button>' +
+          '<button class="button button-compact ' + (filterTab === "paid" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="paid" aria-pressed="' + (filterTab === "paid") + '">Paid / enrolled (' + countText(userCounts && userCounts.paid) + ')</button>' +
+          '<button class="button button-compact ' + (filterTab === "all" ? "button-primary" : "button-secondary") + ' js-admin-user-filter" data-filter="all" aria-pressed="' + (filterTab === "all") + '">All registered users (' + countText(userCounts && userCounts.all) + ')</button>' +
           '</div>' +
 
           '<div class="field" style="margin-bottom: 16px;">' +
-          '<input type="search" id="admin-user-search" value="' + escapeAttribute(runtime.adminUserSearchQuery || "") + '" placeholder="🔍 Search users by name or email address..." aria-label="Search users by name or email">' +
+          '<input type="search" id="admin-user-search" value="' + escapeAttribute(runtime.adminUserSearchQuery || "") + '" placeholder="Search users by name or email" aria-label="Search users by name or email">' +
           '</div>' +
 
           (usersState.error
@@ -18562,8 +18929,7 @@
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 16px;">' +
           '<div>' +
-          '<p class="section-label" style="margin:0;">Exam Cycles & Season Management</p>' +
-          '<h3 style="margin: 4px 0 0 0;">Exam Seasons System</h3>' +
+          '<p class="section-label" style="margin:0;">Seasons</p>' +
           '</div>' +
           '<button class="button button-primary button-compact" id="create-season-btn">+ Create New Season</button>' +
           '</div>' +
@@ -18595,7 +18961,7 @@
           '<div class="admin-card">' +
           '<div class="button-row" style="justify-content: space-between; align-items: center; margin-bottom: 16px;">' +
           '<div>' +
-          '<p class="section-label" style="margin:0;">System Audit Trail</p>' +
+          '<p class="section-label" style="margin:0;">Audit log</p>' +
           '<h3 style="margin: 4px 0 0 0;">Admin Activity & Security Logs</h3>' +
           '</div>' +
           '<button class="button button-secondary button-compact" id="refresh-audit-logs">🔄 Refresh Logs</button>' +
@@ -18632,49 +18998,90 @@
         '<header class="studio-topbar-banner">' +
         '<div class="studio-topbar-inner">' +
         '<div class="studio-title-group">' +
-        '<div class="brand-mark"><img src="assets/favicon-round.svg" alt="AceIIIT Logo" class="brand-logo" /> ACEIIIT STUDIO 2.0</div>' +
+        '<div class="brand-mark"><img src="assets/favicon-round.svg" alt="AceIIIT Logo" class="brand-logo" /> AceIIIT Studio</div>' +
         '<div class="studio-save-chip is-saved">Saved ✓</div>' +
         '</div>' +
+        // Which paper every "This test" page works on. Changing it re-renders the Studio.
+        '<div class="studio-switch-group">' +
+        (tests.length ? (
+          '<label class="studio-test-switch">' +
+          '<span class="studio-test-switch-label">Editing</span>' +
+          '<select id="studio-test-switch" aria-label="Test you are editing">' +
+          tests.map(function (test) {
+            return '<option value="' + escapeAttribute(test.id) + '"' + (test.id === selectedTestId ? ' selected' : '') + '>' + escapeHtml(test.title) + '</option>';
+          }).join("") +
+          '</select>' +
+          (selectedTest ? '<span class="meta-chip ' + (selectedTest.status === "live" ? 'is-live' : 'is-draft') + '">' + escapeHtml(selectedTest.status || "draft") + '</span>' : '') +
+          '</label>'
+        ) : '') +
+        // Create: one tap opens a blank test on the Setup page.
+        '<button type="button" class="studio-create-btn" id="studio-new-test" aria-label="New test" title="New test">' +
+        '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+        '<rect x="3" y="3" width="18" height="18" rx="5.5" fill="none" stroke="currentColor" stroke-width="2"/>' +
+        '<path d="M12 8v8M8 12h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' +
+        '</svg></button>' +
+        '</div>' +
         '<div class="studio-actions-wrapper">' +
-        '<div class="studio-action-group">' +
-        '<button class="button button-secondary button-compact" id="open-student-preview">👁 Preview</button>' +
+        '<button class="button button-primary button-compact" id="open-student-preview">Preview as student</button>' +
+        '<details class="studio-more">' +
+        '<summary class="button button-secondary button-compact" aria-label="More tools">More</summary>' +
+        '<div class="studio-more-menu" role="menu">' +
+        '<button type="button" role="menuitem" class="studio-more-item" id="open-analytics">Analytics</button>' +
+        '<button type="button" role="menuitem" class="studio-more-item" id="open-leaderboard">Leaderboard</button>' +
+        '<button type="button" role="menuitem" class="studio-more-item" id="open-trash">Recycle bin</button>' +
         '</div>' +
-        '<div class="studio-action-divider"></div>' +
-        '<div class="studio-action-group">' +
-        '<button class="button button-secondary button-compact" id="open-analytics">Analytics</button>' +
-        '<button class="button button-secondary button-compact" id="open-leaderboard">Leaderboard</button>' +
-        '<button class="button button-secondary button-compact" id="open-trash">Recycle Bin</button>' +
-        '</div>' +
-        '<div class="studio-action-divider"></div>' +
-        '<div class="studio-action-group">' +
+        '</details>' +
         getThemeToggleMarkup() +
-        '<button class="button button-secondary button-compact" id="back-dashboard">Dashboard ↵</button>' +
-        '</div>' +
+        '<button class="button button-secondary button-compact" id="back-dashboard">Dashboard</button>' +
         '</div>' +
         '</div>' +
         '</header>' +
 
         '<section class="studio-layout-shell">' +
-        '<div class="studio-stepper">' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "setup" ? 'is-active' : '') + '" data-tab="setup"><span class="studio-step-num">1</span> Setup & Basic Info</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "questions" ? 'is-active' : '') + '" data-tab="questions"><span class="studio-step-num">2</span> Questions Studio (' + totalAttachedCount + '/90)</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "bank" ? 'is-active' : '') + '" data-tab="bank"><span class="studio-step-num">3</span> Question Bank</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "review" ? 'is-active' : '') + '" data-tab="review"><span class="studio-step-num">4</span> Review & Validate (' + (validation.errors.length ? validation.errors.length + (validation.errors.length === 1 ? ' error' : ' errors') : 'health ' + paperReview.score) + ')</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "tests" ? 'is-active' : '') + '" data-tab="tests"><span class="studio-step-num">5</span> Existing Tests (' + tests.length + ')</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "payments" ? 'is-active' : '') + '" data-tab="payments"><span class="studio-step-num">6</span> User Payments</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "seasons" ? 'is-active' : '') + '" data-tab="seasons"><span class="studio-step-num">7</span> Seasons</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "audit" ? 'is-active' : '') + '" data-tab="audit"><span class="studio-step-num">8</span> Audit Logs</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "materials" ? 'is-active' : '') + '" data-tab="materials"><span class="studio-step-num">9</span> Study Materials</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "mentor" ? 'is-active' : '') + '" data-tab="mentor"><span class="studio-step-num">10</span> ACEIIIT Mentor</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "whatsnew" ? 'is-active' : '') + '" data-tab="whatsnew"><span class="studio-step-num">11</span> What\'s New</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "reports" ? 'is-active' : '') + '" data-tab="reports"><span class="studio-step-num">12</span> Reports' + (runtime.reportOpenTotal ? ' <span class="studio-step-badge" aria-label="' + runtime.reportOpenTotal + ' open">' + runtime.reportOpenTotal + '</span>' : '') + '</button>' +
-        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "practicebank" ? 'is-active' : '') + '" data-tab="practicebank"><span class="studio-step-num">13</span> Practice Bank</button>' +
-        '</div>' +
+        '<div class="studio-frame">' +
+        (function () {
+          // Sidebar: the paper being built first (the main job), then content, students, settings.
+          // Buttons keep .js-studio-tab + data-tab, so the click handler, Ctrl+K and deep links still work.
+          function item(key, label, meta, state) {
+            return '<button type="button" class="studio-step-btn js-studio-tab' + (activeTab === key ? ' is-active' : '') + (state ? ' is-' + state : '') + '" data-tab="' + key + '"' + (activeTab === key ? ' aria-current="page"' : '') + '>' +
+              '<span class="studio-step-label">' + label + '</span>' +
+              (meta ? '<span class="studio-step-meta">' + meta + '</span>' : '') +
+              '</button>';
+          }
+          function group(title, body) {
+            return '<div class="studio-nav-group"><p class="studio-nav-heading">' + title + '</p>' + body + '</div>';
+          }
+          var reviewMeta = validation.errors.length ? validation.errors.length + (validation.errors.length === 1 ? ' error' : ' errors') : 'Health ' + paperReview.score;
+          var reportBadge = runtime.reportOpenTotal ? '<span class="studio-step-badge" aria-label="' + runtime.reportOpenTotal + ' open">' + runtime.reportOpenTotal + '</span>' : '';
+          return '<nav class="studio-sidebar studio-stepper" aria-label="Studio sections">' +
+            group('This test',
+              item("setup", "Setup", "", selectedTest ? "done" : "") +
+              item("questions", "Questions", totalAttachedCount + '/90', totalAttachedCount >= 90 ? "done" : "") +
+              item("review", "Review &amp; publish", reviewMeta, validation.errors.length ? "error" : (selectedTest && selectedTest.status === "live" ? "done" : ""))) +
+            group('Library',
+              item("tests", "All tests", String(tests.length)) +
+              item("bank", "Question bank", "") +
+              item("practicebank", "Practice bank", "") +
+              item("materials", "Study materials", "")) +
+            group('Students',
+              item("reports", "Reports", reportBadge) +
+              item("payments", "Payments", "")) +
+            group('Settings',
+              item("seasons", "Seasons", "") +
+              item("mentor", "AceIIIT Mentor", "") +
+              item("whatsnew", "What's new", "") +
+              item("audit", "Audit logs", "")) +
+            '</nav>';
+        })() +
 
         '<div class="studio-body">' +
         activeTabContent +
         '</div>' +
+        '</div>' +
 
+        '<button type="button" class="studio-to-top" id="studio-to-top" aria-label="Back to top" title="Back to top">' +
+        '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+        '</button>' +
         questionEditorModalHtml +
         bankDrawerHtml +
         randomModalHtml +
@@ -18683,14 +19090,14 @@
         {
           fluid: true,
           hideSupportChat: true,
-          footerText: "ACEIIIT Mock Test Portal Studio 2.0",
-          footerClass: "app-footer app-footer-inline"
+          footerText: "AceIIIT Studio",
+          footerClass: "studio-footer"
         }
       );
       renderLatexInElement(document.body);
       // Phone: the step bar scrolls horizontally; keep the active step visible.
       var activeStep = app.querySelector(".studio-step-btn.is-active");
-      var stepBar = activeStep ? activeStep.parentElement : null;
+      var stepBar = activeStep ? activeStep.closest(".studio-sidebar") : null;
       if (stepBar && stepBar.scrollWidth > stepBar.clientWidth) {
         stepBar.scrollLeft += activeStep.getBoundingClientRect().left - stepBar.getBoundingClientRect().left - 16;
       }
@@ -19062,7 +19469,7 @@
                       '<span><small>' + escapeHtml(formatDateTime(t.deletedAt)) + '</small></span>' +
                       '<span class="button-row">' +
                       '<button class="button button-secondary button-compact" type="button" data-trash-restore="tests:' + escapeAttribute(t.id) + '">Restore</button>' +
-                      '<button class="button button-danger button-compact" type="button" data-trash-purge="tests:' + escapeAttribute(t.id) + '">Delete Now</button>' +
+                      '<button class="button button-danger button-compact" type="button" data-trash-purge="tests:' + escapeAttribute(t.id) + '">Delete forever</button>' +
                       '</span>' +
                       '</div>'
                     );
@@ -19083,7 +19490,7 @@
                       '<span><small>' + escapeHtml(formatDateTime(q.deletedAt)) + '</small></span>' +
                       '<span class="button-row">' +
                       '<button class="button button-secondary button-compact" type="button" data-trash-restore="questions:' + escapeAttribute(q.id) + '">Restore</button>' +
-                      '<button class="button button-danger button-compact" type="button" data-trash-purge="questions:' + escapeAttribute(q.id) + '">Delete Now</button>' +
+                      '<button class="button button-danger button-compact" type="button" data-trash-purge="questions:' + escapeAttribute(q.id) + '">Delete forever</button>' +
                       '</span>' +
                       '</div>'
                     );
@@ -19103,7 +19510,7 @@
                     '<span><small>' + escapeHtml(formatDateTime(u.deletedAt)) + '</small></span>' +
                     '<span class="button-row">' +
                     '<button class="button button-secondary button-compact" type="button" data-trash-restore="users:' + escapeAttribute(u.id) + '">Restore</button>' +
-                    '<button class="button button-danger button-compact" type="button" data-trash-purge="users:' + escapeAttribute(u.id) + '">Delete Now</button>' +
+                    '<button class="button button-danger button-compact" type="button" data-trash-purge="users:' + escapeAttribute(u.id) + '">Delete forever</button>' +
                     '</span>' +
                     '</div>'
                   );
@@ -19125,49 +19532,96 @@
               '<div class="field" style="align-self:end;"><div class="helper-text">Items auto-delete after 30 days.</div></div>' +
               '</div>' +
               '<div class="divider"></div>' +
+              '<div class="trash-bulk" id="trash-bulk"></div>' +
               '<div id="trash-list"></div>';
 
             var overlay = showAdminModal("Recycle bin", html, true);
             if (!overlay) return;
 
+            var trashBins = { tests: trashedTests, questions: trashedQuestions, users: trashedUsers };
+            var trashNouns = { tests: "test", questions: "question", users: "user" };
+            // The bin stays open while you work through it; the Studio behind refreshes.
+            function dropFromBin(kind, ids) {
+              trashBins[kind] = trashBins[kind].filter(function (item) { return ids.indexOf(String(item.id)) === -1; });
+              var kindSelect = overlay.querySelector("#trash-kind");
+              Array.prototype.forEach.call(kindSelect.options, function (opt) {
+                opt.textContent = opt.textContent.replace(/\(\d+\)$/, "(" + trashBins[opt.value].length + ")");
+              });
+              rerenderTrash();
+              rerenderAdminPreserveScroll(user, selectedTestId);
+            }
+            function shownInBin() {
+              var kind = overlay.querySelector("#trash-kind").value;
+              var needle = String(overlay.querySelector("#trash-search").value || "").trim().toLowerCase();
+              return trashBins[kind].filter(function (item) {
+                return !needle || JSON.stringify(item || {}).toLowerCase().indexOf(needle) !== -1;
+              }).slice(0, 300);
+            }
+            async function restoreFromBin(kind, ids) {
+              showOverlayLoader(ids.length > 1 ? "Restoring " + plural(ids.length, trashNouns[kind]) + "." : "Restoring item.");
+              try {
+                var result = await store.restoreTrashMany(kind, ids);
+                if (result.done.length) dropFromBin(kind, result.done);
+                var text = trashResultText("restored", result, trashNouns[kind]);
+                if (result.reattached) text += ". Back in " + plural(result.reattached, "paper") + " where " + (result.done.length === 1 ? "it was" : "they were");
+                showUndoToast(text);
+              } catch (error) {
+                uiAlert(error && error.message ? error.message : "Could not restore.", { tone: "error" });
+              } finally {
+                hideOverlayLoader();
+              }
+            }
+            async function purgeFromBin(kind, ids) {
+              var title = ids.length > 1 ? "Permanently delete " + plural(ids.length, trashNouns[kind]) + "?" : "Permanently delete this item now?";
+              if (!(await uiConfirm("This can't be undone.", { title: title, confirmLabel: "Delete permanently", destructive: true }))) return;
+              showOverlayLoader("Deleting permanently.");
+              try {
+                var result = await store.purgeTrashMany(kind, ids);
+                if (result.done.length) dropFromBin(kind, result.done);
+                showUndoToast(trashResultText("deleted permanently", result, trashNouns[kind]));
+              } catch (error) {
+                uiAlert(error && error.message ? error.message : "Could not delete.", { tone: "error" });
+              } finally {
+                hideOverlayLoader();
+              }
+            }
+
             function rerenderTrash() {
               var kind = overlay.querySelector("#trash-kind").value;
               var query = overlay.querySelector("#trash-search").value;
-              var items = kind === "tests" ? trashedTests : kind === "questions" ? trashedQuestions : trashedUsers;
+              var items = trashBins[kind];
               var list = overlay.querySelector("#trash-list");
+              var bulk = overlay.querySelector("#trash-bulk");
+              var shown = shownInBin();
+              if (bulk) {
+                // Bulk permanent delete is left out for user accounts: purging one cascades
+                // through their attempts and payments, so it stays one at a time.
+                bulk.innerHTML = shown.length > 1
+                  ? '<span class="helper-text">' + plural(shown.length, trashNouns[kind]) + (String(query || "").trim() ? ' match' : ' in the bin') + '</span>' +
+                    '<span class="button-row">' +
+                    '<button class="button button-secondary button-compact" type="button" data-trash-restore-all>Restore all ' + shown.length + '</button>' +
+                    (kind !== "users" ? '<button class="button button-danger button-compact" type="button" data-trash-purge-all>Delete all ' + shown.length + ' permanently</button>' : '') +
+                    '</span>'
+                  : '';
+                var restoreAll = bulk.querySelector("[data-trash-restore-all]");
+                if (restoreAll) restoreAll.addEventListener("click", function () { restoreFromBin(kind, shownInBin().map(function (i) { return String(i.id); })); });
+                var purgeAll = bulk.querySelector("[data-trash-purge-all]");
+                if (purgeAll) purgeAll.addEventListener("click", function () { purgeFromBin(kind, shownInBin().map(function (i) { return String(i.id); })); });
+              }
               if (list) {
                 list.innerHTML = renderTrashList(kind, items, query);
                 list.querySelectorAll("[data-trash-restore]").forEach(function (btn) {
-                  btn.addEventListener("click", async function () {
+                  btn.addEventListener("click", function () {
                     var parts = String(btn.getAttribute("data-trash-restore") || "").split(":");
                     if (parts.length !== 2) return;
-                    showOverlayLoader("Restoring item.");
-                    try {
-                      await store.restoreTrash(parts[0], parts[1]);
-                      hideAdminModal();
-                      rerenderAdminPreserveScroll(user, selectedTestId);
-                    } catch (error) {
-                      uiAlert(error && error.message ? error.message : "Could not restore.", { tone: "error" });
-                    } finally {
-                      hideOverlayLoader();
-                    }
+                    restoreFromBin(parts[0], [parts[1]]);
                   });
                 });
                 list.querySelectorAll("[data-trash-purge]").forEach(function (btn) {
-                  btn.addEventListener("click", async function () {
+                  btn.addEventListener("click", function () {
                     var parts = String(btn.getAttribute("data-trash-purge") || "").split(":");
                     if (parts.length !== 2) return;
-                    if (!(await uiConfirm("This can't be undone.", { title: "Permanently delete this item now?", confirmLabel: "Delete permanently", destructive: true }))) return;
-                    showOverlayLoader("Deleting item.");
-                    try {
-                      await store.purgeTrash(parts[0], parts[1]);
-                      hideAdminModal();
-                      rerenderAdminPreserveScroll(user, selectedTestId);
-                    } catch (error) {
-                      uiAlert(error && error.message ? error.message : "Could not delete.", { tone: "error" });
-                    } finally {
-                      hideOverlayLoader();
-                    }
+                    purgeFromBin(parts[0], [parts[1]]);
                   });
                 });
               }
@@ -19395,6 +19849,43 @@
         });
       }
 
+      // Scroll comfort: the header gets a shadow once the page moves; Back to top shows on
+      // long pages. One passive listener for the whole session, read once per frame.
+      var syncStudioScroll = function () {
+        var y = window.scrollY || 0;
+        var head = document.querySelector(".studio-topbar-banner");
+        if (head) head.classList.toggle("is-scrolled", y > 4);
+        var up = document.getElementById("studio-to-top");
+        if (up) up.classList.toggle("is-visible", y > 700);
+      };
+      if (!runtime.studioScrollBound) {
+        runtime.studioScrollBound = true;
+        var studioScrollQueued = false;
+        window.addEventListener("scroll", function () {
+          if (studioScrollQueued) return;
+          studioScrollQueued = true;
+          window.requestAnimationFrame(function () { studioScrollQueued = false; syncStudioScroll(); });
+        }, { passive: true });
+      }
+      syncStudioScroll();
+      var studioToTop = document.getElementById("studio-to-top");
+      if (studioToTop) {
+        studioToTop.addEventListener("click", function () {
+          window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+        });
+      }
+      var studioNewTest = document.getElementById("studio-new-test");
+      if (studioNewTest) {
+        studioNewTest.addEventListener("click", function () {
+          runtime.adminCreatingTest = true;
+          runtime.adminEditingTestId = null;
+          runtime.adminEditingQuestionId = null;
+          runtime.adminStudioTab = "setup";
+          runtime.focusNewTestTitle = true;
+          clearLocalDraft(ADMIN_TEST_DRAFT_KEY);
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      }
       var newTestBtn = document.getElementById("new-test-btn");
       if (newTestBtn) {
         newTestBtn.addEventListener("click", function () {
@@ -19680,6 +20171,54 @@
         });
       });
 
+      // Question form: highlight the option marked correct.
+      app.querySelectorAll('#question-form input[name="correctOption"]').forEach(function (radio) {
+        radio.addEventListener("change", function () {
+          radio.form.querySelectorAll(".qf-option").forEach(function (row) {
+            var r = row.querySelector('input[name="correctOption"]');
+            row.classList.toggle("is-correct", !!(r && r.checked));
+          });
+        });
+      });
+      // Remember whether the paper's list view is open across re-renders.
+      var qListBox = app.querySelector(".studio-q-listbox");
+      if (qListBox) {
+        qListBox.addEventListener("toggle", function () { runtime.adminQuestionListOpen = qListBox.open; });
+      }
+
+      // Header test switcher: same as picking a test in All tests.
+      var studioTestSwitch = document.getElementById("studio-test-switch");
+      if (studioTestSwitch) {
+        studioTestSwitch.addEventListener("change", function () {
+          runtime.adminSelectedTestId = studioTestSwitch.value;
+          runtime.adminEditingQuestionId = null;
+          runtime.adminCheckedTestQuestionIds = [];
+          rerenderAdminPreserveScroll(user, studioTestSwitch.value);
+        });
+      }
+      // "More" menu: close after picking an item or clicking elsewhere.
+      var studioMore = app.querySelector(".studio-more");
+      if (studioMore) {
+        studioMore.querySelectorAll(".studio-more-item").forEach(function (b) {
+          b.addEventListener("click", function () { studioMore.open = false; });
+        });
+        document.addEventListener("click", function closeStudioMore(event) {
+          if (!document.body.contains(studioMore)) { document.removeEventListener("click", closeStudioMore); return; }
+          if (studioMore.open && !studioMore.contains(event.target)) studioMore.open = false;
+        });
+      }
+      // Questions toolbar "Add questions" menu: close after a choice.
+      var addMenu = app.querySelector(".studio-add-menu");
+      if (addMenu) {
+        addMenu.querySelectorAll(".studio-more-item").forEach(function (b) {
+          b.addEventListener("click", function () { addMenu.open = false; });
+        });
+        document.addEventListener("click", function closeAddMenu(event) {
+          if (!document.body.contains(addMenu)) { document.removeEventListener("click", closeAddMenu); return; }
+          if (addMenu.open && !addMenu.contains(event.target)) addMenu.open = false;
+        });
+      }
+
       // Studio → Existing Tests: the order students see. Up/down buttons (keyboard) and drag by
       // the handle; the whole order is saved in one request.
       async function saveTestOrder(orderedIds, movedId, focusSelector) {
@@ -19958,9 +20497,14 @@
 
       app.querySelectorAll(".js-delete-test").forEach(function (button) {
         button.addEventListener("click", async function () {
+          var deletedTestId = button.dataset.id;
+          var deletedTitle = ((tests.find(function (t) { return t.id === deletedTestId; }) || {}).title) || "Test";
           showOverlayLoader("Deleting test.", { delayMs: 320 });
           try {
-            await store.deleteTest(button.dataset.id);
+            await store.deleteTest(deletedTestId);
+            studioUndoToast("\u201c" + deletedTitle + "\u201d moved to the recycle bin", function () {
+              return store.restoreTrash("tests", deletedTestId);
+            }, function () { rerenderAdminPreserveScroll(user); });
             if (runtime.adminSelectedTestId === button.dataset.id) {
               runtime.adminSelectedTestId = null;
             }
@@ -19994,9 +20538,14 @@
 
       app.querySelectorAll(".js-delete-question").forEach(function (button) {
         button.addEventListener("click", async function () {
+          var deletedQuestionId = button.dataset.id;
           showOverlayLoader("Deleting question.", { delayMs: 420 });
           try {
-            await store.deleteQuestion(button.dataset.id);
+            await store.deleteQuestion(deletedQuestionId);
+            runtime.adminBankChecked = (runtime.adminBankChecked || []).filter(function (id) { return id !== deletedQuestionId; });
+            studioUndoToast("Question moved to the recycle bin", function () {
+              return store.restoreTrash("questions", deletedQuestionId);
+            }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
             if (runtime.adminEditingQuestionId === button.dataset.id) {
               runtime.adminEditingQuestionId = null;
             }
@@ -20028,10 +20577,18 @@
           if (!selectedTestId) {
             return;
           }
+          var detachTestId = selectedTestId;
+          var detachId = button.dataset.id;
+          var detachBefore = selectedQuestionIds.slice();
           showOverlayLoader("Removing question.", { delayMs: 420 });
           try {
-            await store.detachQuestionFromTest(selectedTestId, button.dataset.id);
+            await store.detachQuestionFromTest(detachTestId, detachId);
+            if (runtime.adminEditingQuestionId === detachId) runtime.adminEditingQuestionId = null;
             rerenderAdminPreserveScroll(user, selectedTestId);
+            studioUndoToast("Removed from the paper. It is still in the question bank.", function () {
+              var now = (store.getTests().find(function (t) { return t.id === detachTestId; }) || {}).questionIds || [];
+              return store.reorderTestQuestions(detachTestId, reinsertIds(now, detachBefore, [detachId]));
+            }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
           } catch (error) {
             uiAlert(error && error.message ? error.message : "Could not remove the question.", { tone: "error" });
           } finally {
@@ -20059,6 +20616,24 @@
         if (!select) return;
         select.addEventListener("change", function () {
           runtime.adminBankSectionFilter = select.value;
+          runtime.adminBankPage = 1;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      });
+
+      app.querySelectorAll(".js-bank-param").forEach(function (select) {
+        select.addEventListener("change", function () {
+          runtime[select.dataset.bankParam] = select.value;
+          runtime.adminBankPage = 1;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      });
+      app.querySelectorAll(".js-bank-clear").forEach(function (button) {
+        button.addEventListener("click", function () {
+          runtime.adminBankQuery = "";
+          runtime.adminBankSectionFilter = "all";
+          runtime.adminBankDifficulty = "all";
+          runtime.adminBankUsage = "all";
           runtime.adminBankPage = 1;
           rerenderAdminPreserveScroll(user, selectedTestId);
         });
@@ -20116,6 +20691,11 @@
         button.addEventListener("click", function () {
           var targetTab = button.getAttribute("data-tab");
           if (targetTab) {
+            // A question being edited in the Questions pane must not reopen as a window on
+            // another tab; its unsaved text stays in the local form draft.
+            if (targetTab !== "questions" && runtime.adminStudioTab === "questions" && !runtime.adminQuestionEditorOpen) {
+              runtime.adminEditingQuestionId = null;
+            }
             runtime.adminStudioTab = targetTab;
             // Reopening a tab retries a failed first load of its list.
             runtime.adminSeasonsError = "";
@@ -20328,6 +20908,57 @@
         });
       }
 
+      app.querySelectorAll(".js-bank-check").forEach(function (checkbox) {
+        checkbox.addEventListener("change", function () {
+          var id = checkbox.getAttribute("data-id");
+          var list = runtime.adminBankChecked.filter(function (x) { return x !== id; });
+          if (checkbox.checked) list.push(id);
+          runtime.adminBankChecked = list;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      });
+      var bankCheckPage = app.querySelector(".js-bank-check-page");
+      if (bankCheckPage) {
+        bankCheckPage.addEventListener("change", function () {
+          var pageIds = filteredBankQuestions.map(function (q) { return q.id; });
+          var rest = runtime.adminBankChecked.filter(function (id) { return pageIds.indexOf(id) === -1; });
+          runtime.adminBankChecked = bankCheckPage.checked ? rest.concat(pageIds) : rest;
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      }
+      var bankClearSelected = document.getElementById("bank-clear-selected");
+      if (bankClearSelected) {
+        bankClearSelected.addEventListener("click", function () {
+          runtime.adminBankChecked = [];
+          rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+      }
+      var bankDeleteSelected = document.getElementById("bank-delete-selected");
+      if (bankDeleteSelected) {
+        bankDeleteSelected.addEventListener("click", async function () {
+          var ids = runtime.adminBankChecked.slice();
+          if (!ids.length) return;
+          showOverlayLoader("Moving " + plural(ids.length, "question") + " to the recycle bin.", { delayMs: 200 });
+          try {
+            var result = await store.deleteQuestionsMany(ids);
+            runtime.adminBankChecked = result.failed.map(function (f) { return f.id; });
+            if (result.done.indexOf(runtime.adminEditingQuestionId) !== -1) runtime.adminEditingQuestionId = null;
+            rerenderAdminPreserveScroll(user, selectedTestId);
+            if (result.done.length) {
+              studioUndoToast(trashResultText("moved to the recycle bin", result, "question"), function () {
+                return store.restoreTrashMany("questions", result.done);
+              }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
+            } else {
+              uiAlert(result.failed[0] ? result.failed[0].message : "Nothing was deleted.", { tone: "error" });
+            }
+          } catch (error) {
+            uiAlert(error && error.message ? error.message : "Could not delete the questions.", { tone: "error" });
+          } finally {
+            hideOverlayLoader();
+          }
+        });
+      }
+
       app.querySelectorAll(".js-test-q-checkbox").forEach(function (checkbox) {
         checkbox.addEventListener("change", function () {
           var id = checkbox.getAttribute("data-id");
@@ -20401,7 +21032,9 @@
       if (detachSelectedBulkBtn) {
         detachSelectedBulkBtn.addEventListener("click", async function () {
           if (!selectedTestId || !runtime.adminCheckedTestQuestionIds.length) return;
-          if (!(await uiConfirm("Remove " + runtime.adminCheckedTestQuestionIds.length + " questions from this test?", { confirmLabel: "Remove questions", destructive: true }))) return;
+          var bulkTestId = selectedTestId;
+          var bulkRemoved = runtime.adminCheckedTestQuestionIds.slice();
+          var bulkBefore = selectedQuestionIds.slice();
           showOverlayLoader("Removing selected questions...", { delayMs: 200 });
           try {
             if (typeof store.detachQuestionsBulk === "function") {
@@ -20412,7 +21045,12 @@
               }
             }
             runtime.adminCheckedTestQuestionIds = [];
+            if (bulkRemoved.indexOf(runtime.adminEditingQuestionId) !== -1) runtime.adminEditingQuestionId = null;
             rerenderAdminPreserveScroll(user, selectedTestId);
+            studioUndoToast(plural(bulkRemoved.length, "question") + " removed from the paper", function () {
+              var now = (store.getTests().find(function (t) { return t.id === bulkTestId; }) || {}).questionIds || [];
+              return store.reorderTestQuestions(bulkTestId, reinsertIds(now, bulkBefore, bulkRemoved));
+            }, function () { rerenderAdminPreserveScroll(user, selectedTestId); });
           } catch (error) {
             uiAlert(error && error.message ? error.message : "Failed to bulk remove questions.", { tone: "error" });
           } finally {
@@ -20468,7 +21106,56 @@
         loadAdminUsers(function () {
           if (runtime.adminStudioTab === "payments") rerenderAdminPreserveScroll(user, selectedTestId);
         });
+        loadPendingPayments(function () {
+          if (runtime.adminStudioTab === "payments") rerenderAdminPreserveScroll(user, selectedTestId);
+        });
+        // Queue: after Verify / Reject the next row's Verify button takes focus.
+        if (typeof runtime.adminPendingFocus === "number") {
+          var verifyButtons = app.querySelectorAll(".js-pending-verify");
+          var nextBtn = verifyButtons[Math.min(runtime.adminPendingFocus, verifyButtons.length - 1)];
+          runtime.adminPendingFocus = null;
+          if (nextBtn) nextBtn.focus({ preventScroll: true });
+        }
       }
+      function finishPendingAction(id, message) {
+        var state = runtime.adminPendingPayments || {};
+        var items = state.items || [];
+        var index = items.findIndex(function (item) { return item.id === id; });
+        runtime.adminPendingPayments = Object.assign({}, state, { items: items.filter(function (item) { return item.id !== id; }) });
+        runtime.adminPendingFocus = Math.max(0, index);
+        runtime.adminPendingMessage = message;
+        runtime.adminUsersList = null; // paid counts changed
+        rerenderAdminPreserveScroll(user, selectedTestId);
+      }
+      app.querySelectorAll(".js-pending-verify").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          var row = btn.closest(".payments-queue-row");
+          var email = row ? row.querySelector(".payments-queue-who span").textContent : "";
+          btn.disabled = true;
+          btn.textContent = "Verifying…";
+          try {
+            await store.verifyPaymentNew(btn.dataset.id, true);
+            finishPendingAction(btn.dataset.id, "Verified " + email + ". Access granted and email sent.");
+          } catch (error) {
+            btn.disabled = false;
+            btn.textContent = "Verify";
+            uiAlert((error && error.message) || "Couldn't verify this payment.", { tone: "error" });
+          }
+        });
+      });
+      app.querySelectorAll(".js-pending-reject").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          if (!(await uiConfirm("The record is marked revoked and no access is granted.", { title: "Reject the payment from " + (btn.dataset.email || "this student") + "?", confirmLabel: "Reject" }))) return;
+          btn.disabled = true;
+          try {
+            await store.revokePaymentNew(btn.dataset.id);
+            finishPendingAction(btn.dataset.id, "Rejected " + (btn.dataset.email || "the payment") + ".");
+          } catch (error) {
+            btn.disabled = false;
+            uiAlert((error && error.message) || "Couldn't reject this payment.", { tone: "error" });
+          }
+        });
+      });
       app.querySelectorAll(".js-admin-user-filter").forEach(function (btn) {
         btn.addEventListener("click", function () {
           runtime.adminUserFilterTab = btn.dataset.filter || "paid";
@@ -20505,8 +21192,10 @@
               await store.verifyPaymentNew(created.payment.id, true);
               uiAlert("Payment recorded and verified. Access is granted.", { tone: "success" });
             } else {
-              uiAlert("Payment recorded as pending. Verify it from the payments list to grant access.");
+              uiAlert("Payment recorded as pending. It is now in the Waiting for verification list.");
             }
+            runtime.adminPendingPayments = null;
+            runtime.adminUsersList = null;
             await store.refreshFromRemote();
             rerenderAdminPreserveScroll(user, selectedTestId);
           } catch (err) {

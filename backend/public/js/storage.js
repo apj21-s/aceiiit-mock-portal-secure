@@ -1797,12 +1797,49 @@
   }
 
   async function restoreTrash(kind, id) {
-    await api(
+    var data = await api(
       "/api/admin/trash/" + encodeURIComponent(String(kind)) + "/" + encodeURIComponent(String(id)) + "/restore",
       { method: "POST" }
     );
     await refreshFromRemote();
-    return { ok: true };
+    return data || { ok: true };
+  }
+
+  // Bulk helpers for the Studio: one request per item (each one is audited on the server),
+  // a single refresh at the end. Items that fail are reported, the rest still go through.
+  async function runEach(ids, request) {
+    var done = [];
+    var failed = [];
+    var reattached = 0;
+    for (var i = 0; i < ids.length; i++) {
+      try {
+        var data = await request(ids[i]);
+        if (data && data.reattached) reattached += Number(data.reattached) || 0;
+        done.push(ids[i]);
+      } catch (error) {
+        failed.push({ id: ids[i], message: (error && error.message) || "Failed." });
+      }
+    }
+    if (done.length) await refreshFromRemote();
+    return { done: done, failed: failed, reattached: reattached };
+  }
+
+  function deleteQuestionsMany(questionIds) {
+    return runEach(questionIds || [], function (id) {
+      return api("/api/admin/questions/" + encodeURIComponent(id), { method: "DELETE" });
+    });
+  }
+
+  function restoreTrashMany(kind, ids) {
+    return runEach(ids || [], function (id) {
+      return api("/api/admin/trash/" + encodeURIComponent(String(kind)) + "/" + encodeURIComponent(String(id)) + "/restore", { method: "POST" });
+    });
+  }
+
+  function purgeTrashMany(kind, ids) {
+    return runEach(ids || [], function (id) {
+      return api("/api/admin/trash/" + encodeURIComponent(String(kind)) + "/" + encodeURIComponent(String(id)) + "/purge", { method: "DELETE" });
+    });
   }
 
   async function purgeTrash(kind, id) {
@@ -3481,6 +3518,9 @@
     getAdminTrash: getAdminTrash,
     restoreTrash: restoreTrash,
     purgeTrash: purgeTrash,
+    deleteQuestionsMany: deleteQuestionsMany,
+    restoreTrashMany: restoreTrashMany,
+    purgeTrashMany: purgeTrashMany,
     deleteUser: deleteUser,
     verifyUserPayment: verifyUserPayment,
     revokeUserPayment: revokeUserPayment,

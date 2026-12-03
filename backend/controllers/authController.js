@@ -364,7 +364,7 @@ async function completeActivation(req, res, next) {
     return finalizeLogin(res, user);
   } catch (err) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ error: err.errors[0]?.message || "Invalid inputs." });
+      return res.status(400).json({ error: err.issues[0]?.message || "Invalid inputs." });
     }
     return next(err);
   }
@@ -455,7 +455,7 @@ async function completePasswordReset(req, res, next) {
     return res.json({ ok: true, message: "Password updated successfully. You can now log in." });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ error: err.errors[0]?.message || "Invalid inputs." });
+      return res.status(400).json({ error: err.issues[0]?.message || "Invalid inputs." });
     }
     return next(err);
   }
@@ -647,7 +647,7 @@ async function updatePassword(req, res, next) {
     return res.json({ message: "Password updated successfully" });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      return res.status(400).json({ error: err.errors[0].message });
+      return res.status(400).json({ error: err.issues[0]?.message || "Invalid inputs." });
     }
     return next(err);
   }
