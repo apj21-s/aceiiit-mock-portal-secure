@@ -240,7 +240,7 @@ function fakeDrive() {
     await page.waitForSelector('.js-studio-tab[data-tab="materials"]', { timeout: 20000 });
     await page.evaluate(() => document.querySelector('.js-studio-tab[data-tab="materials"]').click());
     check(await until(page, () => /Connect Google Drive/.test(document.body.innerText)), "Studio shows Connect Google Drive until a Drive is connected");
-    await Promise.all([page.waitForNavigation({ timeout: 8000 }).catch(() => null), page.click('[data-drive-action="connect"]')]);
+    await Promise.all([page.waitForNavigation({ timeout: 8000 }).catch(() => null), page.evaluate(() => document.querySelector('[data-drive-action="connect"]').click())]);
     check(/accounts\.google\.test/.test(page.url()), "Connect sends the admin to Google's consent screen");
 
     fake.connected = true;
@@ -250,7 +250,9 @@ function fakeDrive() {
     check(/Google Drive is connected/.test(back.text) && /owner@gmail\.test/.test(back.text) && !/drive=connected/.test(back.url), "back from Google: the materials tab opens, says it's connected, and cleans the URL");
 
     answers.push("Biology");
-    await page.click('[data-drive-action="new-folder"]');
+    // Look the button up at click time: the Studio may redraw after its data loads.
+    await page.waitForSelector('[data-drive-action="new-folder"]', { timeout: 10000 });
+    await page.evaluate(() => document.querySelector('[data-drive-action="new-folder"]').click());
     check(await until(page, () => Array.from(document.querySelectorAll(".drive-folder-name")).some((n) => n.textContent === "Biology")), "New folder creates it in the open folder");
     await page.evaluate(() => Array.from(document.querySelectorAll(".drive-folder-link")).find((b) => /Physics/.test(b.innerText)).click());
     await until(page, () => document.querySelectorAll(".drive-file").length === 60);
