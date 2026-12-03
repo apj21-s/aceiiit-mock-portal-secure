@@ -33,12 +33,18 @@ router.post("/login", authLimiter(), loginAccountLimiter(), login);
 
 // Account Activation Flow
 router.post("/activate/request", activationLimiter(), requestActivation);
-router.get("/activate/verify", readLimiter(), verifyActivationToken);
+// POST carries the token in the body (current front-end); GET stays for older cached pages.
+// Both share one limiter so the budget is the same as before.
+const activationVerifyLimiter = readLimiter();
+router.get("/activate/verify", activationVerifyLimiter, verifyActivationToken);
+router.post("/activate/verify", activationVerifyLimiter, verifyActivationToken);
 router.post("/activate/complete", authLimiter(), completeActivation);
 
 // Password Reset Recovery Flow
 router.post("/forgot-password/request", passwordResetLimiter(), requestPasswordReset);
-router.get("/forgot-password/verify", readLimiter(), verifyResetToken);
+const resetVerifyLimiter = readLimiter();
+router.get("/forgot-password/verify", resetVerifyLimiter, verifyResetToken);
+router.post("/forgot-password/verify", resetVerifyLimiter, verifyResetToken);
 router.post("/forgot-password/complete", authLimiter(), completePasswordReset);
 
 // OAuth Integration

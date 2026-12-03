@@ -661,8 +661,10 @@
   }
 
   async function verifyActivationToken(token) {
-    var data = await api("/api/auth/activate/verify?token=" + encodeURIComponent(String(token || "").trim()), {
-      method: "GET",
+    // POST keeps the one-time token out of the URL (and so out of server request logs).
+    var data = await api("/api/auth/activate/verify", {
+      method: "POST",
+      body: JSON.stringify({ token: String(token || "").trim() }),
     });
     return data;
   }
@@ -692,8 +694,10 @@
   }
 
   async function verifyResetToken(token) {
-    var data = await api("/api/auth/forgot-password/verify?token=" + encodeURIComponent(String(token || "").trim()), {
-      method: "GET",
+    // POST keeps the one-time token out of the URL (and so out of server request logs).
+    var data = await api("/api/auth/forgot-password/verify", {
+      method: "POST",
+      body: JSON.stringify({ token: String(token || "").trim() }),
     });
     return data;
   }
