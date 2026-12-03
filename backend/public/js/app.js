@@ -6890,17 +6890,24 @@
     ["priority", "Most important first"], ["newest", "Newest"], ["oldest", "Oldest"],
     ["topic", "Topic A-Z"], ["wrong", "Wrong most often"], ["slow", "Slowest"]
   ];
-  // The three view tabs (st.quick values). Every other quick group lives in the Filters sheet.
-  var BMX_TABS = [["", "All"], ["due", "To revise"], ["mastered", "Mastered"]];
+  // The view tabs: three st.quick values, then the topic map. Every other quick group lives in the Filter sheet.
+  var BMX_TABS = [["", "All"], ["due", "To revise"], ["mastered", "Mastered"], ["topics", "Topics"]];
   var BMX_SAVED = [["week", "This week"], ["month", "This month"], ["older", "Older"]];
-  // Below this many bookmarks the home drops Sort and the tabs: the list is enough.
+  // Below this many bookmarks the home drops the tabs: the list is enough.
   var BMX_FEW = 6;
   // Group headers only help in a long list.
   var BMX_GROUP_MIN = 10;
   // Rough time per question for the "about N min" estimate.
   var BMX_SECONDS_PER_Q = 50;
-  var BMX_MORE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>';
-  var BMX_SORT_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/></svg>';
+  var BMX_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">';
+  var BMX_FILTER_ICON = BMX_SVG + '<path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+  var BMX_PLAN_ICON = BMX_SVG + '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+  var BMX_STUDY_ICON = BMX_SVG + '<path d="M8 5.5v13l10-6.5z"/></svg>';
+  var BMX_PRACTISE_ICON = BMX_SVG + '<path d="M9 4h6M10 4v5l-4.5 8.2A2 2 0 0 0 7.3 20h9.4a2 2 0 0 0 1.8-2.8L14 9V4"/></svg>';
+  var BMX_PRINT_ICON = BMX_SVG + '<path d="M7 9V4h10v5M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2"/><path d="M7 14h10v6H7z"/></svg>';
+  var BMX_SELECT_ICON = BMX_SVG + '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>';
+  var BMX_CHECK_ICON = BMX_SVG + '<path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  var BMX_DOTS_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>';
   var BMX_STATUSES = [["wrong", "Wrong"], ["skipped", "Skipped"], ["correct", "Correct"]];
   var BMX_PAGE = 25;
   var BMX_SLOW_SECONDS = 180;
@@ -6936,6 +6943,8 @@
   var bmxUi = null;
   var bmxTextCache = {};
   var bmxTeardownCurrent = null;
+  // The mounted bookmarks home's "reopen this question" (for the mentor's Back to question chip).
+  var bmxReopenHook = null;
 
   function bmxReasonDef(key) {
     for (var i = 0; i < BMX_REASONS.length; i += 1) if (BMX_REASONS[i].key === key) return BMX_REASONS[i];
@@ -7257,7 +7266,7 @@
   function bmxState(userId) {
     if (!bmxUi || bmxUi.userId !== userId) {
       bmxTextCache = {};
-      bmxUi = { userId: userId, q: "", sort: "priority", quick: "", filters: bmxEmptyFilters(), scrollY: 0, openId: "", triage: false, selected: {}, selecting: false, limit: BMX_PAGE, noteDraft: null };
+      bmxUi = { userId: userId, q: "", sort: "priority", quick: "", tab: "", filters: bmxEmptyFilters(), scrollY: 0, openId: "", triage: false, selected: {}, selecting: false, limit: BMX_PAGE, noteDraft: null };
     }
     return bmxUi;
   }
@@ -7759,6 +7768,7 @@
       askMentorAboutQuestion(src.attemptId, qid, label, null);
     } else {
       // No mock to link (old browser bookmark): send the question itself in the message.
+      bmxClearMentorBack();
       openMentor(null);
       ask = "Question: " + bmxPlain(s.prompt).slice(0, 700) +
         (options.length ? "\nOptions: " + options.map(function (o, n) { return letter(n) + ") " + bmxPlain(o).slice(0, 160); }).join("  ") : "") +
@@ -7774,6 +7784,29 @@
       try { input.dispatchEvent(new Event("input", { bubbles: true })); } catch (_e) { }
       try { input.focus({ preventScroll: true }); } catch (_e) { }
     }, 120);
+  }
+
+  function bmxClearMentorBack() {
+    var bar = document.querySelector("[data-mentor-bmx-back]");
+    if (bar) bar.remove();
+  }
+
+  /** A "Back to question" chip under the mentor's header: closes the mentor, reopens that bookmark. */
+  function bmxSetMentorBack(id) {
+    bmxClearMentorBack();
+    var head = mentorState.el ? mentorState.el.querySelector(".mentor-head") : null;
+    if (!head || !id) return;
+    var bar = document.createElement("div");
+    bar.className = "mentor-backbar";
+    bar.setAttribute("data-mentor-bmx-back", "");
+    bar.innerHTML = '<button type="button" class="mentor-back-chip"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Back to question</span></button>';
+    head.insertAdjacentElement("afterend", bar);
+    bar.querySelector("button").addEventListener("click", function () {
+      bmxClearMentorBack();
+      closeMentor({ restoreFocus: false });
+      if (bmxReopenHook && bmxReopenHook(id)) return;
+      navigate("resources/bookmarks/" + encodeURIComponent(id));
+    });
   }
 
   /** Print-friendly view of these bookmarks (questions, then answers & solutions); the student prints to PDF. */
@@ -8142,23 +8175,27 @@
       if (bmxTeardownCurrent === teardownSelf) bmxTeardown();
     }
 
-    // Home: hero card, one search row (search, Sort, More), three tabs, the list. Everything
-    // else opens from More as a dialog or sheet.
-    var menu = null;
+    // Home: hero card, one search row (search, Filter, Plan), four tabs, an action strip, the list.
+    // Filter and Plan open as sheets (right side on desktop, bottom sheet on phones).
     var sheet = null;
+    var pmenu = null;
+    var noteOpenId = "";
+    var colPickId = "";
+    var loadSlow = false;
+    var loadTimer = 0;
+    var retrying = false;
     root.innerHTML =
       '<div class="bmx-home" data-bmx-home></div>' +
       '<div class="bmx-toolbar">' +
       '<div class="bmx-search">' + QUICK_SEARCH_ICON +
       '<input type="search" class="bmx-search-input" data-bmx-search placeholder="Search bookmarks" aria-label="Search bookmarks (press / to focus)" autocomplete="off" spellcheck="false" enterkeyhint="search" value="' + escapeAttribute(st.q) + '">' +
       '<kbd class="bmx-kbd" aria-hidden="true">/</kbd></div>' +
-      '<label class="bmx-sort">' + BMX_SORT_ICON + '<span class="bmx-sort-text">Sort</span><select data-bmx-sort aria-label="Sort">' +
-      BMX_SORTS.map(function (s) { return '<option value="' + s[0] + '"' + (st.sort === s[0] ? ' selected' : '') + '>' + escapeHtml(s[1]) + '</option>'; }).join("") +
-      '</select></label>' +
-      '<button type="button" class="bmx-more-btn" data-bmx-more aria-haspopup="menu" aria-expanded="false">' + BMX_MORE_ICON + '<span>More</span></button>' +
+      '<button type="button" class="bmx-tbtn" data-bmx-filter aria-haspopup="dialog">' + BMX_FILTER_ICON + '<span>Filter</span><span class="bmx-badge" data-bmx-fbadge aria-hidden="true" hidden></span></button>' +
+      '<button type="button" class="bmx-tbtn" data-bmx-plan aria-haspopup="dialog">' + BMX_PLAN_ICON + '<span>Plan</span></button>' +
       '</div>' +
-      '<span class="bmx-sync" data-bmx-sync role="status" aria-live="polite"></span>' +
+      '<p class="bmx-sync" data-bmx-sync role="status" aria-live="polite"></p>' +
       '<div class="bmx-tabs" data-bmx-tabs role="group" aria-label="Show"></div>' +
+      '<div class="bmx-topicsview" data-bmx-topicsview></div>' +
       '<div class="bmx-active" data-bmx-active></div>' +
       '<div class="bmx-listhead" data-bmx-listhead></div>' +
       '<div class="bmx-list" data-bmx-list></div>' +
@@ -8166,8 +8203,7 @@
       '<div class="bmx-bulkbar" data-bmx-bulkbar role="region" aria-label="Selected bookmarks" hidden></div>';
 
     var searchInput = root.querySelector("[data-bmx-search]");
-    var sortSelect = root.querySelector("[data-bmx-sort]");
-    if (!BMX_SORTS.some(function (s) { return s[0] === st.sort; })) { st.sort = "priority"; sortSelect.value = st.sort; }
+    if (!BMX_SORTS.some(function (s) { return s[0] === st.sort; })) st.sort = "priority";
     var listEl = root.querySelector("[data-bmx-list]");
     var sentinel = root.querySelector("[data-bmx-sentinel]");
 
@@ -8268,11 +8304,71 @@
     }
 
     // ---- Painting ----
+    /** "loading" until the first server answer (skeleton), "error" if it failed, else "ready". */
+    function loadState() {
+      if (data.items.length) return "ready";
+      var s = store.getBookmarkSyncState ? store.getBookmarkSyncState(user.id) : null;
+      if (!s || s.lastSyncedAt) return "ready";
+      if (retrying) return "loading";
+      return s.lastError || loadSlow ? "error" : "loading";
+    }
+
+    function skeletonHtml() {
+      var rows = "";
+      for (var i = 0; i < 6; i += 1) rows += '<div class="bmx-skel-row"><span class="bmx-skel-pill"></span><span class="bmx-skel-line" style="width:' + (78 - (i % 3) * 14) + '%"></span></div>';
+      return '<div class="bmx-skel" aria-hidden="true"><div class="bmx-skel-hero"></div><div class="bmx-skel-bar"></div>' + rows + '</div>' +
+        '<p class="sr-only" role="status">Loading your bookmarks…</p>';
+    }
+
+    function loadErrorHtml() {
+      var s = store.getBookmarkSyncState ? store.getBookmarkSyncState(user.id) : null;
+      var offline = !!(s && s.offline);
+      return '<div class="bmx-empty is-error" role="alert">' +
+        '<p class="bmx-empty-title">' + (offline ? "You're offline" : "Couldn't load your bookmarks") + '</p>' +
+        '<p class="bmx-empty-text">' + (offline ? 'Connect to the internet and try again.' : 'Something went wrong on our side or with the connection. Try again in a moment.') + '</p>' +
+        '<button type="button" class="button button-primary" data-bmx-retry>Try again</button>' +
+        '</div>';
+    }
+
+    function retryLoad() {
+      retrying = true;
+      loadSlow = false;
+      paintAll();
+      var done = function () {
+        retrying = false;
+        if (!alive || !root.isConnected) return;
+        load();
+        paintAll();
+        var again = q("[data-bmx-retry]");
+        if (again) again.focus();
+      };
+      if (store.refreshBookmarks) store.refreshBookmarks(user.id).then(done, done); else done();
+    }
+
     function paintAll() {
-      root.classList.toggle("is-empty", !data.items.length);
+      var ls = loadState();
+      root.classList.toggle("is-loading", ls !== "ready");
+      root.classList.toggle("is-empty", ls === "ready" && !data.items.length);
+      root.setAttribute("aria-busy", ls === "loading" ? "true" : "false");
+      if (ls === "loading" && !loadTimer && !loadSlow) {
+        loadTimer = window.setTimeout(function () {
+          loadTimer = 0;
+          if (!alive || !root.isConnected || loadState() !== "loading") return;
+          loadSlow = true;
+          paintAll();
+        }, 12000);
+      }
+      if (ls !== "ready") {
+        q("[data-bmx-home]").innerHTML = "";
+        listEl.innerHTML = ls === "loading" ? skeletonHtml() : loadErrorHtml();
+        return;
+      }
+      if (loadTimer) { window.clearTimeout(loadTimer); loadTimer = 0; }
       paintHome();
+      paintToolbar();
       paintSync();
       paintTabs();
+      paintTopics();
       paintSheet();
       paintActive();
       paintListHead();
@@ -8281,11 +8377,14 @@
     }
 
     function refreshView(resetLimit) {
+      if (loadState() !== "ready") { paintAll(); return; }
       var focus = focusKey();
       if (resetLimit) st.limit = BMX_PAGE;
       compute();
       paintHome();
+      paintToolbar();
       paintTabs();
+      paintTopics();
       paintSheet();
       paintActive();
       paintListHead();
@@ -8352,23 +8451,29 @@
       var pill = a.plan
         ? '<span class="bmx-countdown">' + escapeHtml(examLabelForDate(new Date(a.plan.examMs)).replace(/ \d{4}$/, "") + " in " + a.plan.daysLeft + (a.plan.daysLeft === 1 ? " day" : " days") + " · " + a.plan.perDay + " a day") + '</span>'
         : '';
-      var html = '<section class="bmx-hero' + (due ? '' : ' is-caught-up') + '" aria-labelledby="bmx-hero-title">' +
-        '<div class="bmx-hero-top">' +
-        (due ? '' : bmxAceHtml("cheer")) +
-        '<div class="bmx-hero-text">' +
-        '<div class="bmx-hero-titlerow"><h2 class="bmx-hero-title" id="bmx-hero-title">' + (due ? "Today's revision" : "All caught up") + '</h2>' + pill + '</div>' +
-        '<p class="bmx-hero-sub">' + (due
-          ? escapeHtml(bmxQuestions(due) + " · about " + minutes + " min")
-          : 'Nice work. <button type="button" class="bmx-linkbtn" data-bmx-practise-anyway aria-haspopup="dialog">Practise anyway</button>') + '</p>' +
-        '</div>' +
-        (due ? '<button type="button" class="button button-primary bmx-start" data-bmx-start aria-haspopup="dialog">Start revising</button>' : '') +
-        '</div>' +
-        (total
-          ? '<div class="bmx-today"><div class="bmx-today-bar" role="progressbar" aria-label="Revised today" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><span style="width:' + Math.round(done / total * 100) + '%"></span></div>' +
-            '<span class="bmx-today-text">' + done + ' of ' + total + ' done</span></div>'
-          : '') +
-        weekHtml() +
-        '</section>';
+      var html = due
+        ? '<section class="bmx-hero" aria-labelledby="bmx-hero-title">' +
+          '<div class="bmx-hero-top">' +
+          '<div class="bmx-hero-text">' +
+          '<div class="bmx-hero-titlerow"><h2 class="bmx-hero-title" id="bmx-hero-title">Today\'s revision</h2>' + pill + '</div>' +
+          '<p class="bmx-hero-sub">' + escapeHtml(bmxQuestions(due) + " · about " + minutes + " min") + '</p>' +
+          '</div>' +
+          '<button type="button" class="button button-primary bmx-start" data-bmx-start aria-haspopup="dialog">Start revising</button>' +
+          '</div>' +
+          '<div class="bmx-hero-foot">' +
+          '<div class="bmx-today"><div class="bmx-today-bar" role="progressbar" aria-label="Revised today" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + done + '"><span style="width:' + Math.round(done / total * 100) + '%"></span></div>' +
+          '<span class="bmx-today-text">' + done + ' of ' + total + ' done</span></div>' +
+          weekHtml() +
+          '</div>' +
+          '</section>'
+        // Caught up: one compact row, no empty progress bar.
+        : '<section class="bmx-hero is-compact" aria-labelledby="bmx-hero-title">' +
+          bmxAceHtml("cheer", "is-small") +
+          '<p class="bmx-hero-line"><span class="bmx-hero-title" id="bmx-hero-title" role="heading" aria-level="2">All caught up</span>' +
+          '<span class="bmx-hero-sub"> · Nice work</span></p>' +
+          '<button type="button" class="bmx-linkbtn" data-bmx-practise-anyway aria-haspopup="dialog">Practise anyway</button>' +
+          weekHtml() +
+          '</section>';
       if (!bmxLoadJson(bmxHintKey(), false)) {
         html += '<div class="bmx-tip" role="note"><p>Tap a question to open it. Tap Start to revise what\'s due.</p>' +
           '<button type="button" class="bmx-linkbtn" data-bmx-hint-close>Got it</button></div>';
@@ -8379,8 +8484,8 @@
     function paintTabs() {
       var el = q("[data-bmx-tabs]");
       if (data.items.length < BMX_FEW) { el.innerHTML = ""; return; }
-      var n = { "": data.counts.total - data.counts.mastered, due: data.quickCounts.due || 0, mastered: data.counts.mastered };
-      var cur = st.quick === "due" || st.quick === "mastered" ? st.quick : "";
+      var n = { "": data.counts.total - data.counts.mastered, due: data.quickCounts.due || 0, mastered: data.counts.mastered, topics: Object.keys(data.topics || {}).length };
+      var cur = st.tab === "topics" ? "topics" : st.quick === "due" || st.quick === "mastered" ? st.quick : "";
       el.innerHTML = BMX_TABS.map(function (tb) {
         var on = cur === tb[0];
         return '<button type="button" class="bmx-tab' + (on ? ' is-on' : '') + '" data-bmx-tab="' + tb[0] + '" aria-pressed="' + on + '">' +
@@ -8388,11 +8493,34 @@
       }).join("");
     }
 
+    /** The Topics tab: the topic map in place of the list. */
+    function paintTopics() {
+      var el = q("[data-bmx-topicsview]");
+      if (st.tab === "topics" && data.items.length < BMX_FEW) st.tab = "";
+      var on = st.tab === "topics";
+      root.classList.toggle("is-topics", on);
+      el.innerHTML = on ? (Object.keys(data.topics || {}).length ? topicMapHtml() : '<p class="bmx-hint">No topics yet.</p>') : "";
+    }
+
+    function paintToolbar() {
+      var n = filterCount();
+      var badge = q("[data-bmx-fbadge]");
+      var btn = q("[data-bmx-filter]");
+      badge.hidden = !n;
+      badge.textContent = n ? String(n) : "";
+      btn.classList.toggle("is-on", n > 0);
+      btn.setAttribute("aria-label", n ? "Filter, " + n + (n === 1 ? " filter on" : " filters on") : "Filter");
+      var plan = data.analysis && data.analysis.plan;
+      var planBtn = q("[data-bmx-plan]");
+      planBtn.classList.toggle("is-on", !!plan);
+      planBtn.setAttribute("aria-label", plan ? "Plan, exam plan on: " + plan.perDay + " a day" : "Plan");
+    }
+
     function paintSync() {
       var el = q("[data-bmx-sync]");
       var s = store.getBookmarkSyncState ? store.getBookmarkSyncState(user.id) : null;
       var text = "";
-      if (s && s.offline) text = "Offline · changes saved on this device";
+      if (s && s.offline) text = "You're offline. Changes are saved on this device and sync when you're back.";
       else if (s && s.pending && s.lastError) text = "Waiting to sync";
       else if (s && s.pending) text = "Syncing…";
       el.textContent = text;
@@ -8454,18 +8582,105 @@
       return html;
     }
 
-    function viewsHtml() {
-      var views = savedViews();
-      var spec = JSON.stringify(currentSpec());
-      if (!views.length) return '<p class="bmx-hint">No saved views yet. Search or filter, then save it here to reopen it in one tap.</p>';
-      return '<div class="bmx-views" role="group" aria-label="Saved views">' + views.map(function (v, i) {
-        var on = JSON.stringify({ q: String(v.q || ""), sort: v.sort, quick: v.quick || "", filters: bmxCleanFilters(v.filters) }) === spec;
-        return '<span class="bmx-view">' + chip('data-bmx-view="' + i + '"', v.name, on) +
-          '<button type="button" class="bmx-mini-btn" data-bmx-view-del="' + i + '" aria-label="Delete view ' + escapeAttribute(v.name) + '">Delete</button></span>';
-      }).join("") + '</div>';
+    function canSaveView() {
+      return !!(st.q.trim() || st.quick || bmxFiltersActive(st.filters) || st.sort !== "priority");
     }
 
-    // ---- Sheets (Filters, Topic map, Saved views): a dialog, bottom sheet on phones ----
+    /** Filter sheet: saved views first, then Sort, the filter groups, and "Save as view". */
+    function filterSheetHtml() {
+      var views = savedViews();
+      var spec = JSON.stringify(currentSpec());
+      var html = "";
+      if (views.length) {
+        html += '<div class="bmx-fgroup" role="group" aria-label="Saved views"><p class="bmx-fgroup-title">Saved views</p><div class="bmx-fgroup-chips bmx-views">' + views.map(function (v, i) {
+          var on = JSON.stringify({ q: String(v.q || ""), sort: v.sort, quick: v.quick || "", filters: bmxCleanFilters(v.filters) }) === spec;
+          return '<span class="bmx-view">' + chip('data-bmx-view="' + i + '"', v.name, on) +
+            '<button type="button" class="bmx-x-btn" data-bmx-view-del="' + i + '" aria-label="Delete view ' + escapeAttribute(v.name) + '">×</button></span>';
+        }).join("") + '</div></div>';
+      }
+      html += '<div class="bmx-fgroup" role="group" aria-label="Sort by"><p class="bmx-fgroup-title">Sort by</p><div class="bmx-fgroup-chips">' +
+        BMX_SORTS.map(function (s) { return chip('data-bmx-sortby="' + s[0] + '"', s[1], st.sort === s[0]); }).join("") + '</div></div>';
+      html += filterBoxHtml();
+      html += '<div class="bmx-fsave">' +
+        '<button type="button" class="bmx-chip is-add" data-bmx-save-view' + (canSaveView() ? '' : ' disabled') + '>Save as view</button>' +
+        '<p class="bmx-hint">' + (canSaveView() ? 'Keep this search, sort and filter to reopen in one tap.' : 'Search, sort or filter first, then save it as a view.') + '</p></div>';
+      return html;
+    }
+
+    /** Plan sheet: exam date and daily target, new questions per day, archive a season. */
+    function planSheetHtml() {
+      var a = data.analysis;
+      var prefs = bmxStudyPrefs(user.id);
+      var today = bmxDayStart(Date.now());
+      var minValue = new Date(today + BMX_DAY_MS + BMX_IST_MS).toISOString().slice(0, 10);
+      var target = targetExamDate();
+      var value = prefs.examDate || (target ? toDateInputValue(target) : "");
+      if (value && value < minValue) value = "";
+      if (sheet && sheet.examDraft !== null && sheet.examDraft !== undefined) value = sheet.examDraft;
+      var choices = BMX_NEW_PER_DAY_CHOICES.slice();
+      if (choices.indexOf(a.prefs.newPerDay) === -1) choices.push(a.prefs.newPerDay);
+      choices.sort(function (x, y) { return x - y; });
+      return '<section class="bmx-psec" aria-labelledby="bmx-p-exam">' +
+        '<h3 class="bmx-psec-title" id="bmx-p-exam">Exam plan</h3>' +
+        '<p class="bmx-hint">' + (a.plan
+          ? 'Do <strong>' + a.plan.perDay + ' a day</strong> to master everything by ' + escapeHtml(bmxFormatDay(a.plan.examMs)) + ' (' + a.plan.daysLeft + (a.plan.daysLeft === 1 ? ' day' : ' days') + ' left).'
+          : 'Pick your exam date. We work out how many questions to revise each day so every bookmark is mastered in time.' +
+            (target ? ' Prefilled with ' + escapeHtml(targetExamLabel()) + ' from the exam calendar.' : '')) + '</p>' +
+        '<div class="bmx-prow">' +
+        '<label class="sr-only" for="bmx-exam-date">Exam date</label>' +
+        '<input class="bmx-date" id="bmx-exam-date" type="date" data-bmx-exam min="' + minValue + '" value="' + escapeAttribute(value) + '">' +
+        '<button type="button" class="button button-secondary" data-bmx-plan-save>' + (prefs.examDate ? 'Update plan' : 'Save plan') + '</button>' +
+        (prefs.examDate ? '<button type="button" class="bmx-linkbtn" data-bmx-plan-clear>Remove plan</button>' : '') +
+        '</div>' +
+        '<p class="bmx-hint" data-bmx-plan-preview aria-live="polite"></p>' +
+        '</section>' +
+        '<section class="bmx-psec" aria-labelledby="bmx-p-npd">' +
+        '<h3 class="bmx-psec-title" id="bmx-p-npd">New questions per day</h3>' +
+        '<p class="bmx-hint">Questions you have not revised yet join To revise a few at a time, most important first.</p>' +
+        '<div class="bmx-fgroup-chips" role="group" aria-labelledby="bmx-p-npd">' +
+        choices.map(function (n) { return chip('data-bmx-npd="' + n + '"', String(n), n === a.prefs.newPerDay); }).join("") + '</div>' +
+        (a.plan && a.plan.perDay > a.prefs.newPerDay ? '<p class="bmx-hint">Your exam plan raises this to ' + a.plan.perDay + ' a day.</p>' : '') +
+        '</section>' +
+        '<section class="bmx-psec" aria-labelledby="bmx-p-arch">' +
+        '<h3 class="bmx-psec-title" id="bmx-p-arch">Archive a season</h3>' +
+        '<p class="bmx-hint">Put away an old season\'s questions. They stay searchable under Filter, Archived, with Undo.</p>' +
+        '<div class="bmx-prow"><button type="button" class="button button-secondary" data-bmx-archive-season aria-haspopup="dialog">Archive a season…</button></div>' +
+        '</section>';
+    }
+
+    function planPreview() {
+      if (!sheet || sheet.kind !== "plan") return;
+      var input = sheet.body.querySelector("[data-bmx-exam]");
+      var preview = sheet.body.querySelector("[data-bmx-plan-preview]");
+      if (!input || !preview) return;
+      var today = bmxDayStart(Date.now());
+      var ms = bmxDateMs(input.value);
+      if (!input.value) { preview.textContent = ""; return; }
+      if (isNaN(ms) || ms < today + BMX_DAY_MS) { preview.textContent = "Pick a date after today."; return; }
+      var days = Math.round((ms - today) / BMX_DAY_MS);
+      var left = data.counts.total - data.counts.mastered;
+      preview.textContent = "Do " + Math.max(1, Math.ceil(left / days)) + " a day to finish " + left + " by " + bmxFormatDay(ms) + " (" + days + " days).";
+    }
+
+    function savePlan(clear) {
+      var value = "";
+      if (!clear) {
+        var input = sheet && sheet.body.querySelector("[data-bmx-exam]");
+        var today = bmxDayStart(Date.now());
+        var ms = input ? bmxDateMs(input.value) : NaN;
+        if (isNaN(ms) || ms < today + BMX_DAY_MS) { planPreview(); if (input) input.focus(); return; }
+        value = input.value;
+      }
+      bmxSaveStudyPrefs(user.id, { examDate: value });
+      if (sheet) sheet.examDraft = null;
+      load();
+      refreshView(false);
+      showUndoToast(clear ? "Exam plan removed." : "Plan saved. Do " + (data.analysis.plan ? data.analysis.plan.perDay : 1) + " a day.");
+      var title = sheet && sheet.card.querySelector(".bmx-sheet-title");
+      if (title) title.focus();
+    }
+
+    // ---- Sheets (Filter, Plan): right side on desktop, bottom sheet on phones ----
     function paintSheet() {
       if (!sheet) return;
       var ae = document.activeElement;
@@ -8475,25 +8690,26 @@
           if (ae.attributes[i].name.indexOf("data-bmx-") === 0) { keep = { name: ae.attributes[i].name, value: ae.attributes[i].value, v: ae.getAttribute("data-v") }; break; }
         }
       }
+      var scrollTop = sheet.body.scrollTop;
       var foot = "";
       if (sheet.kind === "filters") {
-        sheet.body.innerHTML = filterBoxHtml();
-        foot = (filterCount() ? '<button type="button" class="button button-ghost" data-bmx-fclear>Clear filters</button>' : '') +
+        sheet.body.innerHTML = filterSheetHtml();
+        var dirty = filterCount() > 0 || st.sort !== "priority";
+        foot = '<button type="button" class="button button-ghost" data-bmx-fclear' + (dirty ? '' : ' disabled') + '>Clear all</button>' +
           '<button type="button" class="button button-primary" data-bmx-sheet-close>Show ' + bmxQuestions(data.view.length) + '</button>';
-      } else if (sheet.kind === "topics") {
-        sheet.body.innerHTML = Object.keys(data.topics || {}).length ? topicMapHtml() : '<p class="bmx-hint">No topics yet.</p>';
-      } else if (sheet.kind === "views") {
-        sheet.body.innerHTML = viewsHtml();
-        var canSave = !!(st.q.trim() || st.quick || bmxFiltersActive(st.filters) || st.sort !== "priority");
-        foot = canSave ? '<button type="button" class="button button-primary" data-bmx-save-view>Save this view</button>' : '';
+      } else if (sheet.kind === "plan") {
+        sheet.body.innerHTML = planSheetHtml();
+        planPreview();
       }
+      sheet.body.scrollTop = scrollTop;
       sheet.foot.innerHTML = foot;
       sheet.foot.hidden = !foot;
       if (keep) {
         var again = Array.prototype.filter.call(sheet.body.querySelectorAll("[" + keep.name + "]"), function (el) {
           return el.getAttribute(keep.name) === keep.value && el.getAttribute("data-v") === keep.v;
         })[0];
-        if (again) { try { again.focus({ preventScroll: true }); } catch (_e) { } }
+        if (again && !again.disabled) { try { again.focus({ preventScroll: true }); } catch (_e) { } }
+        else { var t = sheet.card.querySelector(".bmx-sheet-title"); if (t) t.focus({ preventScroll: true }); }
       }
     }
 
@@ -8501,29 +8717,41 @@
       if (!sheet) return;
       var s = sheet;
       sheet = null;
+      if (s.btn) s.btn.setAttribute("aria-expanded", "false");
       if (s.release) s.release();
       s.overlay.remove();
+      document.documentElement.classList.remove("bmx-locked");
+      document.documentElement.style.paddingRight = "";
     }
 
-    function openSheet(kind, title, returnFocusEl) {
+    function openSheet(kind, title, btn) {
       closeSheet();
+      if (pmenu) closePanelMenu(false);
       var overlay = document.createElement("div");
       overlay.className = "bmx-sheet-overlay";
       overlay.innerHTML =
         '<div class="bmx-sheet" role="dialog" aria-modal="true" aria-labelledby="bmx-sheet-title">' +
         '<div class="bmx-sheet-head"><span class="bmx-grab" aria-hidden="true"></span><h2 class="bmx-sheet-title" id="bmx-sheet-title" tabindex="-1">' + escapeHtml(title) + '</h2>' +
-        '<button type="button" class="bmx-sheet-x" data-bmx-sheet-close>Close</button></div>' +
+        '<button type="button" class="bmx-icon-btn bmx-sheet-x" data-bmx-sheet-close aria-label="Close">' + MODAL_CLOSE_ICON + '</button></div>' +
         '<div class="bmx-sheet-body"></div>' +
         '<div class="bmx-sheet-foot"></div></div>';
+      // Lock page scroll without a jump: pad by the scrollbar's width while it is hidden.
+      var gutter = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+      document.documentElement.classList.add("bmx-locked");
+      if (gutter) document.documentElement.style.paddingRight = gutter + "px";
       app.appendChild(overlay);
       var card = overlay.querySelector(".bmx-sheet");
-      sheet = { kind: kind, overlay: overlay, card: card, body: overlay.querySelector(".bmx-sheet-body"), foot: overlay.querySelector(".bmx-sheet-foot"), release: null };
+      sheet = { kind: kind, overlay: overlay, card: card, btn: btn || null, body: overlay.querySelector(".bmx-sheet-body"), foot: overlay.querySelector(".bmx-sheet-foot"), release: null, examDraft: null };
+      if (btn) btn.setAttribute("aria-expanded", "true");
       paintSheet();
       overlay.addEventListener("click", onSheetClick);
+      overlay.addEventListener("input", function (event) {
+        if (sheet && event.target.matches("[data-bmx-exam]")) { sheet.examDraft = event.target.value; planPreview(); }
+      });
       sheet.release = activateModalFocus(card, {
         titleId: "bmx-sheet-title",
         initialFocusEl: card.querySelector(".bmx-sheet-title"),
-        returnFocusEl: returnFocusEl,
+        returnFocusEl: btn,
         onEscape: closeSheet
       });
       window.requestAnimationFrame(function () { overlay.classList.add("is-in"); });
@@ -8532,112 +8760,41 @@
     function onSheetClick(event) {
       if (!sheet) return;
       var t = event.target;
-      if (t === sheet.overlay || t.closest("[data-bmx-sheet-close]")) { closeSheet(); return; }
+      var el;
+      if (t === sheet.overlay || t.closest("[data-bmx-sheet-close]")) {
+        var showing = sheet.kind === "filters" && t.closest(".bmx-sheet-foot");
+        closeSheet();
+        if (showing && st.tab === "topics") { st.tab = ""; refreshView(true); }
+        return;
+      }
       if (t.closest("[data-bmx-fclear]")) {
         st.filters = bmxEmptyFilters();
+        st.sort = "priority";
         if (st.quick !== "due" && st.quick !== "mastered") st.quick = "";
         refreshView(true);
         var title = sheet && sheet.card.querySelector(".bmx-sheet-title");
         if (title) title.focus();
         return;
       }
-      if (sheet.kind === "topics" && t.closest("[data-bmx-topic]")) { closeSheet(); onRootClick(event); return; }
-      if (sheet.kind === "views" && (t.closest("[data-bmx-view]") || t.closest("[data-bmx-save-view]"))) { closeSheet(); onRootClick(event); return; }
-      onRootClick(event);
-    }
-
-    // ---- More menu: a popover under the button, a bottom sheet on phones ----
-    function menuItems() {
-      var a = data.analysis;
-      var nf = filterCount();
-      var nv = savedViews().length;
-      return [
-        ["filters", "Filters…", nf ? nf + " on · section, result, topic, date" : "Section, result, reason, topic, saved date"],
-        ["select", "Select", "Pick questions to tag, archive or delete"],
-        ["study", "Study these", "Revise this list one question at a time"],
-        ["practise", "Practise these", "Make a practice paper from this list"],
-        ["print", "Print / PDF", "Questions first, answers at the end"],
-        ["topics", "Topic map", "See which topics are strong or weak"],
-        ["plan", "Plan for exam", a.plan ? "Do " + a.plan.perDay + " a day to finish by " + bmxFormatDay(a.plan.examMs) : "Set your exam date, get a daily target"],
-        ["newperday", "New questions per day", "Now " + a.prefs.newPerDay + " new a day join your revision"],
-        ["archive", "Archive season", "Put away an old season's questions"],
-        ["views", "Saved views", nv ? nv + " saved · reopen a search in one tap" : "Save a search or filter to reopen later"]
-      ];
-    }
-
-    function isPhone() {
-      try { return window.matchMedia("(max-width: 640px)").matches; } catch (_e) { return false; }
-    }
-
-    function closeMenu(returnFocus) {
-      if (!menu) return;
-      var m = menu;
-      menu = null;
-      document.removeEventListener("pointerdown", m.outside, true);
-      m.el.remove();
-      m.backdrop.remove();
-      m.btn.setAttribute("aria-expanded", "false");
-      if (returnFocus) { try { m.btn.focus({ preventScroll: true }); } catch (_e) { } }
-    }
-
-    function openMenu(btn) {
-      closeMenu(false);
-      var backdropEl = document.createElement("div");
-      backdropEl.className = "bmx-menu-backdrop";
-      var el = document.createElement("div");
-      el.className = "bmx-menu";
-      el.setAttribute("role", "menu");
-      el.setAttribute("aria-label", "More");
-      el.innerHTML = menuItems().map(function (it) {
-        return '<button type="button" class="bmx-menu-item" role="menuitem" tabindex="-1" data-bmx-menu="' + it[0] + '">' +
-          '<span class="bmx-menu-label">' + escapeHtml(it[1]) + '</span><span class="bmx-menu-desc">' + escapeHtml(it[2]) + '</span></button>';
-      }).join("");
-      app.appendChild(backdropEl);
-      app.appendChild(el);
-      if (!isPhone()) {
-        var r = btn.getBoundingClientRect();
-        el.style.top = Math.round(r.bottom + 6 + (window.scrollY || 0)) + "px";
-        el.style.right = Math.max(8, Math.round(document.documentElement.clientWidth - r.right)) + "px";
+      if ((el = t.closest("[data-bmx-sortby]"))) { st.sort = el.getAttribute("data-bmx-sortby"); refreshView(true); return; }
+      if ((el = t.closest("[data-bmx-npd]"))) {
+        var n = Number(el.getAttribute("data-bmx-npd"));
+        if (!isFinite(n) || n === data.analysis.prefs.newPerDay) return;
+        bmxSaveStudyPrefs(user.id, { newPerDay: n });
+        load();
+        refreshView(false);
+        showUndoToast("Up to " + n + " new questions a day.");
+        return;
       }
-      var items = function () { return Array.prototype.slice.call(el.querySelectorAll(".bmx-menu-item")); };
-      var outside = function (event) {
-        if (!menu || el.contains(event.target) || btn.contains(event.target)) return;
-        closeMenu(false);
-      };
-      menu = { el: el, backdrop: backdropEl, btn: btn, outside: outside };
-      document.addEventListener("pointerdown", outside, true);
-      btn.setAttribute("aria-expanded", "true");
-      el.addEventListener("click", function (event) {
-        var item = event.target.closest("[data-bmx-menu]");
-        if (item) runMenu(item.getAttribute("data-bmx-menu"), btn);
-      });
-      el.addEventListener("keydown", function (event) {
-        var list = items();
-        var i = list.indexOf(document.activeElement);
-        if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeMenu(true); }
-        else if (event.key === "Tab") { event.preventDefault(); closeMenu(true); }
-        else if (event.key === "ArrowDown") { event.preventDefault(); list[(i + 1) % list.length].focus(); }
-        else if (event.key === "ArrowUp") { event.preventDefault(); list[(i - 1 + list.length) % list.length].focus(); }
-        else if (event.key === "Home") { event.preventDefault(); list[0].focus(); }
-        else if (event.key === "End") { event.preventDefault(); list[list.length - 1].focus(); }
-      });
-      window.requestAnimationFrame(function () { el.classList.add("is-in"); backdropEl.classList.add("is-in"); });
-      items()[0].focus({ preventScroll: true });
-    }
-
-    function runMenu(action, btn) {
-      closeMenu(true);
-      var view = data.view;
-      if (action === "filters") openSheet("filters", "Filters", btn);
-      else if (action === "select") enterSelect();
-      else if (action === "study") openSessionPicker(btn, true);
-      else if (action === "practise") bmxPractise(user, view.map(function (r) { return r.b; }));
-      else if (action === "print") bmxPrint(user, view, describeView());
-      else if (action === "topics") openSheet("topics", "Topic map", btn);
-      else if (action === "plan") openPlanDialog();
-      else if (action === "newperday") openNewPerDay();
-      else if (action === "archive") openArchiveSeason();
-      else if (action === "views") openSheet("views", "Saved views", btn);
+      if (t.closest("[data-bmx-plan-save]")) { savePlan(false); return; }
+      if (t.closest("[data-bmx-plan-clear]")) { savePlan(true); return; }
+      if (t.closest("[data-bmx-archive-season]")) {
+        var planBtn = sheet.btn;
+        closeSheet();
+        openArchiveSeason(planBtn);
+        return;
+      }
+      onRootClick(event);
     }
 
     function enterSelect() {
@@ -8651,32 +8808,10 @@
       st.selecting = false;
       st.selected = {};
       refreshView(false);
-      var more = q("[data-bmx-more]");
-      if (more) more.focus();
+      var back = q('[data-bmx-strip="select"]') || searchInput;
+      if (back) back.focus();
     }
 
-    /** New questions per day: how many never-revised questions join To revise each day. */
-    function openNewPerDay() {
-      var a = data.analysis;
-      var choices = BMX_NEW_PER_DAY_CHOICES.slice();
-      if (choices.indexOf(a.prefs.newPerDay) === -1) choices.push(a.prefs.newPerDay);
-      choices.sort(function (x, y) { return x - y; });
-      bmxFormDialog({
-        title: "New questions per day",
-        confirmLabel: "Save",
-        bodyHtml: '<p class="ui-dialog-message">Questions you have not revised yet join To revise a few at a time, most important first.</p>' +
-          bmxRadioGroupHtml("bmx-npd", "How many a day?", choices.map(function (n) { return { value: n, label: String(n) }; }), a.prefs.newPerDay) +
-          (a.plan && a.plan.perDay > a.prefs.newPerDay ? '<p class="bmx-hint">Your exam plan adds up to ' + a.plan.perDay + ' a day.</p>' : ''),
-        read: function (card) { var n = Number(bmxRadioValue(card, "bmx-npd")); return isFinite(n) && bmxRadioValue(card, "bmx-npd") !== "" ? n : undefined; }
-      }).then(function (n) {
-        if (n === null || n === undefined) return;
-        bmxSaveStudyPrefs(user.id, { newPerDay: n });
-        if (!root.isConnected) return;
-        load();
-        refreshView(false);
-        showUndoToast("Up to " + n + " new questions a day.");
-      });
-    }
 
     function paintActive() {
       var el = q("[data-bmx-active]");
@@ -8695,6 +8830,10 @@
       if (f.note) chips.push(["note", "", "Has a note"]);
       if (f.mastered) chips.push(["mastered", "", "Mastered"]);
       if (f.archived) chips.push(["archived", "", "Archived"]);
+      if (st.sort !== "priority") {
+        var so = BMX_SORTS.filter(function (x) { return x[0] === st.sort; })[0];
+        chips.push(["sort", "", "Sort: " + (so ? so[1] : st.sort)]);
+      }
       el.innerHTML = chips.length
         ? '<div class="bmx-active-chips" role="group" aria-label="Active filters">' +
           chips.map(function (c) {
@@ -8723,11 +8862,19 @@
         if (box) box.indeterminate = n > 0 && !all;
         return;
       }
-      var narrowed = !!st.q.trim() || bmxFiltersActive(st.filters) || (!!st.quick && st.quick !== "due" && st.quick !== "mastered");
-      el.innerHTML = narrowed
-        ? '<span class="bmx-shown">' + bmxQuestions(data.view.length) + '</span>' +
-          (st.quick === "inbox" ? '<button type="button" class="bmx-linkbtn" data-bmx-triage>Sort the inbox (keys 1-5)</button>' : '')
-        : '';
+      // The action strip: what is shown, and what you can do with exactly that list.
+      var act = function (key, icon, label, desc, dialog) {
+        return '<button type="button" class="bmx-act" data-bmx-strip="' + key + '" title="' + escapeAttribute(desc) + '"' + (dialog ? ' aria-haspopup="dialog"' : '') + '>' + icon + '<span>' + label + '</span></button>';
+      };
+      el.innerHTML =
+        '<span class="bmx-shown">' + bmxQuestions(data.view.length) + '</span>' +
+        (st.quick === "inbox" ? '<button type="button" class="bmx-linkbtn" data-bmx-triage>Sort the inbox (keys 1-5)</button>' : '') +
+        '<div class="bmx-actions" role="group" aria-label="Use these questions">' +
+        act("study", BMX_STUDY_ICON, "Study", "Revise this list one question at a time", true) +
+        act("practise", BMX_PRACTISE_ICON, "Practise", "Make a practice paper from this list", true) +
+        act("print", BMX_PRINT_ICON, "Print", "Print or save as PDF: questions first, answers at the end", false) +
+        act("select", BMX_SELECT_ICON, "Select", "Pick questions to tag, archive or delete", false) +
+        '</div>';
     }
 
     function emptyNoResultsHtml() {
@@ -8787,7 +8934,7 @@
     }
 
     function fillIfNeeded() {
-      if (!root.isConnected || rendered >= data.view.length) return;
+      if (!root.isConnected || st.tab === "topics" || rendered >= data.view.length) return;
       if (sentinel.getBoundingClientRect().top < window.innerHeight + 800) {
         appendRows(rendered + BMX_PAGE);
         window.requestAnimationFrame(fillIfNeeded);
@@ -8950,56 +9097,9 @@
       });
     }
 
-    /** "Plan for exam": exam date -> per-day target; feeds the daily new limit. */
-    function openPlanDialog() {
-      var prefs = bmxStudyPrefs(user.id);
-      var today = bmxDayStart(Date.now());
-      var minValue = new Date(today + BMX_DAY_MS + BMX_IST_MS).toISOString().slice(0, 10);
-      var target = targetExamDate();
-      var value = prefs.examDate || (target ? toDateInputValue(target) : "");
-      if (value && value < minValue) value = "";
-      bmxFormDialog({
-        title: "Plan for your exam",
-        confirmLabel: "Save plan",
-        extraHtml: prefs.examDate ? '<button type="button" class="button button-ghost ui-dialog-button" data-dialog-action="clear">Remove plan</button>' : '',
-        bodyHtml:
-          '<p class="ui-dialog-message">Pick your exam date. We\'ll work out how many questions to revise each day so every bookmark is mastered in time.' +
-          (target && !prefs.examDate ? ' Prefilled with ' + escapeHtml(targetExamLabel()) + ' from the exam calendar.' : '') + '</p>' +
-          '<label class="ui-dialog-label" for="bmx-exam-date">Exam date</label>' +
-          '<input class="ui-dialog-input" id="bmx-exam-date" type="date" data-autofocus min="' + minValue + '" value="' + escapeAttribute(value) + '">' +
-          '<p class="bmx-hint" data-bmx-plan-preview aria-live="polite"></p>',
-        onReady: function (card) {
-          var input = card.querySelector("#bmx-exam-date");
-          var preview = card.querySelector("[data-bmx-plan-preview]");
-          var update = function () {
-            var ms = bmxDateMs(input.value);
-            if (isNaN(ms) || ms < today + BMX_DAY_MS) { preview.textContent = "Pick a date after today."; return; }
-            var days = Math.round((ms - today) / BMX_DAY_MS);
-            var left = data.counts.total - data.counts.mastered;
-            preview.textContent = "Do " + Math.max(1, Math.ceil(left / days)) + " a day to finish " + left + " by " + bmxFormatDay(ms) + " (" + days + " days).";
-          };
-          input.addEventListener("input", update);
-          update();
-        },
-        onAction: function (name, _card, finish) { if (name === "clear") finish("clear"); },
-        read: function (card) {
-          var input = card.querySelector("#bmx-exam-date");
-          var ms = bmxDateMs(input.value);
-          if (isNaN(ms) || ms < today + BMX_DAY_MS) { input.focus(); return undefined; }
-          return input.value;
-        }
-      }).then(function (result) {
-        if (!result) return;
-        bmxSaveStudyPrefs(user.id, { examDate: result === "clear" ? "" : result });
-        if (!root.isConnected) return;
-        load();
-        refreshView(false);
-        showUndoToast(result === "clear" ? "Exam plan removed." : "Plan saved. Do " + (data.analysis.plan ? data.analysis.plan.perDay : 1) + " a day.");
-      });
-    }
-
     /** Archive a finished season's bookmarks (or every mastered one), with Undo. */
-    function openArchiveSeason() {
+    function openArchiveSeason(trigger) {
+      var refocus = function () { if (trigger && trigger.isConnected) { try { trigger.focus({ preventScroll: true }); } catch (_e) { } } };
       var groups = {};
       var mastered = [];
       data.items.forEach(function (b) {
@@ -9020,14 +9120,15 @@
         return { value: k, label: (i === keys.length - 1 ? "Latest season" : "Season") + ": saved " + month(g.first) + (month(g.first) !== month(g.last) ? " to " + month(g.last) : "") + (g.tests.length ? " (" + g.tests.join(", ") + ")" : "") + " · " + bmxQuestions(g.ids.length) };
       });
       choices.push({ value: "__mastered", label: "Only mastered questions · " + mastered.length, disabled: !mastered.length });
-      if (!choices.some(function (c) { return !c.disabled; })) { showUndoToast("Nothing to archive yet."); return; }
+      if (!choices.some(function (c) { return !c.disabled; })) { showUndoToast("Nothing to archive yet."); refocus(); return; }
       bmxFormDialog({
         title: "Archive a season",
         confirmLabel: "Archive",
-        bodyHtml: '<p class="ui-dialog-message">Archived questions leave your revision list but stay searchable: find them under More, Filters, Archived. You can unarchive any time.</p>' +
+        bodyHtml: '<p class="ui-dialog-message">Archived questions leave your revision list but stay searchable: find them under Filter, Archived. You can unarchive any time.</p>' +
           bmxRadioGroupHtml("bmx-season", "What to archive", choices, keys.length > 1 ? keys[0] : (keys.length && !mastered.length ? keys[0] : "__mastered")),
         read: function (card) { return bmxRadioValue(card, "bmx-season") || undefined; }
       }).then(function (key) {
+        refocus();
         if (!key) return;
         var ids = key === "__mastered" ? mastered : (groups[key] ? groups[key].ids : []);
         if (!ids.length) return;
@@ -9046,7 +9147,6 @@
       st.quick = bmxQuickDef(v.quick) ? v.quick : "";
       st.filters = bmxCleanFilters(v.filters);
       searchInput.value = st.q;
-      sortSelect.value = st.sort;
       refreshView(true);
     }
 
@@ -9085,7 +9185,17 @@
       }
       if ((el = t.closest("[data-bmx-start]"))) { openSessionPicker(el, false); return; }
       if ((el = t.closest("[data-bmx-practise-anyway]"))) { openSessionPicker(el, true); return; }
-      if ((el = t.closest("[data-bmx-more]"))) { if (menu) closeMenu(true); else openMenu(el); return; }
+      if ((el = t.closest("[data-bmx-filter]"))) { openSheet("filters", "Filter", el); return; }
+      if ((el = t.closest("[data-bmx-plan]"))) { openSheet("plan", "Plan", el); return; }
+      if ((el = t.closest("[data-bmx-strip]"))) {
+        var what = el.getAttribute("data-bmx-strip");
+        if (what === "study") openSessionPicker(el, true);
+        else if (what === "practise") bmxPractise(user, data.view.map(function (r) { return r.b; }));
+        else if (what === "print") bmxPrint(user, data.view, describeView());
+        else if (what === "select") enterSelect();
+        return;
+      }
+      if (t.closest("[data-bmx-retry]")) { retryLoad(); return; }
       if (t.closest("[data-bmx-select-done]")) { exitSelect(); return; }
       if (t.closest("[data-bmx-hint-close]")) {
         bmxSaveJson(bmxHintKey(), true);
@@ -9095,19 +9205,25 @@
         return;
       }
       if ((el = t.closest("[data-bmx-tab]"))) {
-        st.quick = el.getAttribute("data-bmx-tab") || "";
+        var tab = el.getAttribute("data-bmx-tab") || "";
+        if (tab === "topics") { st.tab = "topics"; } else { st.tab = ""; st.quick = tab; }
         refreshView(true);
         return;
       }
       if ((el = t.closest("[data-bmx-topic]"))) {
+        // A topic tile: show All, narrowed to that topic.
         var topic = el.getAttribute("data-bmx-topic");
         var sec = el.getAttribute("data-v");
-        var already = st.filters.topic.length === 1 && st.filters.topic[0] === topic;
-        st.filters.topic = already ? [] : [topic];
-        st.filters.section = already || !sec ? [] : [sec];
+        st.tab = "";
+        st.quick = "";
+        st.filters.topic = [topic];
+        st.filters.section = sec ? [sec] : [];
         refreshView(true);
-        var list = q("[data-bmx-tabs]");
-        if (list && !already) list.scrollIntoView({ block: "start", behavior: bmxReducedMotion() ? "auto" : "smooth" });
+        var allTab = q('[data-bmx-tab=""]');
+        if (allTab) {
+          try { allTab.focus({ preventScroll: true }); } catch (_e) { }
+          if (allTab.getBoundingClientRect().top < 0) allTab.scrollIntoView({ block: "start", behavior: bmxReducedMotion() ? "auto" : "smooth" });
+        }
         return;
       }
       if ((el = t.closest("[data-bmx-quick]"))) {
@@ -9119,7 +9235,9 @@
       if ((el = t.closest("[data-bmx-f]"))) { toggleFilter(el.getAttribute("data-bmx-f"), el.getAttribute("data-v") || ""); return; }
       if ((el = t.closest("[data-bmx-remove]"))) {
         var kind = el.getAttribute("data-bmx-remove");
-        if (kind === "quick") { st.quick = ""; refreshView(true); } else toggleFilter(kind, el.getAttribute("data-v") || "");
+        if (kind === "quick") { st.quick = ""; refreshView(true); }
+        else if (kind === "sort") { st.sort = "priority"; refreshView(true); }
+        else toggleFilter(kind, el.getAttribute("data-v") || "");
         var next = q("[data-bmx-remove]") || searchInput;
         if (next) next.focus();
         return;
@@ -9155,7 +9273,8 @@
           var list = savedViews().filter(function (v) { return v.name !== name; });
           list.push(Object.assign({ name: name }, currentSpec()));
           bmxSaveJson(bmxViewsKey(user.id), list.slice(-12));
-          showUndoToast("View saved. Find it under More, Saved views.");
+          if (root.isConnected) paintSheet();
+          showUndoToast("View saved. Find it at the top of Filter.");
         });
         return;
       }
@@ -9220,7 +9339,6 @@
         paintBulk();
         return;
       }
-      if (t.matches("[data-bmx-sort]")) { st.sort = t.value; refreshView(true); return; }
       if (t.matches("[data-bmx-bulk-reason]")) {
         var reason = t.value;
         t.value = "";
@@ -9248,6 +9366,7 @@
       searchTimer = window.setTimeout(function () {
         if (st.q === searchInput.value) return;
         st.q = searchInput.value;
+        if (st.tab === "topics") st.tab = "";
         refreshView(true);
       }, 120);
     }
@@ -9278,15 +9397,17 @@
         '<button type="button" class="bmx-icon-btn" data-bmx-close aria-label="Close (Esc)">' + MODAL_CLOSE_ICON + '</button>' +
         '</div>' +
         '</div>' +
+        // The question first; then one compact row (reasons, note, collections); actions in a sticky foot.
         '<div class="bmx-panel-scroll">' +
         '<div class="bmx-seal-slot" data-bmx-seal></div>' +
-        '<div class="bmx-panel-reasons" data-bmx-reasons></div>' +
         '<div data-bmx-body></div>' +
         '<div class="bmx-panel-org">' +
+        '<div class="bmx-panel-reasons" data-bmx-reasons></div>' +
+        '<div class="bmx-org-meta" data-bmx-meta></div>' +
         '<div class="bmx-org-block" data-bmx-note-wrap></div>' +
-        '<div data-bmx-meta></div>' +
         '</div>' +
-        '</div>';
+        '</div>' +
+        '<div class="bmx-panel-foot" data-bmx-foot></div>';
       // Inside #app (not body): any page render removes a stale panel with the page.
       app.appendChild(backdrop);
       app.appendChild(panel);
@@ -9297,7 +9418,6 @@
       });
       backdrop.addEventListener("click", function () { closePanel(); });
       panel.addEventListener("click", onPanelClick);
-      panel.addEventListener("change", onPanelChange);
       panel.addEventListener("input", onPanelInput);
       panel.addEventListener("focusout", function (event) {
         if (event.target && event.target.matches && event.target.matches("[data-bmx-note]")) saveNote();
@@ -9308,13 +9428,16 @@
           returnFocusEl: returnFocusEl,
           onEscape: function () {
             var lightbox = document.querySelector("[data-standalone-lightbox] .image-lightbox-close");
-            if (lightbox) lightbox.click(); else closePanel();
+            if (lightbox) lightbox.click();
+            else if (pmenu) closePanelMenu(true);
+            else closePanel();
           }
         });
       }
     }
 
     function removePanelDom() {
+      closePanelMenu(false);
       if (panelRelease) { var release = panelRelease; panelRelease = null; release(); }
       if (panel) panel.remove();
       if (backdrop) backdrop.remove();
@@ -9359,8 +9482,17 @@
         (editable ? '' : '<p class="bmx-hint">Syncing this saved question to your account. You can tag it in a moment.</p>');
     }
 
+    function noteShown(b) {
+      var draft = st.noteDraft && st.noteDraft.id === b.id ? st.noteDraft.value : null;
+      return noteOpenId === b.id || !!b.note || !!draft;
+    }
+
+    /** The note: hidden behind "Add note" until asked for; open by itself when there is one. */
     function paintPanelNote(b) {
       var wrap = panel.querySelector("[data-bmx-note-wrap]");
+      var show = noteShown(b);
+      wrap.hidden = !show;
+      if (!show) { wrap.innerHTML = ""; return; }
       var ta = wrap.querySelector("[data-bmx-note]");
       var draft = st.noteDraft && st.noteDraft.id === b.id ? st.noteDraft.value : null;
       if (!ta || ta.getAttribute("data-id") !== b.id) {
@@ -9374,25 +9506,80 @@
       }
     }
 
+    /** Compact row (Add note, collections, + Collection with its inline picker) and the sticky foot. */
     function paintPanelMeta(b) {
+      closePanelMenu(false);
       var editable = bmxIsEditable(b);
       var dis = editable ? '' : ' disabled';
       var mine = b.collections || [];
+      var picking = colPickId === b.id && editable;
       var others = Object.keys(collectionNames()).filter(function (c) { return mine.indexOf(c) === -1; }).sort();
       panel.querySelector("[data-bmx-meta]").innerHTML =
-        '<div class="bmx-org-block"><p class="bmx-org-label">Collections</p><div class="bmx-cols">' +
+        '<div class="bmx-cols" role="group" aria-label="Note and collections">' +
+        (noteShown(b) ? '' : '<button type="button" class="bmx-chip is-add" data-bmx-addnote' + dis + '>+ Note</button>') +
         mine.map(function (c) {
-          return '<span class="bmx-chip is-on">' + escapeHtml(c) + '<button type="button" class="bmx-x-btn" data-bmx-colrm="' + escapeAttribute(c) + '" aria-label="Remove from ' + escapeAttribute(c) + '"' + dis + '>×</button></span>';
+          return '<span class="bmx-chip is-on bmx-colpill">' + escapeHtml(c) + '<button type="button" class="bmx-x-btn" data-bmx-colrm="' + escapeAttribute(c) + '" aria-label="Remove from collection ' + escapeAttribute(c) + '"' + dis + '>×</button></span>';
         }).join("") +
-        '<select class="bmx-bulk-select" data-bmx-addcol aria-label="Add to a collection"' + dis + '><option value="">Add to collection</option>' +
-        others.map(function (c) { return '<option value="' + escapeAttribute(c) + '">' + escapeHtml(c) + '</option>'; }).join("") +
-        '<option value="__new">New collection…</option></select></div></div>' +
-        '<div class="bmx-org-actions">' +
-        '<button type="button" class="bmx-tool-btn' + (b.masteredAt ? ' is-on' : '') + '" data-bmx-act="master" aria-pressed="' + (!!b.masteredAt) + '"' + dis + '>' + (b.masteredAt ? 'Mastered' : 'Mark mastered') + '</button>' +
-        '<button type="button" class="bmx-tool-btn" data-bmx-act="archive"' + dis + '>' + (b.archivedAt ? 'Unarchive' : 'Archive') + '</button>' +
-        '<button type="button" class="bmx-tool-btn is-danger" data-bmx-act="delete"' + dis + '>Delete</button>' +
-        '<button type="button" class="bmx-tool-btn" data-bmx-act="ask">Ask Ace about this</button>' +
-        '</div>';
+        (mine.length < BMX_MAX_COLLECTIONS
+          ? '<button type="button" class="bmx-chip is-add" data-bmx-colpick aria-expanded="' + picking + '" aria-controls="bmx-colpicker"' + dis + '>+ Collection</button>'
+          : '') +
+        '</div>' +
+        (picking
+          ? '<div class="bmx-colpicker" id="bmx-colpicker" role="group" aria-label="Add to a collection">' +
+            others.map(function (c) { return '<button type="button" class="bmx-chip" data-bmx-addcol="' + escapeAttribute(c) + '">' + escapeHtml(c) + '</button>'; }).join("") +
+            '<button type="button" class="bmx-chip is-add" data-bmx-addcol="__new">New collection…</button></div>'
+          : '');
+      var mastered = !!b.masteredAt;
+      panel.querySelector("[data-bmx-foot]").innerHTML =
+        '<button type="button" class="bmx-foot-btn is-ask" data-bmx-act="ask">' + bmxAceHtml("idle", "is-tiny") + '<span>Ask Ace</span></button>' +
+        '<button type="button" class="bmx-foot-btn is-master' + (mastered ? ' is-on' : '') + '" data-bmx-act="master" aria-pressed="' + mastered + '"' + dis + '>' + BMX_CHECK_ICON + '<span>' + (mastered ? 'Mastered' : 'Mark mastered') + '</span></button>' +
+        '<div class="bmx-pmenu-wrap">' +
+        '<button type="button" class="bmx-icon-btn" data-bmx-pmenu aria-haspopup="menu" aria-expanded="false" aria-controls="bmx-pmenu" aria-label="More actions for this question"' + dis + '>' + BMX_DOTS_ICON + '</button>' +
+        '<div class="bmx-pmenu" id="bmx-pmenu" role="menu" aria-label="Question actions" hidden>' +
+        '<button type="button" class="bmx-pmenu-item" role="menuitem" tabindex="-1" data-bmx-act="archive">' + (b.archivedAt ? 'Unarchive' : 'Archive') + '</button>' +
+        '<button type="button" class="bmx-pmenu-item is-danger" role="menuitem" tabindex="-1" data-bmx-act="delete">Delete</button>' +
+        '</div></div>';
+    }
+
+    // ---- The panel's small ⋯ menu: opens upward from the foot, inside the panel ----
+    function closePanelMenu(returnFocus) {
+      if (!pmenu) return;
+      var m = pmenu;
+      pmenu = null;
+      document.removeEventListener("pointerdown", m.outside, true);
+      if (m.list.isConnected) m.list.hidden = true;
+      if (m.btn.isConnected) {
+        m.btn.setAttribute("aria-expanded", "false");
+        if (returnFocus) { try { m.btn.focus({ preventScroll: true }); } catch (_e) { } }
+      }
+    }
+
+    function openPanelMenu(btn) {
+      var list = btn.parentNode.querySelector(".bmx-pmenu");
+      if (!list) return;
+      var items = function () { return Array.prototype.slice.call(list.querySelectorAll(".bmx-pmenu-item")); };
+      var outside = function (event) {
+        if (!pmenu || list.contains(event.target) || btn.contains(event.target)) return;
+        closePanelMenu(false);
+      };
+      list.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      pmenu = { btn: btn, list: list, outside: outside };
+      document.addEventListener("pointerdown", outside, true);
+      if (!list.getAttribute("data-bound")) {
+        list.setAttribute("data-bound", "1");
+        list.addEventListener("keydown", function (event) {
+          var all = items();
+          var i = all.indexOf(document.activeElement);
+          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closePanelMenu(true); }
+          else if (event.key === "Tab") { closePanelMenu(false); }
+          else if (event.key === "ArrowDown") { event.preventDefault(); all[(i + 1) % all.length].focus(); }
+          else if (event.key === "ArrowUp") { event.preventDefault(); all[(i - 1 + all.length) % all.length].focus(); }
+          else if (event.key === "Home") { event.preventDefault(); all[0].focus(); }
+          else if (event.key === "End") { event.preventDefault(); all[all.length - 1].focus(); }
+        });
+      }
+      try { items()[0].focus({ preventScroll: true }); } catch (_e) { }
     }
 
     /** Due questions (and study mode) open as a quiz: answer first, then Again / Got it. */
@@ -9471,6 +9658,7 @@
       var b = findItem(id);
       if (!b) return false;
       if (panel && st.openId && st.openId !== id) saveNote();
+      if (st.openId !== id) { noteOpenId = ""; colPickId = ""; }
       st.openId = id;
       openQuestionId = b.questionId || "";
       if (!panel) buildPanel();
@@ -9483,6 +9671,15 @@
       }
       return true;
     }
+
+    /** The mentor's "Back to question": reopen that bookmark here (false if it is gone). */
+    function reopenFromMentor(id) {
+      if (!alive || !root.isConnected) return false;
+      if (!findItem(id)) { showUndoToast("That question is no longer in your bookmarks."); return true; }
+      if (st.tab === "topics") { st.tab = ""; refreshView(false); }
+      return openPanel(id, { focus: true });
+    }
+    bmxReopenHook = reopenFromMentor;
 
     function closePanel() {
       if (!panel) return;
@@ -9552,8 +9749,18 @@
       }
     }
 
+    /** Ask Ace: the panel gets out of the way (note saved), the mentor opens in front with a way back. */
+    function askAce(b) {
+      if (!mentorUser()) { showUndoToast("Ace isn't available right now. Try again in a moment."); return; }
+      var id = b.id;
+      closePanel();
+      bmxAskAce(b);
+      bmxSetMentorBack(id);
+    }
+
     function panelAction(act) {
       var b = findItem(st.openId);
+      if (b && act === "ask") { askAce(b); return; }
       if (!b || !bmxIsEditable(b)) return;
       var id = b.id;
       if (act === "master") {
@@ -9569,9 +9776,6 @@
         showUndoToast(archived ? "Archived." : "Unarchived.", {
           undo: function () { store.updateBookmark(user.id, id, { archived: !archived }).catch(showErr); }
         });
-      } else if (act === "ask") {
-        if (panelRelease) closePanel();
-        bmxAskAce(b);
       } else if (act === "delete") {
         var nextId = neighbourId(1) || neighbourId(-1);
         store.deleteBookmark(user.id, id).catch(showErr);
@@ -9606,7 +9810,47 @@
       if (t.closest("[data-bmx-reveal]")) { panelAnswer(null); return; }
       if ((el = t.closest("[data-bmx-grade]"))) { panelGrade(el.getAttribute("data-bmx-grade")); return; }
       if (t.closest("[data-bmx-next-q]")) { step(1); var tt = panel && panel.querySelector(".bmx-panel-title"); if (tt) tt.focus({ preventScroll: true }); return; }
-      if ((el = t.closest("[data-bmx-act]"))) { panelAction(el.getAttribute("data-bmx-act")); return; }
+      if ((el = t.closest("[data-bmx-pmenu]"))) { if (pmenu) closePanelMenu(true); else openPanelMenu(el); return; }
+      if ((el = t.closest("[data-bmx-act]"))) {
+        if (pmenu && pmenu.list.contains(el)) closePanelMenu(true);
+        panelAction(el.getAttribute("data-bmx-act"));
+        return;
+      }
+      if (t.closest("[data-bmx-addnote]")) {
+        var nb = findItem(st.openId);
+        if (!nb) return;
+        noteOpenId = nb.id;
+        paintPanelMeta(nb);
+        paintPanelNote(nb);
+        var ta = panel.querySelector("[data-bmx-note]");
+        if (ta) { try { ta.focus({ preventScroll: false }); } catch (_e) { } }
+        return;
+      }
+      if (t.closest("[data-bmx-colpick]")) {
+        var cb = findItem(st.openId);
+        if (!cb) return;
+        colPickId = colPickId === cb.id ? "" : cb.id;
+        paintPanelMeta(cb);
+        var pick = panel.querySelector(colPickId ? ".bmx-colpicker .bmx-chip" : "[data-bmx-colpick]");
+        if (pick) { try { pick.focus({ preventScroll: true }); } catch (_e) { } }
+        return;
+      }
+      if ((el = t.closest("[data-bmx-addcol]"))) {
+        var ab = findItem(st.openId);
+        var value = el.getAttribute("data-bmx-addcol");
+        if (!ab || !bmxIsEditable(ab)) return;
+        colPickId = "";
+        if (value === "__new") {
+          var abId = ab.id;
+          askCollectionName("New collection").then(function (name) { if (name) addCollectionTo(findItem(abId), name); });
+        } else {
+          addCollectionTo(ab, value);
+        }
+        paintPanelMeta(ab);
+        var back = panel.querySelector("[data-bmx-colpick]");
+        if (back) { try { back.focus({ preventScroll: true }); } catch (_e) { } }
+        return;
+      }
       if ((el = t.closest("[data-bmx-colrm]"))) {
         var b = findItem(st.openId);
         var name = el.getAttribute("data-bmx-colrm");
@@ -9629,21 +9873,6 @@
       if (btn) { try { btn.focus({ preventScroll: true }); } catch (_e) { } }
     }
 
-    function onPanelChange(event) {
-      var t = event.target;
-      if (!t.matches("[data-bmx-addcol]")) return;
-      var value = t.value;
-      t.value = "";
-      var b = findItem(st.openId);
-      if (!b || !bmxIsEditable(b)) return;
-      if (value === "__new") {
-        var id = b.id;
-        askCollectionName("New collection").then(function (name) { if (name) addCollectionTo(findItem(id), name); });
-      } else if (value) {
-        addCollectionTo(b, value);
-      }
-    }
-
     function onPanelInput(event) {
       var t = event.target;
       if (t.matches("[data-bmx-note]")) st.noteDraft = { id: t.getAttribute("data-id"), value: t.value };
@@ -9662,8 +9891,8 @@
       var typing = tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable) ||
         (tag === "INPUT" && !/^(checkbox|radio|button|submit)$/i.test(t.type || ""));
       if (event.key === "Escape") {
-        if (panel && !panelRelease) { event.preventDefault(); closePanel(); }
-        else if (!panel && menu) { event.preventDefault(); closeMenu(true); }
+        if (panel && pmenu) { event.preventDefault(); closePanelMenu(true); }
+        else if (panel && !panelRelease) { event.preventDefault(); closePanel(); }
         else if (!panel && st.selecting) { event.preventDefault(); exitSelect(); }
         return;
       }
@@ -9717,7 +9946,7 @@
     /** Where keyboard focus is inside the list area, so a repaint can put it back. */
     function focusKey() {
       var el = document.activeElement;
-      if (!el || !root.contains(el) || el === searchInput || el === sortSelect) return null;
+      if (!el || !root.contains(el) || el === searchInput) return null;
       var row = el.closest(".bmx-row");
       var attr = null;
       for (var i = 0; i < el.attributes.length; i += 1) {
@@ -9800,7 +10029,8 @@
       var hadNoteFocus = !!(panel && document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-bmx-note]"));
       saveNote();
       removePanelDom();
-      closeMenu(false);
+      if (loadTimer) window.clearTimeout(loadTimer);
+      if (bmxReopenHook === reopenFromMentor) bmxReopenHook = null;
       closeSheet();
       window.clearTimeout(searchTimer);
       if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
@@ -14669,6 +14899,7 @@
     if (!user) return;
     if (mentorState.userId !== mentorUserKey(user)) resetMentor(mentorUserKey(user));
     mentorState.autoLinkedAttemptId = attemptId; // don't let the result-page link replace it
+    bmxClearMentorBack();
     openMentor(trigger);
     startMentorConversation(attemptId, { id: questionId, label: label });
     focusMentorComposer();
