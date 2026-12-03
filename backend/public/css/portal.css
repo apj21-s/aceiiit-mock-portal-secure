@@ -1317,6 +1317,54 @@ body[data-theme="dark"] .mascot-bubble {
   }
 }
 
+/* Tablets and desktops: the mascot leads the hero, left of the greeting, and stands exactly as
+   tall as it (eyebrow to subtitle). The cell stretches to the greeting's row and the image is
+   absolutely placed, so the mascot never makes the row taller. Phones keep their own layout. */
+@media (min-width: 769px) {
+  .dashboard-greeting-hero {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "mascot text . progress";
+    column-gap: 24px;
+  }
+
+  .dashboard-greeting-mascot {
+    align-self: stretch;
+    width: 158px; /* the greeting is ~148px tall; 148 x 1295 / 1214 (the image's ratio) */
+    margin-bottom: 0;
+  }
+
+  .dashboard-greeting-mascot .mascot-button {
+    position: absolute;
+    inset: 0;
+  }
+
+  .dashboard-greeting-mascot img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: left bottom;
+  }
+
+  /* The tip opens below the mascot, over the card under the hero, so it never covers the title. */
+  .mascot-bubble {
+    top: calc(100% + 10px);
+    right: auto;
+    bottom: auto;
+    left: 0;
+    border-radius: 4px 14px 14px 14px;
+    transform-origin: 0 0;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1240px) {
+  .dashboard-greeting-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "mascot text"
+      "progress progress";
+  }
+}
+
 .hero-eyebrow-row {
   display: flex;
   align-items: baseline; /* the label and the date line differ in size: share one baseline */
