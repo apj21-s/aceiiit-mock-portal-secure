@@ -153,11 +153,20 @@ function createApp() {
       res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     },
   }));
-  // SPA fallback: only extension-less GET routes outside /api get index.html; anything
-  // else (missing files, unknown API paths) falls through to a 404.
-  app.get(/^\/(?!api(?:\/|$))[^.]*$/, (_req, res) => {
+  // SPA fallback: the portal routes by hash (/#dashboard), so only a typed path that names a
+  // real portal view (/dashboard, /instructions/<id>) gets index.html. Any other extension-less
+  // GET outside /api gets the branded 404 page with a real 404 status; missing files and
+  // unknown API paths still fall through to the JSON 404.
+  const SPA_VIEWS = new Set([
+    "account", "activate", "admin", "admin-activity", "calendar", "chat", "dashboard", "exams",
+    "forgot-password", "history", "instructions", "login", "packages", "progress",
+    "reset-password", "resources", "results", "test", "updates",
+  ]);
+  app.get(/^\/(?!api(?:\/|$))[^.]*$/, (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.sendFile(path.join(publicRoot, "index.html"));
+    const view = req.path.split("/")[1].toLowerCase();
+    if (SPA_VIEWS.has(view)) return res.sendFile(path.join(publicRoot, "index.html"));
+    res.status(404).sendFile(path.join(publicRoot, "404.html"));
   });
 
   app.use(notFound);
