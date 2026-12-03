@@ -4,7 +4,7 @@ const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
-const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage } = require("./helpers");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
 const PORT = 4978;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -81,7 +81,7 @@ async function beginExam(page) {
     const page = await newHermeticPage(context);
     page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(`tab1: ${m.text()}`); });
     page.on("pageerror", (e) => consoleErrors.push(`tab1 pageerror: ${e.stack}`));
-    page.on("dialog", async (d) => { log("tab1 dialog:", d.message().split("\n")[0]); await d.accept(); });
+    answerDialogs(page, null, (d) => log("tab1 dialog:", d.text.split("\n")[0]));
 
     // 1. Login (cookie session + CSRF)
     await page.goto(`${BASE}/#/login`, { waitUntil: "networkidle2" });
@@ -172,10 +172,9 @@ async function beginExam(page) {
     page2.on("console", (m) => { if (m.type() === "error") consoleErrors.push(`tab2: ${m.text()}`); });
     page2.on("pageerror", (e) => consoleErrors.push(`tab2 pageerror: ${e.stack}`));
     let sawElsewhere = false;
-    page2.on("dialog", async (d) => {
-      if (/another tab or device/.test(d.message())) sawElsewhere = true;
-      log("tab2 dialog:", d.message().split("\n")[0]);
-      await d.accept();
+    answerDialogs(page2, null, (d) => {
+      if (/another tab or device/.test(d.text)) sawElsewhere = true;
+      log("tab2 dialog:", d.text.split("\n")[0]);
     });
     await page2.goto(`${BASE}/#/instructions/${test._id}`, { waitUntil: "networkidle2" });
     await beginExam(page2);

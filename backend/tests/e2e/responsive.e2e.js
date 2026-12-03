@@ -9,7 +9,7 @@ const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
-const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage } = require("./helpers");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
 const ONLY = process.argv[2] ? process.argv[2].split(",") : null;
 const UI_PUBLIC = process.env.UI_PUBLIC ? path.resolve(process.env.UI_PUBLIC) : null;
@@ -166,7 +166,7 @@ async function measure(page) {
     const ctx = await browser.createBrowserContext();
     const page = await newHermeticPage(ctx);
     serveFrontendFrom(page);
-    page.on("dialog", (d) => d.accept());
+    answerDialogs(page);
     await page.setViewport({ width: 1280, height: 900 });
     await login(page, "student@test.local");
     const { attemptId } = await page.evaluate(async (testId) => {
@@ -282,7 +282,7 @@ async function measure(page) {
       const actx = await browser.createBrowserContext();
       const apage = await newHermeticPage(actx);
       serveFrontendFrom(apage);
-      apage.on("dialog", (d) => d.accept());
+      answerDialogs(apage);
       for (const vp of VIEWPORTS) {
         const width = vp.name;
         await apage.setViewport(vp);

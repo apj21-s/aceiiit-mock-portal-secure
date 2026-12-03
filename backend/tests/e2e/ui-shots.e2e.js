@@ -13,7 +13,7 @@ const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
-const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage } = require("./helpers");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
 const OUT = process.argv[2] || path.join(SHOTS_DIR, "ui");
 const PORT = 4981;
@@ -124,7 +124,7 @@ async function shoot(page, file) {
   // Tall sweep captures exhaust /dev/shm in headless Chrome; keep shared memory on disk.
   const browser = await puppeteer.launch({ executablePath: CHROME_PATH, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   const page = await newHermeticPage(browser, { allowFonts: true });
-  page.on("dialog", (d) => d.accept());
+  answerDialogs(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);

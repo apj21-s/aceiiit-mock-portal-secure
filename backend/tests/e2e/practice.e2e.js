@@ -10,7 +10,7 @@ const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
-const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage } = require("./helpers");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
 const PORT = 4986;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -71,7 +71,7 @@ const SHOTS = path.join(SHOTS_DIR, "practice");
     const page = await newHermeticPage(browser);
     await page.setViewport({ width: 1366, height: 900 });
     page.on("pageerror", (e) => pageErrors.push(e.stack || e.message));
-    page.on("dialog", async (d) => { log("dialog:", d.message().split("\n")[0]); await d.accept(); });
+    answerDialogs(page, null, (d) => log("dialog:", d.text.split("\n")[0]));
     await page.goto(`${BASE}/#/login`, { waitUntil: "networkidle2" });
     await page.waitForSelector("#login-email");
     await page.type("#login-email", "marco@test.local");

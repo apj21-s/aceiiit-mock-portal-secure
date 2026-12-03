@@ -19243,6 +19243,11 @@ body:has(.ui-dialog-overlay) {
   padding: 10px 24px 0 78px;
 }
 
+.ui-dialog-message,
+.ui-dialog-hint {
+  font-family: var(--font-body);
+}
+
 .ui-dialog-message {
   color: var(--ink-soft);
   font-size: 0.95rem;
@@ -19422,6 +19427,153 @@ body[data-theme="dark"] .ui-dialog-button-danger {
   .ui-dialog-overlay.is-closing,
   .ui-dialog,
   .ui-dialog-overlay.is-closing .ui-dialog {
+    animation: none !important;
+  }
+}
+
+/* ---- Custom modal fixes: shared round X close button ------------------------------------------ */
+.modal-close-x {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 1px solid rgba(20, 17, 15, 0.12);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  transition: background-color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
+}
+
+.modal-close-x:hover {
+  background: var(--surface-soft);
+  border-color: rgba(20, 17, 15, 0.24);
+}
+
+body[data-theme="dark"] .modal-close-x {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+body[data-theme="dark"] .modal-close-x:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* ---- Planner modal: above the sticky site header, centred, sticky head and save button ------- */
+.planner-modal-overlay {
+  z-index: 1000;
+  padding: 16px;
+  padding-top: max(16px, var(--safe-top));
+  padding-bottom: max(16px, var(--safe-bottom));
+  overscroll-behavior: contain;
+  background: rgba(20, 17, 15, 0.46);
+}
+
+html:has(.planner-modal-overlay),
+body:has(.planner-modal-overlay) {
+  overflow: hidden !important;
+}
+
+.planner-modal-overlay .planner-modal-card {
+  width: min(1000px, 100%);
+  max-height: calc(var(--app-vh) - 32px);
+  animation: slide-up 220ms var(--ease-out) backwards;
+}
+
+.planner-modal-overlay .planner-modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 16px 18px 14px 22px;
+  background: inherit;
+}
+
+.planner-modal-overlay .planner-modal-head h3 {
+  margin-top: 4px;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.planner-modal-overlay .planner-modal-body {
+  align-items: start;
+  overscroll-behavior: contain;
+  padding-bottom: 0;
+}
+
+/* No plans on this date: one column with a one-line note instead of a big empty box. */
+.planner-modal-overlay .planner-modal-body.is-empty {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(640px, 100%);
+  justify-self: center;
+}
+
+.planner-modal-overlay .planner-modal-card:has(.planner-modal-body.is-empty) {
+  width: min(680px, 100%);
+}
+
+.planner-modal-empty {
+  padding: 12px 16px;
+  font-size: 0.92rem;
+}
+
+/* The save / update button stays in view while the form scrolls. */
+.planner-form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 14px 0 18px;
+  background: linear-gradient(180deg, rgba(255, 250, 240, 0), rgb(255, 250, 240) 14px);
+}
+
+body[data-theme="dark"] .planner-form-actions {
+  background: linear-gradient(180deg, rgba(27, 27, 27, 0), rgb(27, 27, 27) 14px);
+}
+
+@media (max-width: 860px) {
+  .planner-modal-overlay .planner-modal-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phones: a bottom sheet. */
+@media (max-width: 640px) {
+  .planner-modal-overlay {
+    place-items: end stretch;
+    padding: 0;
+    padding-top: max(12px, var(--safe-top));
+  }
+
+  .planner-modal-overlay .planner-modal-card,
+  .planner-modal-overlay .planner-modal-card:has(.planner-modal-body.is-empty) {
+    width: 100%;
+    max-height: calc(var(--app-vh) - 12px - var(--safe-top));
+    border-radius: 22px 22px 0 0;
+    align-self: end;
+    animation: ui-dialog-sheet-in 320ms var(--ease-drawer) backwards;
+  }
+
+  .planner-modal-overlay .planner-modal-head {
+    padding: 14px 14px 12px 18px;
+  }
+
+  .planner-modal-overlay .planner-modal-body {
+    padding: 14px 16px 0;
+  }
+
+  .planner-form-actions {
+    padding: 12px 0 calc(14px + var(--safe-bottom));
+  }
+
+  .planner-form-actions .button {
+    flex: 1 1 auto;
+    min-height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .planner-modal-overlay .planner-modal-card {
     animation: none !important;
   }
 }

@@ -748,6 +748,16 @@
     }
   });
 
+  // Esc closes an open Google Calendar popover and returns focus to its button.
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || document.querySelector(".ui-dialog-overlay")) return;
+    var openPopover = document.querySelector(".gcal-popover");
+    if (!openPopover || openPopover.style.display !== "block") return;
+    openPopover.style.display = "none";
+    var toggle = openPopover.previousElementSibling;
+    if (toggle && typeof toggle.focus === "function") toggle.focus();
+  });
+
   document.addEventListener("submit", async function (e) {
     if (e.target && e.target.id === "account-pwd-form") {
       e.preventDefault();
@@ -1654,6 +1664,7 @@
   }
 
   var currentAdminModalCleanup = null;
+  var studioOverlayCleanup = null;
 
   // Dialogs with an active focus trap, oldest first. A card that left the page without being
   // deactivated (its view was re-rendered) no longer counts as the top one.
@@ -1767,6 +1778,9 @@
   // One dialog shows at a time; later requests wait their turn. Esc / backdrop = cancel, Enter =
   // primary, focus is trapped and restored. Phones get a bottom sheet (CSS).
   var uiDialogState = { queue: [], active: null, seq: 0, keyed: {} };
+
+  // The round "X" close button used by custom modals (planner, admin pop-ups).
+  var MODAL_CLOSE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 
   var UI_DIALOG_ICONS = {
     info: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.5v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.4" r="1.25" fill="currentColor"/></svg>',
@@ -2133,7 +2147,7 @@
       '<div class="admin-modal-head">' +
       '<h3 id="' + titleId + '">' + escapeHtml(title || "Details") + '</h3>' +
       '<div class="button-row">' +
-      '<button class="button button-secondary button-compact" type="button" data-admin-modal-close="true" aria-label="Close dialog">Close</button>' +
+      '<button class="modal-close-x" type="button" data-admin-modal-close="true" aria-label="Close dialog">' + MODAL_CLOSE_ICON + '</button>' +
       '</div>' +
       '</div>' +
       '<div class="admin-modal-body">' + String(bodyHtml || "") + '</div>' +
@@ -7298,16 +7312,16 @@
       ? (
         '<div class="transition-modal planner-modal-overlay" id="planner-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="planner-modal-title">' +
         '<div class="planner-modal-card">' +
-        '<div class="planner-modal-head"><div><p class="section-label" style="margin:0;">Planner</p><h3 id="planner-modal-title">' + escapeHtml(runtime.dashboardPlannerModalDate ? ('Plans for ' + formatDateOnly(runtime.dashboardPlannerModalDate)) : 'Schedule mock') + '</h3></div><button class="button button-secondary button-compact" type="button" id="planner-modal-close" aria-label="Close planner dialog">Close</button></div>' +
-        '<div class="planner-modal-body">' +
-        '<div class="planner-modal-column">' +
-        '<p class="section-label">Planned mocks on this date</p>' +
+        '<div class="planner-modal-head"><div><p class="section-label" style="margin:0;">Planner</p><h3 id="planner-modal-title">' + escapeHtml(runtime.dashboardPlannerModalDate ? ('Plans for ' + formatDateOnly(runtime.dashboardPlannerModalDate)) : 'Schedule mock') + '</h3></div><button class="modal-close-x" type="button" id="planner-modal-close" aria-label="Close planner dialog">' + MODAL_CLOSE_ICON + '</button></div>' +
+        '<div class="planner-modal-body' + (modalDateEvents.length ? '' : ' is-empty') + '">' +
         (modalDateEvents.length
-          ? '<div class="planner-event-list modal-scroll">' + modalDateEvents.map(function (event) {
-            return renderPlannerEventCard(event, { showQuickStart: true, showManageActions: true });
-          }).join("") + '</div>'
-          : '<div class="empty-state planner-empty">No mocks are planned on this date yet.</div>') +
-        '</div>' +
+          ? '<div class="planner-modal-column">' +
+            '<p class="section-label">Planned mocks on this date</p>' +
+            '<div class="planner-event-list modal-scroll">' + modalDateEvents.map(function (event) {
+              return renderPlannerEventCard(event, { showQuickStart: true, showManageActions: true });
+            }).join("") + '</div>' +
+            '</div>'
+          : '<div class="empty-state planner-empty planner-modal-empty">No mocks are planned on this date yet.</div>') +
         '<div class="planner-modal-column">' +
         '<p class="section-label">' + escapeHtml(editingReminder ? 'Edit scheduled mock' : 'Schedule a mock') + '</p>' +
         '<form id="reminder-form" class="grid-two planner-form">' +
@@ -7325,7 +7339,7 @@
         }).join("") + '</div></div>' +
         '<div class="field" style="grid-column: 1 / -1;"><label for="reminder-notes">Notes</label><textarea id="reminder-notes" name="notes" rows="3" placeholder="Focus points or plan notes">' + escapeHtml(modalDefaultNotes) + '</textarea></div>' +
         '<div class="field" style="grid-column: 1 / -1;"><div class="helper-text">Reminder email and optional browser alert will use your logged-in email ' + escapeHtml(user.email || "") + '.</div></div>' +
-        '<div class="button-row" style="grid-column: 1 / -1;"><button class="button button-primary" type="submit"' + (reminderEligibleTests.length ? '' : ' disabled') + '>' + (editingReminder ? 'Update plan' : 'Save plan') + '</button>' + (editingReminder ? '<button class="button button-secondary" type="button" id="cancel-reminder-edit">Cancel</button>' : '') + '</div>' +
+        '<div class="button-row planner-form-actions" style="grid-column: 1 / -1;"><button class="button button-primary" type="submit"' + (reminderEligibleTests.length ? '' : ' disabled') + '>' + (editingReminder ? 'Update plan' : 'Save plan') + '</button>' + (editingReminder ? '<button class="button button-secondary" type="button" id="cancel-reminder-edit">Cancel</button>' : '') + '</div>' +
         '</form>' +
         '</div>' +
         '</div>' +
@@ -14084,7 +14098,7 @@
           '<div class="admin-modal-card question-editor-modal is-large">' +
           '<div class="admin-modal-head">' +
           '<div><p class="section-label" style="margin:0;">Focused question studio</p><h3>' + escapeHtml(editingQuestion ? "Edit question" : "Add question") + '</h3></div>' +
-          '<button class="button button-secondary button-compact" type="button" id="question-editor-close">Close</button>' +
+          '<button class="modal-close-x" type="button" id="question-editor-close" aria-label="Close question editor">' + MODAL_CLOSE_ICON + '</button>' +
           '</div>' +
           '<div class="admin-modal-body question-editor-body">' +
           activePaperSummaryHtml +
@@ -14101,7 +14115,7 @@
           '<div class="admin-modal-card is-large" style="max-width: 1000px;">' +
           '<div class="admin-modal-head">' +
           '<div><p class="section-label" style="margin:0;">Question bank workspace</p><h3>Select Questions to Attach</h3></div>' +
-          '<button class="button button-secondary button-compact" type="button" id="close-bank-drawer">Close</button>' +
+          '<button class="modal-close-x" type="button" id="close-bank-drawer" aria-label="Close question bank">' + MODAL_CLOSE_ICON + '</button>' +
           '</div>' +
           '<div class="admin-modal-body">' +
           '<div class="admin-bank-toolbar">' +
@@ -14138,7 +14152,7 @@
           '<div class="admin-modal-card">' +
           '<div class="admin-modal-head">' +
           '<div><p class="section-label" style="margin:0;">Random Question Generator</p><h3>Batch Attach Random Questions</h3></div>' +
-          '<button class="button button-secondary button-compact" type="button" id="close-random-modal">Close</button>' +
+          '<button class="modal-close-x" type="button" id="close-random-modal" aria-label="Close random questions">' + MODAL_CLOSE_ICON + '</button>' +
           '</div>' +
           '<div class="admin-modal-body">' +
           '<div class="field"><label for="random-supr-count">SUPR Questions to Add</label><input id="random-supr-count" type="number" inputmode="numeric" value="40" min="0" max="40"></div>' +
@@ -16151,6 +16165,31 @@
           rerenderAdminPreserveScroll(user, selectedTestId);
         });
       }
+
+      // Bank drawer, random generator and student preview: trap focus, Esc and a backdrop click
+      // close them like their close buttons. (The question editor keeps its own rules: Esc there
+      // must not throw away a draft.)
+      if (studioOverlayCleanup) {
+        studioOverlayCleanup();
+        studioOverlayCleanup = null;
+      }
+      [["bank-drawer-overlay", "close-bank-drawer"], ["random-modal-overlay", "close-random-modal"], ["student-preview-overlay", "close-student-preview"]].some(function (pair) {
+        var studioOverlay = document.getElementById(pair[0]);
+        var studioClose = document.getElementById(pair[1]);
+        if (!studioOverlay || !studioClose) return false;
+        var studioCard = studioOverlay.querySelector(".admin-modal-card") || studioOverlay;
+        var studioTitle = studioCard.querySelector(".admin-modal-head h3");
+        if (studioTitle && !studioTitle.id) studioTitle.id = pair[0] + "-title";
+        studioOverlayCleanup = activateModalFocus(studioCard, {
+          titleId: studioTitle ? studioTitle.id : "",
+          initialFocusEl: studioClose,
+          onEscape: function () { studioClose.click(); }
+        });
+        studioOverlay.addEventListener("click", function (event) {
+          if (event.target === studioOverlay) studioClose.click();
+        });
+        return true;
+      });
 
       // 4. Random Question Generator Execution & Undo Handler
       var confirmRandomGenBtn = document.getElementById("confirm-random-generate");

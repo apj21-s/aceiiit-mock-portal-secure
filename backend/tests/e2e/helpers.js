@@ -60,4 +60,58 @@ async function newHermeticPage(browserOrContext, { allowFonts = false } = {}) {
   return page;
 }
 
-module.exports = { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage };
+/**
+ * Answers the portal's in-page dialogs (uiAlert / uiConfirm / uiPrompt in app.js) by clicking
+ * their buttons, the way page.on("dialog") used to answer native ones.
+ * decide({ kind, title, text }) may return "accept" (default), "dismiss", or a string to type
+ * into a prompt before accepting; it can be async. onDialog, if given, sees every dialog.
+ * Returns a function that stops answering.
+ */
+function answerDialogs(page, decide, onDialog) {
+  let stopped = false;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  (async () => {
+    while (!stopped && !page.isClosed()) {
+      try {
+        const info = await page.evaluate(() => {
+          const overlay = document.querySelector('.ui-dialog-overlay[data-dialog-state="open"]');
+          if (!overlay || overlay.dataset.e2eHandled) return null;
+          overlay.dataset.e2eHandled = "1";
+          const title = overlay.querySelector(".ui-dialog-title");
+          const body = overlay.querySelector(".ui-dialog-message");
+          return {
+            id: overlay.getAttribute("data-ui-dialog"),
+            kind: overlay.getAttribute("data-dialog-kind"),
+            title: title ? title.innerText.trim() : "",
+            text: [title ? title.innerText : "", body ? body.innerText : ""].join("\n").trim(),
+          };
+        });
+        if (info) {
+          if (onDialog) onDialog(info);
+          let answer = decide ? await decide(info) : "accept";
+          if (answer === undefined || answer === null || answer === true) answer = "accept";
+          if (answer === false) answer = "dismiss";
+          await page.evaluate((id, ans) => {
+            const overlay = document.querySelector(`.ui-dialog-overlay[data-ui-dialog="${id}"]`);
+            if (!overlay) return;
+            const input = overlay.querySelector(".ui-dialog-input");
+            if (input && ans !== "accept" && ans !== "dismiss") {
+              input.value = ans;
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+            const action = ans === "dismiss" && overlay.querySelector('[data-dialog-action="cancel"]') ? "cancel" : "confirm";
+            overlay.querySelector(`[data-dialog-action="${action}"]`).click();
+          }, info.id, answer);
+        }
+      } catch (_err) {
+        // navigation or a closed page: try again on the next tick
+      }
+      await sleep(100);
+    }
+  })();
+  return () => {
+    stopped = true;
+  };
+}
+
+module.exports = { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs };
