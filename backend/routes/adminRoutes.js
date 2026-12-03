@@ -15,6 +15,7 @@ const multer = require("multer");
 const questionImport = require("../controllers/questionImportController");
 const whatsNew = require("../controllers/whatsNewController");
 const questionReports = require("../controllers/questionReportController");
+const practiceBank = require("../controllers/practiceBankController");
 
 const router = express.Router();
 
@@ -53,6 +54,9 @@ const schemas = {
       difficulty: z.enum(["easy", "medium", "hard"]).optional(),
       search: searchText,
       excludeTestId: objectId.optional(),
+      bank: z.enum(["mock", "practice"]).optional(),
+      practiceTier: z.enum(["free", "paid"]).optional(),
+      topic: z.string().trim().min(1).max(80).optional(),
     }),
   },
   duplicateSeason: { body: z.object({ copyTests: z.boolean().optional(), copyQuestions: z.boolean().optional() }) },
@@ -128,6 +132,11 @@ router.get("/questions", requireAuth, requireAdmin, validate(schemas.questions),
 router.post("/questions", requireAuth, requireAdmin, extendUploadTimeout(process.env.UPLOAD_REQUEST_TIMEOUT_MS || 45000), maybeUploadQuestionImages(), audit("QUESTION_CREATED", "Question"), admin.createQuestion);
 router.put("/questions/:id", requireAuth, requireAdmin, extendUploadTimeout(process.env.UPLOAD_REQUEST_TIMEOUT_MS || 45000), maybeUploadQuestionImages(), audit("QUESTION_UPDATED", "Question"), admin.updateQuestion);
 router.delete("/questions/:id", requireAuth, requireAdmin, audit("QUESTION_DELETED", "Question"), admin.deleteQuestion);
+
+// Practice bank (Studio → Practice bank): overview and free/paid plan settings. Its questions
+// use the question endpoints above with bank: "practice".
+router.get("/practice-bank", requireAuth, requireAdmin, readLimiter(), practiceBank.getPracticeBankSummary);
+router.put("/practice-bank/settings", requireAuth, requireAdmin, audit("PRACTICE_SETTINGS_UPDATED", "AppConfig"), practiceBank.updatePracticeSettings);
 
 // Trash Management
 router.post("/trash/:kind/:id/restore", requireAuth, requireAdmin, validate(schemas.trash), audit("TRASH_RESTORED", "Trash"), admin.restoreTrashItem);

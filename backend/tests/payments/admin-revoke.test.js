@@ -51,6 +51,7 @@ describe("after access is revoked, nothing paid stays open", () => {
 
   test("a practice paper built from paid questions can't be started", async () => {
     const { s, revoke } = await setup();
+    await Question.insertMany(Array.from({ length: 5 }, (_, i) => ({ section: "SUPR", topic: "algebra", difficulty: "medium", prompt: `Premium practice ${i + 1}`, options: ["a", "b", "c", "d"], correctOption: 0, bank: "practice", practiceTier: "paid" })));
     const practice = await s.post("/api/tests/practice", { subject: "all", count: 5, timerMinutes: 10 });
     expect(practice.status).toBe(201);
     await revoke();

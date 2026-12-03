@@ -94,6 +94,10 @@ async function previewImport(req, res, next) {
 
 const commitSchema = z.object({
   testId: objectId.optional().nullable(),
+  // "practice" imports into the separate practice bank (never attached to a test), with one
+  // tier for the whole sheet; it can be changed per question afterwards.
+  bank: z.enum(["mock", "practice"]).default("mock"),
+  practiceTier: z.enum(["free", "paid"]).default("free"),
   questions: z.array(z.record(z.any())).min(1).max(importer.MAX_ROWS),
 }).strict();
 
@@ -101,6 +105,9 @@ const commitSchema = z.object({
 async function commitImport(req, res, next) {
   try {
     const input = commitSchema.parse(req.body || {});
+    if (input.bank === "practice" && input.testId) {
+      return res.status(400).json({ error: "Practice-bank questions can't be added to a test.", code: "IMPORT_INVALID" });
+    }
     const target = await loadTarget(input.testId || null);
     const checked = input.questions.map((q, index) => ({ index, ...importer.validateCells(importer.questionToCells(q)) }));
     const bad = checked.filter((c) => c.errors.length);
@@ -122,6 +129,8 @@ async function commitImport(req, res, next) {
         imageWidths: (question.imageUrls || []).map(() => 0),
         marks: question.marks !== undefined ? question.marks : defaults.marks,
         negativeMarks: question.negativeMarks !== undefined ? question.negativeMarks : defaults.negativeMarks,
+        bank: input.bank,
+        practiceTier: input.practiceTier,
       };
     });
     const saved = await Question.insertMany(docs, { ordered: true });
@@ -135,7 +144,7 @@ async function commitImport(req, res, next) {
     invalidateCatalogCache();
     res.locals.auditEntityId = target ? String(target._id) : "";
     const bySection = docs.reduce((acc, d) => { acc[d.section] += 1; return acc; }, { SUPR: 0, REAP: 0 });
-    return res.status(201).json({ imported: ids.length, bySection, testId: target ? String(target._id) : null, questionIds: ids.map(String) });
+    return res.status(201).json({ imported: ids.length, bySection, bank: input.bank, testId: target ? String(target._id) : null, questionIds: ids.map(String) });
   } catch (err) {
     return sendError(res, err, next);
   }

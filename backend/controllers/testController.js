@@ -5,12 +5,14 @@ const Test = require("../models/Test");
 const User = require("../models/User");
 const Question = require("../models/Question");
 const Attempt = require("../models/Attempt");
-const { canAccessTest, getEntitledSeasonIds, isTestAccessible, lockedQuestionIds } = require("../services/entitlementService");
+const { canAccessTest, getEntitledSeasonIds, hasPaidPracticeAccess, lockedQuestionIds } = require("../services/entitlementService");
 const { getActiveSeason } = require("../services/seasonService");
 const {
   PRACTICE_LIMIT_ERROR,
   createPracticePaper,
   freePracticeLimitReached,
+  getFreePracticeLimit,
+  practicePapersUsed,
   practiceTestView,
   sectionOf,
   shuffleInPlace,
@@ -356,8 +358,10 @@ async function submitQotdAttempt(req, res, next) {
 }
 
 // ---------------------------------------------------------------------------
-// Custom practice: a private, server-built paper drawn only from questions the
-// student can already access. Scored by the same server-authoritative session flow,
+// Custom practice: a private, server-built paper drawn only from the separate practice
+// question bank (Question.bank === "practice"), never from mock-test questions. Free
+// accounts get the bank's free tier and a limited number of papers; paid accounts get
+// both tiers without a limit. Scored by the same server-authoritative session flow,
 // and excluded from ranks and leaderboards.
 // ---------------------------------------------------------------------------
 const PRACTICE_LIST_LIMIT = 30;
@@ -385,19 +389,28 @@ const practiceOptionsSchema = z.object({
 
 const topicKey = (topic) => String(topic || "").trim().toLowerCase();
 
-/** Questions this student may practise: those in live tests they can access. */
+/**
+ * Questions this student may practise: the practice bank's free tier, plus its paid tier for
+ * admins and students with an active entitlement. Mock-test questions are never included.
+ */
 async function practicePool(req, difficulty = "all") {
   const isAdmin = req.auth.role === "admin";
-  const [entitledSeasonIds, activeSeason] = await Promise.all([getEntitledSeasonIds(req.auth), getActiveSeason()]);
-  const liveTests = await Test.find({ status: "live", deletedAt: null }).select("isFree seasonId questionIds").lean();
-  const accessibleIds = new Set();
-  liveTests
-    .filter((test) => isTestAccessible(test, { isAdmin, entitledSeasonIds, activeSeasonId: activeSeason && activeSeason._id }))
-    .forEach((test) => (test.questionIds || []).forEach((id) => accessibleIds.add(String(id))));
-  const filter = { _id: { $in: Array.from(accessibleIds) }, deletedAt: null };
+  const entitledSeasonIds = await getEntitledSeasonIds(req.auth);
+  const paid = hasPaidPracticeAccess({ isAdmin, entitledSeasonIds });
+  const filter = { bank: "practice", deletedAt: null };
+  if (!paid) filter.practiceTier = "free";
   if (difficulty !== "all") filter.difficulty = difficulty;
   const pool = await Question.find(filter).select("_id section topic").lean();
-  return { pool, isAdmin, entitledSeasonIds };
+  // Only says whether locked questions exist, never how many.
+  const paidLocked = !paid && Boolean(await Question.exists({ bank: "practice", practiceTier: "paid", deletedAt: null }));
+  return { pool, isAdmin, entitledSeasonIds, paid, paidLocked };
+}
+
+/** What the student's plan includes, for the practice builder (no question counts). */
+async function practiceAccess(req, { paid, paidLocked }) {
+  if (paid) return { plan: "paid", unlimited: true, paidLocked: false };
+  const [limit, used] = await Promise.all([getFreePracticeLimit(), practicePapersUsed(req.auth.userId)]);
+  return { plan: "free", unlimited: false, freeLimit: limit, used: Math.min(used, limit), remaining: Math.max(0, limit - used), paidLocked };
 }
 
 function filterBySubject(pool, subject) {
@@ -430,7 +443,8 @@ async function listOwnPracticeTests(userId) {
 async function getPracticeOptions(req, res, next) {
   try {
     const { difficulty } = practiceOptionsSchema.parse(req.query || {});
-    const { pool, isAdmin } = await practicePool(req, difficulty);
+    const poolInfo = await practicePool(req, difficulty);
+    const { pool, isAdmin } = poolInfo;
     const sections = { SUPR: 0, REAP: 0 };
     const topics = new Map();
     pool.forEach((question) => {
@@ -461,6 +475,7 @@ async function getPracticeOptions(req, res, next) {
     res.json({
       sizes: PRACTICE_SIZES,
       subjects,
+      access: await practiceAccess(req, poolInfo),
       ...(isAdmin ? { total: pool.length, sections, topics: topicList } : {}),
     });
   } catch (err) {

@@ -49,6 +49,11 @@ const SHOTS = path.join(SHOTS_DIR, "practice");
     ...Array.from({ length: 5 }, (_, i) => ({ section: "REAP", topic: "logic", difficulty: "medium", prompt: `REAP logic ${i + 1}`, options: ["a", "b", "c", "d"], correctOption: 1, marks: 4, negativeMarks: -1 })),
   ]);
   const mock = await Test.create({ title: "UGEE 2026 Mock Test 1", isFree: true, status: "live", seasonId: season._id, sectionDurations: { SUPR: 60, REAP: 120 }, durationMinutes: 180, questionIds: qs.map((q) => q._id) });
+  // Custom practice draws only from the separate practice bank: the same set, as free-tier questions.
+  await Question.insertMany(qs.map((q) => {
+    const { _id, createdAt, updatedAt, __v, ...rest } = q.toObject();
+    return { ...rest, bank: "practice", practiceTier: "free" };
+  }));
   // The set exam date is past (170 days ago): students now prepare for the next one.
   const examDate = new Date(Date.now() - 170 * 24 * 60 * 60 * 1000);
   const nextExam = new Date(examDate.getTime());

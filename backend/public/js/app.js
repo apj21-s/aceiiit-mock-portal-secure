@@ -2600,6 +2600,381 @@
     });
   }
 
+  // ---- Studio → Practice bank: the separate question bank behind custom practice -----------
+  // Free-tier questions are open to every student; premium (paid) ones need the test series.
+  // These questions are never attached to mock tests and never appear in the mock bank.
+  var pbAdmin = {
+    summary: null,
+    list: null,
+    filters: { search: "", section: "all", practiceTier: "all", difficulty: "all", page: 1 },
+    editing: null,
+    message: "",
+    error: "",
+    loading: false,
+  };
+
+  function blankPracticeQuestion() {
+    return { id: "", section: "SUPR", topic: "", difficulty: "medium", practiceTier: "free", prompt: "", passage: "", options: ["", "", "", ""], correctOption: 0, explanation: "", marks: "", negativeMarks: "", imageUrls: [] };
+  }
+
+  function buildAdminPracticeBankHtml() {
+    return '<div class="pb-studio" id="pb-admin-root"><div class="admin-card"><p class="helper-text" aria-busy="true">Loading the practice bank…</p></div></div>';
+  }
+
+  function mountAdminPracticeBank() {
+    var root = document.getElementById("pb-admin-root");
+    if (!root || !store.getPracticeBank) return;
+    // The Studio re-renders on its own data loads: show what we have at once (including an
+    // unsaved editor), then refresh.
+    if (pbAdmin.summary && pbAdmin.list) renderAdminPracticeBank(root);
+    loadPracticeBank(root, true);
+  }
+
+  function loadPracticeBank(root, withSummary) {
+    var f = pbAdmin.filters;
+    pbAdmin.loading = true;
+    return Promise.all([
+      withSummary || !pbAdmin.summary ? store.getPracticeBank() : Promise.resolve(pbAdmin.summary),
+      store.listPracticeBankQuestions({ page: f.page, limit: 20, search: f.search, section: f.section, practiceTier: f.practiceTier, difficulty: f.difficulty }),
+    ]).then(function (results) {
+      pbAdmin.summary = results[0];
+      pbAdmin.list = results[1];
+      pbAdmin.loading = false;
+      var current = document.getElementById("pb-admin-root");
+      if (current) renderAdminPracticeBank(current);
+    }).catch(function (error) {
+      pbAdmin.loading = false;
+      var current = document.getElementById("pb-admin-root") || root;
+      if (current) current.innerHTML = '<div class="admin-card"><p class="helper-text">Couldn\'t load the practice bank: ' + escapeHtml((error && error.message) || "network error") + '</p></div>';
+    });
+  }
+
+  function pbTierChip(tier) {
+    return tier === "paid"
+      ? '<span class="meta-chip pb-tier is-paid">Premium</span>'
+      : '<span class="meta-chip pb-tier">Free</span>';
+  }
+
+  function pbEditorHtml(q) {
+    var options = (q.options && q.options.length ? q.options : ["", "", "", ""]).slice(0, 8);
+    var letters = "ABCDEFGH";
+    return '<form class="pb-editor" data-pb-form novalidate>' +
+      '<h3 class="wn-form-title">' + (q.id ? "Edit practice question" : "New practice question") + '</h3>' +
+      '<div class="grid-two">' +
+      '<div class="field"><label for="pb-section">Section</label><select id="pb-section" data-pb-field="section">' +
+      ["SUPR", "REAP"].map(function (v) { return '<option value="' + v + '"' + (q.section === v ? ' selected' : '') + '>' + v + '</option>'; }).join("") + '</select></div>' +
+      '<div class="field"><label for="pb-topic">Topic</label><input id="pb-topic" data-pb-field="topic" maxlength="80" required value="' + escapeAttribute(q.topic || "") + '" placeholder="e.g. Probability"></div>' +
+      '<div class="field"><label for="pb-difficulty">Difficulty</label><select id="pb-difficulty" data-pb-field="difficulty">' +
+      ["easy", "medium", "hard"].map(function (v) { return '<option value="' + v + '"' + ((q.difficulty || "medium") === v ? ' selected' : '') + '>' + v.charAt(0).toUpperCase() + v.slice(1) + '</option>'; }).join("") + '</select></div>' +
+      '<div class="field"><label for="pb-tier">Access</label><select id="pb-tier" data-pb-field="practiceTier">' +
+      '<option value="free"' + (q.practiceTier !== "paid" ? ' selected' : '') + '>Free (every student)</option>' +
+      '<option value="paid"' + (q.practiceTier === "paid" ? ' selected' : '') + '>Premium (paid students only)</option></select></div>' +
+      '</div>' +
+      '<div class="field"><label for="pb-passage">Passage (optional)</label><textarea id="pb-passage" data-pb-field="passage" rows="2">' + escapeHtml(q.passage || "") + '</textarea></div>' +
+      '<div class="field"><label for="pb-prompt">Question</label><textarea id="pb-prompt" data-pb-field="prompt" rows="3" required>' + escapeHtml(q.prompt || "") + '</textarea></div>' +
+      '<fieldset class="pb-options"><legend>Options (select the correct one)</legend>' +
+      options.map(function (opt, i) {
+        return '<div class="pb-option-row" data-pb-option="' + i + '">' +
+          '<input type="radio" name="pb-correct" value="' + i + '" aria-label="Option ' + letters[i] + ' is correct"' + (Number(q.correctOption) === i ? ' checked' : '') + '>' +
+          '<label class="pb-option-letter" for="pb-opt-' + i + '">' + letters[i] + '</label>' +
+          '<div class="field pb-option-field"><input id="pb-opt-' + i + '" data-pb-opt value="' + escapeAttribute(opt) + '"></div>' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-remove-opt="' + i + '" aria-label="Remove option ' + letters[i] + '"' + (options.length <= 2 ? ' disabled' : '') + '>✕</button>' +
+          '</div>';
+      }).join("") +
+      '<div class="button-row"><button type="button" class="button button-secondary button-compact" data-pb-add-opt' + (options.length >= 8 ? ' disabled' : '') + '>+ Add option</button></div>' +
+      '</fieldset>' +
+      '<div class="field"><label for="pb-explanation">Explanation (shown in the review)</label><textarea id="pb-explanation" data-pb-field="explanation" rows="3">' + escapeHtml(q.explanation || "") + '</textarea></div>' +
+      '<div class="grid-two">' +
+      '<div class="field"><label for="pb-marks">Marks (blank = section default)</label><input id="pb-marks" data-pb-field="marks" inputmode="decimal" value="' + escapeAttribute(q.marks === undefined || q.marks === null ? "" : String(q.marks)) + '"></div>' +
+      '<div class="field"><label for="pb-negative">Negative marks (blank = section default)</label><input id="pb-negative" data-pb-field="negativeMarks" inputmode="decimal" value="' + escapeAttribute(q.negativeMarks === undefined || q.negativeMarks === null ? "" : String(q.negativeMarks)) + '"></div>' +
+      '</div>' +
+      '<div class="field"><label for="pb-images">Image links (one per line, optional)</label><textarea id="pb-images" data-pb-field="imageUrls" rows="2" placeholder="https://…">' + escapeHtml((q.imageUrls || []).join("\n")) + '</textarea></div>' +
+      '<p class="import-message is-error" role="alert" data-pb-form-error></p>' +
+      '<div class="button-row" style="margin-top:12px;">' +
+      '<button type="submit" class="button button-primary">' + (q.id ? "Save changes" : "Add to practice bank") + '</button>' +
+      '<button type="button" class="button button-secondary" data-pb-cancel>Cancel</button>' +
+      '</div>' +
+      '</form>';
+  }
+
+  function renderAdminPracticeBank(root) {
+    var s = pbAdmin.summary || { totals: { total: 0, free: 0, paid: 0 }, bySection: {}, topics: [], settings: { freeSessionLimit: 1 }, papersCreated: 0 };
+    var list = pbAdmin.list || { questions: [], total: 0, page: 1, pages: 1 };
+    var f = pbAdmin.filters;
+    var section = function (key) { var v = s.bySection[key] || { free: 0, paid: 0 }; return v.free + v.paid; };
+    var topicsHtml = s.topics.length
+      ? '<div class="import-table-wrap"><table class="import-table pb-topics"><thead><tr><th scope="col">Section</th><th scope="col">Topic</th><th scope="col">Free</th><th scope="col">Premium</th></tr></thead><tbody>' +
+        s.topics.map(function (t) {
+          var thin = t.free + t.paid < 5;
+          return '<tr' + (thin ? ' class="has-warnings"' : '') + '><td>' + escapeHtml(t.section) + '</td><td>' + escapeHtml(formatTopicName(t.topic)) + (thin ? ' <span class="helper-text">(needs 5+ to be offered)</span>' : '') + '</td><td>' + t.free + '</td><td>' + t.paid + '</td></tr>';
+        }).join("") + '</tbody></table></div>'
+      : '<p class="helper-text">No practice questions yet. Add some below or import a sheet. Until then, students see no subjects in Custom Practice.</p>';
+
+    var rowsHtml = list.questions.length
+      ? '<div class="question-bank list-scroll-card bank-flow-list pb-list">' + list.questions.map(function (q) {
+          return '<div class="studio-compact-row pb-row" data-pb-id="' + escapeAttribute(q.id) + '">' +
+            '<div class="pb-row-prompt rich-text">' + formatRichText(q.prompt) + '</div>' +
+            '<span class="meta-chip">' + escapeHtml(q.section) + '</span>' +
+            '<span class="helper-text">' + escapeHtml(formatTopicName(q.topic || "-")) + '</span>' +
+            '<span class="helper-text">' + escapeHtml(q.difficulty || "medium") + '</span>' +
+            pbTierChip(q.practiceTier) +
+            '<div class="button-row">' +
+            '<button type="button" class="button button-secondary button-compact" data-pb-edit="' + escapeAttribute(q.id) + '">Edit</button>' +
+            '<button type="button" class="button button-secondary button-compact" data-pb-toggle="' + escapeAttribute(q.id) + '" data-pb-to="' + (q.practiceTier === "paid" ? "free" : "paid") + '">' + (q.practiceTier === "paid" ? "Make free" : "Make premium") + '</button>' +
+            '<button type="button" class="button button-danger button-compact" data-pb-delete="' + escapeAttribute(q.id) + '">Delete</button>' +
+            '</div></div>';
+        }).join("") + '</div>'
+      : '<p class="helper-text">No practice questions match these filters.</p>';
+
+    var select = function (id, key, opts) {
+      return '<select id="' + id + '" data-pb-filter="' + key + '">' + opts.map(function (o) {
+        return '<option value="' + o[0] + '"' + (f[key] === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+      }).join("") + '</select>';
+    };
+
+    root.innerHTML =
+      '<section class="admin-card" aria-labelledby="pb-admin-title">' +
+      '<div class="button-row" style="justify-content:space-between;align-items:center;">' +
+      '<p class="section-label" id="pb-admin-title" style="margin:0;">13. Practice Bank</p>' +
+      '<div class="button-row">' +
+      '<button type="button" class="button button-secondary button-compact" data-pb-import>⇪ Import from Excel/CSV</button>' +
+      '<button type="button" class="button button-primary button-compact" data-pb-new>+ New practice question</button>' +
+      '</div></div>' +
+      '<p class="helper-text">Custom Practice draws only from this bank, never from mock-test questions. Free questions are open to every student; premium questions need the test series.</p>' +
+      '<div class="meta-row active-paper-chips">' +
+      '<span class="meta-chip">Total: ' + s.totals.total + '</span>' +
+      '<span class="meta-chip">Free: ' + s.totals.free + '</span>' +
+      '<span class="meta-chip">Premium: ' + s.totals.paid + '</span>' +
+      '<span class="meta-chip">SUPR: ' + section("SUPR") + '</span>' +
+      '<span class="meta-chip">REAP: ' + section("REAP") + '</span>' +
+      '<span class="meta-chip">Practice papers built: ' + (s.papersCreated || 0) + '</span>' +
+      '</div>' +
+      '</section>' +
+
+      '<section class="admin-card" aria-labelledby="pb-plans-title">' +
+      '<p class="section-label" id="pb-plans-title">Free and premium plans</p>' +
+      '<form class="pb-settings" data-pb-settings novalidate>' +
+      '<div class="field"><label for="pb-free-limit">Practice sessions a free account may create (0 = premium only)</label>' +
+      '<input id="pb-free-limit" type="number" min="0" max="1000" step="1" value="' + escapeAttribute(String(s.settings.freeSessionLimit)) + '"></div>' +
+      '<button type="submit" class="button button-secondary">Save</button>' +
+      '</form>' +
+      '<p class="helper-text">Free accounts: free-tier questions only, up to this many sessions (custom, mistake and bookmark practice together). Premium accounts: every question, unlimited sessions.</p>' +
+      '</section>' +
+
+      (pbAdmin.editing ? '<section class="admin-card" aria-label="Practice question editor">' + pbEditorHtml(pbAdmin.editing) + '</section>' : '') +
+
+      '<section class="admin-card" aria-labelledby="pb-list-title">' +
+      '<p class="section-label" id="pb-list-title">Questions (' + list.total + ')</p>' +
+      '<p class="import-message is-success" role="status" data-pb-message>' + escapeHtml(pbAdmin.message) + '</p>' +
+      '<p class="import-message is-error" role="alert" data-pb-error>' + escapeHtml(pbAdmin.error) + '</p>' +
+      '<div class="admin-bank-toolbar pb-toolbar">' +
+      '<div class="field"><label for="pb-search">Search</label><input id="pb-search" data-pb-filter="search" value="' + escapeAttribute(f.search) + '" placeholder="Topic, question text or ID"></div>' +
+      '<div class="field"><label for="pb-filter-section">Section</label>' + select("pb-filter-section", "section", [["all", "All"], ["SUPR", "SUPR"], ["REAP", "REAP"]]) + '</div>' +
+      '<div class="field"><label for="pb-filter-tier">Access</label>' + select("pb-filter-tier", "practiceTier", [["all", "All"], ["free", "Free"], ["paid", "Premium"]]) + '</div>' +
+      '<div class="field"><label for="pb-filter-difficulty">Difficulty</label>' + select("pb-filter-difficulty", "difficulty", [["all", "All"], ["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]]) + '</div>' +
+      '</div>' +
+      rowsHtml +
+      (list.pages > 1
+        ? '<div class="button-row pb-pager"><button type="button" class="button button-secondary button-compact" data-pb-page="-1"' + (list.page <= 1 ? ' disabled' : '') + '>← Previous</button>' +
+          '<span class="helper-text">Page ' + list.page + ' of ' + list.pages + '</span>' +
+          '<button type="button" class="button button-secondary button-compact" data-pb-page="1"' + (list.page >= list.pages ? ' disabled' : '') + '>Next →</button></div>'
+        : '') +
+      '</section>' +
+
+      '<section class="admin-card" aria-labelledby="pb-topics-title">' +
+      '<p class="section-label" id="pb-topics-title">Coverage by topic</p>' +
+      '<p class="helper-text">Students only see a topic once it has at least 5 questions they can use (free students count free questions only).</p>' +
+      topicsHtml +
+      '</section>';
+    renderLatexInElement(root);
+    bindAdminPracticeBank(root);
+  }
+
+  function pbReadEditor(form) {
+    var q = Object.assign({}, pbAdmin.editing);
+    Array.prototype.forEach.call(form.querySelectorAll("[data-pb-field]"), function (el) { q[el.getAttribute("data-pb-field")] = el.value; });
+    q.options = Array.prototype.map.call(form.querySelectorAll("[data-pb-opt]"), function (el) { return el.value; });
+    var picked = form.querySelector("input[name='pb-correct']:checked");
+    q.correctOption = picked ? Number(picked.value) : -1;
+    q.imageUrls = String(q.imageUrls || "").split(/\n+/).map(function (u) { return u.trim(); }).filter(Boolean);
+    return q;
+  }
+
+  function bindAdminPracticeBank(root) {
+    var reload = function (withSummary) { return loadPracticeBank(root, withSummary); };
+    var flash = function (message, error) { pbAdmin.message = message || ""; pbAdmin.error = error || ""; };
+
+    root.querySelector("[data-pb-new]").addEventListener("click", function () {
+      pbAdmin.editing = blankPracticeQuestion();
+      flash("");
+      renderAdminPracticeBank(root);
+      var topic = root.querySelector("#pb-topic");
+      if (topic) topic.focus();
+    });
+    root.querySelector("[data-pb-import]").addEventListener("click", function () {
+      openQuestionImportDialog(null, function () { reload(true); }, { bank: "practice", practiceTier: pbAdmin.filters.practiceTier === "paid" ? "paid" : "free" });
+    });
+
+    root.querySelector("[data-pb-settings]").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var value = Number(root.querySelector("#pb-free-limit").value);
+      if (!Number.isInteger(value) || value < 0 || value > 1000) {
+        flash("", "Enter a whole number from 0 to 1000.");
+        renderAdminPracticeBank(root);
+        return;
+      }
+      Promise.resolve(store.updatePracticeSettings({ freeSessionLimit: value })).then(function () {
+        flash(value === 0 ? "Saved: custom practice is now premium only." : "Saved: free accounts get " + value + (value === 1 ? " practice session." : " practice sessions."));
+        reload(true);
+      }).catch(function (error) {
+        flash("", (error && error.message) || "Couldn't save the setting.");
+        renderAdminPracticeBank(root);
+      });
+    });
+
+    var searchTimer = null;
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-filter]"), function (el) {
+      var key = el.getAttribute("data-pb-filter");
+      el.addEventListener(key === "search" ? "input" : "change", function () {
+        pbAdmin.filters[key] = el.value;
+        pbAdmin.filters.page = 1;
+        if (key === "search") {
+          window.clearTimeout(searchTimer);
+          searchTimer = window.setTimeout(function () {
+            reload(false).then(function () {
+              var input = document.getElementById("pb-search");
+              if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+            });
+          }, 300);
+        } else {
+          reload(false);
+        }
+      });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-page]"), function (btn) {
+      btn.addEventListener("click", function () {
+        pbAdmin.filters.page = Math.max(1, pbAdmin.filters.page + Number(btn.getAttribute("data-pb-page")));
+        reload(false);
+      });
+    });
+
+    var findQuestion = function (id) {
+      return ((pbAdmin.list && pbAdmin.list.questions) || []).filter(function (q) { return q.id === id; })[0] || null;
+    };
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-edit]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var q = findQuestion(btn.getAttribute("data-pb-edit"));
+        if (!q) return;
+        pbAdmin.editing = Object.assign(blankPracticeQuestion(), q, { options: (q.options || []).slice() });
+        flash("");
+        renderAdminPracticeBank(root);
+        var form = root.querySelector("[data-pb-form]");
+        if (form) form.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+      });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-toggle]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var to = btn.getAttribute("data-pb-to");
+        btn.disabled = true;
+        Promise.resolve(store.savePracticeQuestion(btn.getAttribute("data-pb-toggle"), { practiceTier: to })).then(function () {
+          flash(to === "paid" ? "Moved to premium." : "Made free for every student.");
+          reload(true);
+        }).catch(function (error) {
+          btn.disabled = false;
+          flash("", (error && error.message) || "Couldn't change the access.");
+          renderAdminPracticeBank(root);
+        });
+      });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll("[data-pb-delete]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-pb-delete");
+        uiConfirm("Move this practice question to the recycle bin? Students' finished practice papers keep their results.", { title: "Delete practice question", confirmLabel: "Delete", cancelLabel: "Keep", tone: "danger" }).then(function (ok) {
+          if (!ok) return;
+          Promise.resolve(store.deletePracticeQuestion(id)).then(function () {
+            if (pbAdmin.editing && pbAdmin.editing.id === id) pbAdmin.editing = null;
+            flash("Question moved to the recycle bin.");
+            reload(true);
+          }).catch(function (error) {
+            flash("", (error && error.message) || "Couldn't delete the question.");
+            renderAdminPracticeBank(root);
+          });
+        });
+      });
+    });
+
+    var form = root.querySelector("[data-pb-form]");
+    if (!form) return;
+    var formError = form.querySelector("[data-pb-form-error]");
+    // Keep typed values in state so a Studio re-render never loses them.
+    var syncEditor = function () { pbAdmin.editing = pbReadEditor(form); };
+    form.addEventListener("input", syncEditor);
+    form.addEventListener("change", syncEditor);
+    form.querySelector("[data-pb-cancel]").addEventListener("click", function () {
+      pbAdmin.editing = null;
+      renderAdminPracticeBank(root);
+    });
+    form.querySelector("[data-pb-add-opt]").addEventListener("click", function () {
+      var q = pbReadEditor(form);
+      if (q.options.length >= 8) return;
+      q.options.push("");
+      pbAdmin.editing = q;
+      renderAdminPracticeBank(root);
+      var last = root.querySelector("#pb-opt-" + (q.options.length - 1));
+      if (last) last.focus();
+    });
+    Array.prototype.forEach.call(form.querySelectorAll("[data-pb-remove-opt]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var q = pbReadEditor(form);
+        var index = Number(btn.getAttribute("data-pb-remove-opt"));
+        if (q.options.length <= 2) return;
+        q.options.splice(index, 1);
+        if (q.correctOption === index) q.correctOption = -1;
+        else if (q.correctOption > index) q.correctOption -= 1;
+        pbAdmin.editing = q;
+        renderAdminPracticeBank(root);
+      });
+    });
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var q = pbReadEditor(form);
+      var options = q.options.map(function (o) { return o.trim(); });
+      var problem = !q.topic.trim() ? "Add a topic."
+        : !q.prompt.trim() ? "Write the question."
+        : options.filter(Boolean).length < 2 || options.some(function (o) { return !o; }) ? "Fill every option (at least two), or remove the empty ones."
+        : q.correctOption < 0 || q.correctOption >= options.length ? "Select the correct option."
+        : "";
+      if (problem) {
+        formError.textContent = problem;
+        return;
+      }
+      var payload = {
+        section: q.section,
+        topic: q.topic.trim(),
+        difficulty: q.difficulty,
+        practiceTier: q.practiceTier,
+        prompt: q.prompt.trim(),
+        passage: q.passage || "",
+        options: options,
+        correctOption: q.correctOption,
+        explanation: q.explanation || "",
+        imageUrls: q.imageUrls,
+      };
+      if (String(q.marks).trim() !== "") payload.marks = Number(q.marks);
+      if (String(q.negativeMarks).trim() !== "") payload.negativeMarks = Number(q.negativeMarks);
+      var submit = form.querySelector("button[type='submit']");
+      submit.disabled = true;
+      Promise.resolve(store.savePracticeQuestion(q.id || "", payload)).then(function () {
+        flash(q.id ? "Practice question saved." : "Added to the practice bank.");
+        pbAdmin.editing = q.id ? null : Object.assign(blankPracticeQuestion(), { section: q.section, topic: q.topic, difficulty: q.difficulty, practiceTier: q.practiceTier });
+        reload(true);
+      }).catch(function (error) {
+        submit.disabled = false;
+        formError.textContent = (error && error.message) || "Couldn't save the question.";
+      });
+    });
+  }
+
   // ---- Studio → What's New: write, preview live, publish ------------------------------------
   var wnAdmin = { notes: [], editingId: "", draft: null, message: "", error: "" };
 
@@ -2869,8 +3244,11 @@
   // Studio → Import from Excel/CSV. Step 1: template + file (+ which test to add to). Step 2: a
   // preview of every row rendered as students will see it, with the problems per row; nothing is
   // saved until "Import N questions", which saves all the ready rows at once.
-  function openQuestionImportDialog(target, onDone) {
-    var testId = target && target.id ? String(target.id) : "";
+  // options.bank === "practice": import into the separate practice bank (no test), with a
+  // free/paid tier for the whole sheet.
+  function openQuestionImportDialog(target, onDone, options) {
+    var toPractice = Boolean(options && options.bank === "practice");
+    var testId = !toPractice && target && target.id ? String(target.id) : "";
     var hasTest = Boolean(testId) && target.status !== "practice";
     var body =
       '<div class="import-dialog" data-import-dialog>' +
@@ -2891,13 +3269,19 @@
           '<label><input type="radio" name="import-target" value="test" checked> ' + escapeHtml(target.title || "This test") + ' (and the question bank)</label>' +
           '<label><input type="radio" name="import-target" value="bank"> The question bank only</label>' +
           '</fieldset>'
-        : '<p class="helper-text">The questions go to the question bank. Attach them to a test from Questions Studio.</p>') +
+        : toPractice
+          ? '<fieldset class="import-target"><legend>Practice bank tier for these questions</legend>' +
+            '<label><input type="radio" name="import-tier" value="free"' + (options.practiceTier === "paid" ? '' : ' checked') + '> Free (every student)</label>' +
+            '<label><input type="radio" name="import-tier" value="paid"' + (options.practiceTier === "paid" ? ' checked' : '') + '> Premium (paid students only)</label>' +
+            '</fieldset>' +
+            '<p class="helper-text">The questions go to the practice bank only. They are never added to a mock test.</p>'
+          : '<p class="helper-text">The questions go to the question bank. Attach them to a test from Questions Studio.</p>') +
       '<div class="button-row"><button class="button button-primary" type="button" data-import-check>Check sheet</button></div>' +
       '<p class="import-message is-error" role="alert" data-import-error hidden></p>' +
       '</section>' +
       '<div data-import-result></div>' +
       '</div>';
-    var overlay = showAdminModal("Import questions from Excel/CSV", body, true);
+    var overlay = showAdminModal(toPractice ? "Import practice questions from Excel/CSV" : "Import questions from Excel/CSV", body, true);
     if (!overlay) return null;
 
     var fileInput = overlay.querySelector("#import-file");
@@ -3008,8 +3392,12 @@
       statusEl.classList.remove("is-error");
       statusEl.textContent = "";
       try {
-        var done = await store.commitQuestionImport(ready, destination);
-        var where = destination ? " to " + (target.title || "the test") : " to the question bank";
+        var tierInput = overlay.querySelector("input[name='import-tier']:checked");
+        var tier = tierInput ? tierInput.value : "free";
+        var done = await store.commitQuestionImport(ready, destination, toPractice ? { bank: "practice", practiceTier: tier } : null);
+        var where = toPractice
+          ? " to the practice bank (" + (tier === "paid" ? "Premium" : "Free") + ")"
+          : destination ? " to " + (target.title || "the test") : " to the question bank";
         statusEl.textContent = done.imported + (done.imported === 1 ? " question added" : " questions added") + where + " (" + sectionLine(done.bySection) + ").";
         statusEl.classList.add("is-success");
         commitBtn.remove();
@@ -6182,7 +6570,7 @@
       });
     }
     if (user && auth.isAdmin(user)) {
-      [["setup", "Setup & basic info"], ["questions", "Questions Studio"], ["bank", "Question bank"], ["review", "Review & validate"], ["tests", "Existing tests"], ["payments", "User payments"], ["seasons", "Seasons"], ["audit", "Audit logs"], ["materials", "Study materials"], ["mentor", "ACEIIIT Mentor"], ["whatsnew", "What's new"], ["reports", "Student reports"]].forEach(function (tab) {
+      [["setup", "Setup & basic info"], ["questions", "Questions Studio"], ["bank", "Question bank"], ["review", "Review & validate"], ["tests", "Existing tests"], ["payments", "User payments"], ["seasons", "Seasons"], ["audit", "Audit logs"], ["materials", "Study materials"], ["mentor", "ACEIIIT Mentor"], ["whatsnew", "What's new"], ["reports", "Student reports"], ["practicebank", "Practice bank"]].forEach(function (tab) {
         items.push({ group: "Studio", label: tab[1], hint: "Studio", keywords: "admin " + tab[0], run: function () { runtime.adminStudioTab = tab[0]; navigate("admin"); if ((routeParts()[0] || "") === "admin") renderRoute(); } });
       });
     }
@@ -6438,6 +6826,8 @@
       '<div class="generator-card">' +
       '<span class="section-label">CUSTOM PRACTICE SESSION</span>' +
       '<h3 style="margin:4px 0 16px;">Configure Questions & Subject Focus</h3>' +
+      // Filled from the server: free or premium plan, sessions left, locked premium questions.
+      '<div class="practice-plan" id="practice-plan" role="status" aria-live="polite" hidden></div>' +
       '<form id="practice-gen-form" class="generator-form-grid">' +
       // Subjects are filled from the questions this student can actually practise (see below).
       '<div class="field"><label for="prac-subject">Subject Area</label><select id="prac-subject"><option value="all">All subjects</option><option value="SUPR">SUPR – all topics</option><option value="REAP">REAP – all topics</option></select></div>' +
@@ -6555,11 +6945,36 @@
         updateAvailability();
       }
 
+      // Custom practice uses its own question bank: free questions for everyone, premium
+      // questions and unlimited sessions with the test series.
+      function renderPlan(access) {
+        var planEl = document.getElementById("practice-plan");
+        runtime.practiceAccess = access || null;
+        if (!planEl || !access) return;
+        var html;
+        if (access.plan === "paid") {
+          html = '<span class="practice-plan-badge is-paid">PREMIUM</span>' +
+            '<span class="practice-plan-text">Full practice bank, unlimited sessions.</span>';
+        } else {
+          var left = access.freeLimit === 0
+            ? "Custom practice sessions come with the test series."
+            : access.remaining + " of " + access.freeLimit + " free " + (access.freeLimit === 1 ? "session" : "sessions") + " left.";
+          html = '<span class="practice-plan-badge">FREE</span>' +
+            '<span class="practice-plan-text">' + escapeHtml(left) + (access.paidLocked ? " Premium practice questions are locked." : "") + '</span>' +
+            '<button type="button" class="button button-secondary button-compact practice-plan-unlock">Unlock premium practice</button>';
+        }
+        planEl.innerHTML = html;
+        planEl.hidden = false;
+        var unlock = planEl.querySelector(".practice-plan-unlock");
+        if (unlock) unlock.addEventListener("click", function () { openBuySeries(); });
+      }
+
       function load() {
         var difficulty = difficultyEl.value;
         Promise.resolve(store.getPracticeOptions(difficulty)).then(function (data) {
           if (!data || difficultyEl.value !== difficulty || !document.body.contains(subjectEl)) return;
           options = data;
+          renderPlan(data.access);
           renderSubjects();
         }).catch(function () { });
       }
@@ -6613,11 +7028,12 @@
         var timerEl = document.getElementById("prac-timer");
         var timerMinutes = timerEl ? parseInt(timerEl.value, 10) : 30;
         
-        var isPaid = !!user.isPaid;
-        if (!isPaid) {
-          if (practiceTests.length >= 1) {
-            uiConfirm("Would you like to upgrade to the Premium Test Series to unlock unlimited Custom Practice Sessions?", {
-              title: "You have used your 1 free custom practice session",
+        // The server decides (free limit set by admins); this only saves a round trip.
+        var access = runtime.practiceAccess;
+        if (access && access.plan === "free") {
+          if (access.remaining <= 0) {
+            uiConfirm("Upgrade to the Premium Test Series for unlimited custom practice and the full practice question bank.", {
+              title: access.freeLimit === 0 ? "Custom practice is a premium feature" : "You have used your free practice sessions",
               confirmLabel: "See Premium Test Series",
               cancelLabel: "Not now",
               tone: "info"
@@ -18021,6 +18437,8 @@
         activeTabContent = buildAdminWhatsNewHtml();
       } else if (activeTab === "reports") {
         activeTabContent = buildAdminReportsHtml();
+      } else if (activeTab === "practicebank") {
+        activeTabContent = buildAdminPracticeBankHtml();
       }
 
       app.innerHTML = buildShell(
@@ -18063,6 +18481,7 @@
         '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "mentor" ? 'is-active' : '') + '" data-tab="mentor"><span class="studio-step-num">10</span> ACEIIIT Mentor</button>' +
         '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "whatsnew" ? 'is-active' : '') + '" data-tab="whatsnew"><span class="studio-step-num">11</span> What\'s New</button>' +
         '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "reports" ? 'is-active' : '') + '" data-tab="reports"><span class="studio-step-num">12</span> Reports' + (runtime.reportOpenTotal ? ' <span class="studio-step-badge" aria-label="' + runtime.reportOpenTotal + ' open">' + runtime.reportOpenTotal + '</span>' : '') + '</button>' +
+        '<button type="button" class="studio-step-btn js-studio-tab ' + (activeTab === "practicebank" ? 'is-active' : '') + '" data-tab="practicebank"><span class="studio-step-num">13</span> Practice Bank</button>' +
         '</div>' +
 
         '<div class="studio-body">' +
@@ -20083,6 +20502,7 @@
       bindAdminMaterials(user, selectedTestId);
       if (runtime.adminStudioTab === "mentor") mountAdminMentor();
       if (runtime.adminStudioTab === "whatsnew") mountAdminWhatsNew();
+      if (runtime.adminStudioTab === "practicebank") mountAdminPracticeBank();
       if (runtime.adminStudioTab === "reports") {
         mountAdminReports(function (questionId, testId) {
           runtime.adminSelectedTestId = testId;

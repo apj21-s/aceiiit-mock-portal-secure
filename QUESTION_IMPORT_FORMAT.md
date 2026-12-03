@@ -1,6 +1,6 @@
 # Question import format (Excel / CSV)
 
-This is the exact format Studio → **Import from Excel/CSV** accepts (Questions Studio or Question Bank tab). Give this whole file to any AI agent together with your question-paper PDF. It is enough for the agent to produce a file that imports cleanly.
+This is the exact format Studio → **Import from Excel/CSV** accepts (Questions Studio, Question Bank or Practice Bank tab). From the **Practice Bank** tab the questions go to the separate practice bank (used only by Custom Practice, never by mock tests) and you pick one tier for the whole sheet: Free or Premium. You can change a question's tier afterwards. Give this whole file to any AI agent together with your question-paper PDF. It is enough for the agent to produce a file that imports cleanly.
 
 The import never guesses. Each cell becomes the question exactly as written. Every row is checked before anything is saved: required cells, options, the answer letter, image links, and every formula, rendered with KaTeX, the engine students see. Problems are shown per row number. Rows with errors are skipped. Nothing is saved until you press **Import N questions**.
 

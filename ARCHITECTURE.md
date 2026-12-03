@@ -60,6 +60,7 @@ transition is audited.
 | `User` | Account, role, `tokenVersion`, login lockout counters, soft delete |
 | `Season` | Exam season (`draft`/`active`/`archived`), optional commerce `resourceCode` |
 | `Test`, `Question` | Paper definition; soft delete (trash, purged after 30 days); questions in a live test can't be deleted |
+| `Question.bank` | `mock` (default; mock/live tests) or `practice` (the separate practice bank behind Custom Practice, with `practiceTier` `free`/`paid`). Practice-bank questions can't be attached to tests |
 | `AttemptSession` | A running exam: server deadlines, saved answers, exam-token hash, integrity counters. Partial unique index: one active session per user and test |
 | `Attempt` | A finished attempt: score, per-question review snapshot, timing, `submittedReason`, invalidation fields. No stored rank |
 | `IntegrityEvent` | Exam telemetry (tab hidden, fullscreen exit, copy/paste, second tab, takeover …) |
@@ -103,6 +104,12 @@ start ──▶ paper ──▶ autosave (PUT answers, increasing seq) ──▶
 - **Ranks** are computed on read with count queries (ties: server duration, then submit
   time), cached 15 s per test and invalidated on submit. Practice and invalidated attempts
   are excluded.
+- **Custom practice** builds a private `Test` (`status: "practice"`) only from the practice
+  bank: free accounts get the free tier and `AppConfig.practice.freeSessionLimit` papers
+  (default 1; 0 = premium only), entitled accounts get both tiers with no limit. Paid-tier
+  practice questions are in `lockedQuestionIds` for unentitled users, so papers and reviews
+  lock again when access ends. Admins manage it in Studio → Practice Bank
+  (`/api/admin/practice-bank`, question endpoints with `bank: "practice"`).
 
 ## Performance Intelligence (optional AI)
 

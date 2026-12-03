@@ -357,15 +357,17 @@ describe("rank and percentile on read", () => {
 });
 
 describe("custom practice (server-built, server-scored)", () => {
-  // Students build papers of 5+ questions, so the free test gets three more SUPR questions here.
+  // Custom practice draws from the separate practice bank. Students build papers of 5+
+  // questions, so the fixture's questions plus three more SUPR ones become free-tier
+  // practice-bank questions here (same ids, so the scoring checks below still hold).
   async function practiceBank() {
     const fixture = await setupFreeTest();
-    const extra = await Question.insertMany(Array.from({ length: 3 }, (_, i) => ({ section: "SUPR", topic: "extra", difficulty: "medium", prompt: `Extra SUPR ${i + 1}`, options: ["a", "b", "c", "d"], correctOption: 0, marks: 4, negativeMarks: -1 })));
-    await createTest({ isFree: true, questions: extra });
+    await Question.insertMany(Array.from({ length: 3 }, (_, i) => ({ section: "SUPR", topic: "extra", difficulty: "medium", prompt: `Extra SUPR ${i + 1}`, options: ["a", "b", "c", "d"], correctOption: 0, marks: 4, negativeMarks: -1 })));
+    await Question.updateMany({}, { $set: { bank: "practice", practiceTier: "free" } });
     return fixture;
   }
 
-  test("practice is built from accessible questions, scored with negative marking, and unranked", async () => {
+  test("practice is built from the practice bank, scored with negative marking, and unranked", async () => {
     await createUser();
     const { ids } = await practiceBank();
     const client = await loginClient(app, "student1@test.local");

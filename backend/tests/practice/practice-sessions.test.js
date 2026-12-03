@@ -24,13 +24,15 @@ afterAll(async () => {
   await stopDb();
 });
 
-const q = (section, topic, difficulty = "medium") => ({
+// Practice draws from the separate practice bank only.
+const q = (section, topic, difficulty = "medium", practiceTier = "free") => ({
   section, topic, difficulty, prompt: `${section} ${topic}`, options: ["a", "b", "c", "d"], correctOption: 0, marks: 4, negativeMarks: -1,
+  bank: "practice", practiceTier,
 });
 const times = (n, make) => Array.from({ length: n }, (_, i) => make(i));
 
 /**
- * A live free test: SUPR has 5 "basic physics" (one written "Basic Physics", one hard) and 5
+ * The practice bank (free tier): SUPR has 5 "basic physics" (one written "Basic Physics", one hard) and 5
  * "algebra"; REAP has 5 "logic" (one easy) and 2 "puzzles" (too few to practise on their own).
  */
 async function setup({ paid = false } = {}) {
@@ -41,7 +43,7 @@ async function setup({ paid = false } = {}) {
     ...times(4, () => q("REAP", "logic")), q("REAP", "logic", "easy"),
     ...times(2, () => q("REAP", "puzzles")),
   ]);
-  const test = await createTest({ isFree: true, questions });
+  const test = await createTest({ isFree: true });
   if (paid) await grantEntitlementFor(user, test.seasonId);
   const client = await loginClient(app, "student1@test.local");
   return { client, questions };
@@ -50,8 +52,8 @@ async function setup({ paid = false } = {}) {
 /** Exactly 5 SUPR + 5 REAP, so a 10-question paper uses all of them (deterministic split). */
 async function setupBalanced() {
   const user = await createUser();
-  const questions = await Question.insertMany([...times(5, () => q("SUPR", "algebra")), ...times(5, () => q("REAP", "logic"))]);
-  const test = await createTest({ isFree: true, questions });
+  await Question.insertMany([...times(5, () => q("SUPR", "algebra")), ...times(5, () => q("REAP", "logic"))]);
+  const test = await createTest({ isFree: true });
   await grantEntitlementFor(user, test.seasonId);
   return { client: await loginClient(app, "student1@test.local") };
 }
