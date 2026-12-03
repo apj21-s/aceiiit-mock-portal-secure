@@ -13423,16 +13423,16 @@
       var isCorrectOption = Number(review.correctOption) === optionIndex;
       var isSelectedOption = review.selectedOption !== null && review.selectedOption !== undefined && Number(review.selectedOption) === optionIndex;
 
-      var badgeHtml = "";
+      var tagText = "";
       if (isCorrectOption && isSelectedOption) {
         classes.push("is-selected-correct");
-        badgeHtml = '<span class="option-badge is-correct-choice" aria-label="Your answer, correct"><span aria-hidden="true">✓</span> Your Answer (Correct)</span>';
+        tagText = "Your answer \u00b7 correct";
       } else if (isCorrectOption) {
         classes.push("is-correct");
-        badgeHtml = '<span class="option-badge is-correct-answer" aria-label="Correct answer"><span aria-hidden="true">✓</span> Correct Answer</span>';
+        tagText = "Answer";
       } else if (isSelectedOption) {
         classes.push("is-selected-wrong");
-        badgeHtml = '<span class="option-badge is-wrong-choice" aria-label="Your answer, incorrect"><span aria-hidden="true">✕</span> Your Answer (Incorrect)</span>';
+        tagText = "Your answer";
       }
 
       var letter = String.fromCharCode(65 + optionIndex);
@@ -13442,8 +13442,8 @@
         '<span class="analysis-option-index">' + letter + '</span>' +
         '<div class="analysis-option-content">' +
         '<div class="rich-text">' + formatRichText(text || "") + '</div>' +
-        (badgeHtml ? '<div class="analysis-option-badge-wrap">' + badgeHtml + '</div>' : "") +
         '</div>' +
+        (tagText ? '<span class="analysis-option-tag">' + tagText + '</span>' : "") +
         '</li>'
       );
     }
@@ -13457,35 +13457,30 @@
         var statusLabel = isCorrect
           ? '<span class="answer-chip correct" aria-label="Status: Correct answer"><span aria-hidden="true">✓</span> Correct (+' + escapeHtml(String(review.marks || 0)) + ')</span>'
           : isWrong
-            ? '<span class="answer-chip incorrect" aria-label="Status: Incorrect answer"><span aria-hidden="true">✕</span> Incorrect (-' + escapeHtml(String(review.negativeMarks || 0)) + ')</span>'
+            ? '<span class="answer-chip incorrect" aria-label="Status: Incorrect answer"><span aria-hidden="true">✕</span> Incorrect (\u2212' + escapeHtml(String(Math.abs(Number(review.negativeMarks || 0)))) + ')</span>'
             : '<span class="answer-chip neutral" aria-label="Status: Unanswered"><span aria-hidden="true">—</span> Unanswered (0)</span>';
 
-        var selectedLetter = (review.selectedOption !== null && review.selectedOption !== undefined && review.selectedOption !== "")
-          ? "Option " + String.fromCharCode(65 + Number(review.selectedOption))
-          : "Unanswered";
-        var correctLetter = "Option " + String.fromCharCode(65 + Number(review.correctOption || 0));
-
-        var responseSummaryHtml = "";
+        var hasSelection = review.selectedOption !== null && review.selectedOption !== undefined && review.selectedOption !== "";
+        var selectedLetter = hasSelection ? String.fromCharCode(65 + Number(review.selectedOption)) : "";
+        var correctLetter = String.fromCharCode(65 + Number(review.correctOption || 0));
+        var keyParts = [];
         if (isCorrect) {
-          responseSummaryHtml =
-            '<div class="response-summary-banner is-correct">' +
-            '<div><strong>Your Answer:</strong> ' + selectedLetter + ' <span class="summary-tag correct" aria-hidden="true">✓ Correct</span></div>' +
-            '<div><strong>Marks Awarded:</strong> +' + escapeHtml(String(review.marks || 0)) + '</div>' +
-            '</div>';
-        } else if (isWrong) {
-          responseSummaryHtml =
-            '<div class="response-summary-banner is-wrong">' +
-            '<div><strong>Your Answer:</strong> ' + selectedLetter + ' <span class="summary-tag wrong" aria-hidden="true">✕ Incorrect</span></div>' +
-            '<div><strong>Correct Answer:</strong> ' + correctLetter + '</div>' +
-            '<div><strong>Penalty:</strong> -' + escapeHtml(String(review.negativeMarks || 0)) + '</div>' +
-            '</div>';
+          keyParts.push('You picked ' + selectedLetter);
+          keyParts.push('<span class="key-good">Correct</span>');
+        } else if (hasSelection) {
+          keyParts.push('You picked <span class="key-bad">' + selectedLetter + '</span>');
+          keyParts.push('Answer <strong>' + correctLetter + '</strong>');
         } else {
-          responseSummaryHtml =
-            '<div class="response-summary-banner is-neutral">' +
-            '<div><strong>Your Answer:</strong> Unanswered</div>' +
-            '<div><strong>Correct Answer:</strong> ' + correctLetter + '</div>' +
-            '</div>';
+          keyParts.push('Not answered');
+          keyParts.push('Answer <strong>' + correctLetter + '</strong>');
         }
+        if (Number(review.timeSpent) > 0) keyParts.push(escapeHtml(formatDurationShort(review.timeSpent)));
+        if (isCorrect && review.marks !== undefined && review.marks !== null) {
+          keyParts.push('+' + escapeHtml(String(review.marks)));
+        } else if (isWrong && review.negativeMarks !== undefined && review.negativeMarks !== null) {
+          keyParts.push(Number(review.negativeMarks) ? '\u2212' + escapeHtml(String(Math.abs(Number(review.negativeMarks)))) : '0');
+        }
+        var responseSummaryHtml = '<div class="analysis-review-key">' + keyParts.join(' <span class="key-sep" aria-hidden="true">\u00b7</span> ') + '</div>';
 
         var passageHtml = !review.passage
           ? ''
@@ -13494,11 +13489,9 @@
             : '<div class="analysis-review-lead rich-text">' + formatRichText(review.passage) + '</div>';
 
         var explanationHtml = review.explanation
-          ? '<div class="analysis-explanation-card">' +
-          '<div class="analysis-explanation-head">' +
-          '<h5 class="analysis-explanation-title"><span aria-hidden="true">💡</span> Solution & Explanation</h5>' +
-          '</div>' +
-          '<div class="rich-text analysis-explanation-body">' + formatRichText(review.explanation) + '</div>' +
+          ? '<div class="analysis-solution">' +
+          '<h5 class="analysis-solution-label">Solution</h5>' +
+          '<div class="rich-text analysis-solution-body">' + formatRichText(review.explanation) + '</div>' +
           '</div>'
           : '';
 
@@ -13535,7 +13528,6 @@
           '</div>' +
           '<div class="analysis-review-badges">' +
           statusLabel +
-          '<span class="analysis-pill" aria-label="Time spent: ' + formatTime(Number(review.timeSpent || 0)) + '">⏱ ' + escapeHtml(formatTime(Number(review.timeSpent || 0))) + '</span>' +
           '<button class="' + bookmarkBtnClass + ' review-save" data-qid="' + escapeAttribute(reviewQuestionId) + '" data-qpayload="' + encodeURIComponent(JSON.stringify(bookmarkDataPayload)) + '" aria-label="Bookmark this question">' + bookmarkBtnContent + '</button>' +
           '</div>' +
           '</div>' +
