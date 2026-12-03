@@ -22050,6 +22050,15 @@
     }
     syncAndRenderCurrentRoute({ navigation: true });
   }
+  // The name was changed in another tab: show it here too (never mid-exam).
+  window.addEventListener("aceiiit:session-user", function () {
+    if (isExamLikeRoute(routeParts()[0] || "")) return;
+    try {
+      renderRoute();
+    } catch (error) {
+      console.error("AceIIIT render error:", error);
+    }
+  });
   window.addEventListener("focus", function () {
     updateKeepAliveState();
     var parts = routeParts();
