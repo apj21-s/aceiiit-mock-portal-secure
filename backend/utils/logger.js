@@ -36,4 +36,33 @@ function errorSummary(err) {
   };
 }
 
-module.exports = { logger, REDACT_PATHS, errorSummary };
+// Query parameters whose values are credentials: one-time email-link tokens, OAuth codes/state
+// and identity tokens. Their values never reach logs; every other parameter is kept as sent.
+const SENSITIVE_QUERY_PARAMS = new Set(["token", "code", "state", "credential", "id_token", "access_token", "refresh_token"]);
+
+/**
+ * Returns the URL with the values of sensitive query parameters replaced by [REDACTED].
+ * The path and all other parameters are left byte-for-byte unchanged.
+ */
+function redactUrl(url) {
+  const raw = String(url == null ? "" : url);
+  const q = raw.indexOf("?");
+  if (q === -1) return raw;
+  const query = raw.slice(q + 1);
+  const redacted = query.split("&").map((pair) => {
+    const eq = pair.indexOf("=");
+    const rawKey = eq === -1 ? pair : pair.slice(0, eq);
+    let key = rawKey;
+    try {
+      key = decodeURIComponent(rawKey.replace(/\+/g, " "));
+    } catch (_err) {
+      // Malformed escape: match on the raw key.
+    }
+    key = key.trim().toLowerCase().replace(/\[\]$/, "");
+    if (eq === -1 || !SENSITIVE_QUERY_PARAMS.has(key)) return pair;
+    return `${rawKey}=[REDACTED]`;
+  });
+  return `${raw.slice(0, q)}?${redacted.join("&")}`;
+}
+
+module.exports = { logger, REDACT_PATHS, SENSITIVE_QUERY_PARAMS, errorSummary, redactUrl };

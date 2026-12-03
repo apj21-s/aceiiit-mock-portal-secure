@@ -1,5 +1,7 @@
 // Optional error monitoring: enabled only when SENTRY_DSN is set. Never sends request
-// bodies, cookies or auth headers.
+// bodies, cookies, auth headers or credential query parameters (email-link tokens, OAuth codes).
+const { redactUrl } = require("./logger");
+
 let Sentry = null;
 
 function initSentry() {
@@ -15,6 +17,12 @@ function initSentry() {
       if (event.request) {
         delete event.request.cookies;
         delete event.request.data;
+        if (event.request.url) event.request.url = redactUrl(event.request.url);
+        if (typeof event.request.query_string === "string") {
+          event.request.query_string = redactUrl(`?${event.request.query_string}`).slice(1);
+        } else if (event.request.query_string) {
+          delete event.request.query_string;
+        }
         if (event.request.headers) {
           ["authorization", "cookie", "x-internal-api-secret", "x-exam-token", "x-csrf-token"].forEach((h) => delete event.request.headers[h]);
         }

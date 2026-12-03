@@ -12,7 +12,7 @@ const { ensureCsrfCookie, requireCsrf } = require("./middleware/csrf");
 const { requireDbReady } = require("./middleware/dbReady");
 const { errorHandler, notFound } = require("./middleware/error");
 const { requestTimeout } = require("./middleware/timeout");
-const { logger } = require("./utils/logger");
+const { logger, redactUrl } = require("./utils/logger");
 const { getDbStatus } = require("./config/db");
 
 // Builds the Express application without listening or starting background jobs.
@@ -70,7 +70,8 @@ function createApp() {
     },
     autoLogging: { ignore: (req) => req.url === "/health" || req.url.startsWith("/vendor/") || /\.(js|css|svg|png|jpe?g|woff2?|ico)(\?|$)/.test(req.url) },
     serializers: {
-      req: (req) => ({ id: req.id, method: req.method, url: req.url }),
+      // Email-link tokens and OAuth codes travel in query strings: never log their values.
+      req: (req) => ({ id: req.id, method: req.method, url: redactUrl(req.url) }),
       res: (res) => ({ statusCode: res.statusCode }),
     },
   }));

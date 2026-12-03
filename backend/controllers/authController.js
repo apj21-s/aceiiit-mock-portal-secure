@@ -310,9 +310,19 @@ async function findUsableToken(rawToken, purpose) {
   return tokenDoc;
 }
 
+// Email-link tokens arrive in the JSON body (POST, keeps them out of URLs and request logs) or,
+// for older cached front-ends, in the query string (GET).
+function tokenFromRequest(req) {
+  if (req.method === "POST") {
+    const value = req.body && req.body.token;
+    return typeof value === "string" ? value.trim() : "";
+  }
+  return String(req.query.token || "").trim();
+}
+
 async function verifyActivationToken(req, res, next) {
   try {
-    const rawToken = String(req.query.token || "").trim();
+    const rawToken = tokenFromRequest(req);
     if (!rawToken) {
       return res.status(400).json({ error: "Activation token is missing." });
     }
@@ -407,7 +417,7 @@ async function requestPasswordReset(req, res, next) {
 
 async function verifyResetToken(req, res, next) {
   try {
-    const rawToken = String(req.query.token || "").trim();
+    const rawToken = tokenFromRequest(req);
     if (!rawToken) {
       return res.status(400).json({ error: "Reset token is missing." });
     }
