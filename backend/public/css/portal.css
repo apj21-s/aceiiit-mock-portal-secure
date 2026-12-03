@@ -19829,7 +19829,10 @@ body .support-chat-button.js-mentor-toggle.is-entering .support-chat-copy { anim
 /* The graduation cap toss (entrance, every 40s while resting, and when the score went up).
    1.8s: crouch, throw, two tumbling spins up high with a gold trail, Ace's eyes follow it
    with a "wow", the catch squashes Ace and the sparkles flash. A score-up toss
-   (.is-celebrating) adds a confetti burst at the top. */
+   (.is-celebrating) adds a confetti burst at the top.
+   The flight runs linear and is sampled every 2%: a per-segment easing would stall the cap at
+   each keyframe. That gives a true arc, a steady spin and a smooth flip; only the crouch and
+   the catch carry their own easing. */
 .js-mentor-toggle.is-tricking { --toss-delay: 0ms; }
 .js-mentor-toggle.is-entering { --toss-delay: calc(700ms + var(--ace-enter-t, 0ms)); }
 .ace-cap-toss { transform-origin: 32px 15.5px; }
@@ -19843,9 +19846,9 @@ body .support-chat-button.js-mentor-toggle.is-entering .support-chat-copy { anim
 .ace-bit:nth-child(3n + 2) { fill: #a82428; }
 .ace-bit:nth-child(3n) { fill: #fff3c4; }
 
-.js-mentor-toggle:is(.is-tricking, .is-entering) .ace-cap-toss { animation: ace-cap-toss 1800ms var(--toss-delay) cubic-bezier(0.33, 0.6, 0.4, 1) both; }
-.js-mentor-toggle:is(.is-tricking, .is-entering) .ace-trail.is-t1 { animation: ace-cap-toss 1800ms calc(var(--toss-delay) + 55ms) cubic-bezier(0.33, 0.6, 0.4, 1) both, ace-trail-fade 1800ms calc(var(--toss-delay) + 55ms) linear both; }
-.js-mentor-toggle:is(.is-tricking, .is-entering) .ace-trail.is-t2 { animation: ace-cap-toss 1800ms calc(var(--toss-delay) + 110ms) cubic-bezier(0.33, 0.6, 0.4, 1) both, ace-trail-fade 1800ms calc(var(--toss-delay) + 110ms) linear both; }
+.js-mentor-toggle:is(.is-tricking, .is-entering) .ace-cap-toss { animation: ace-cap-toss 1800ms var(--toss-delay) linear both; }
+.js-mentor-toggle:is(.is-tricking, .is-entering) .ace-trail.is-t1 { animation: ace-cap-toss 1800ms calc(var(--toss-delay) + 55ms) linear both, ace-trail-fade 1800ms calc(var(--toss-delay) + 55ms) linear both; }
+.js-mentor-toggle:is(.is-tricking, .is-entering) .ace-trail.is-t2 { animation: ace-cap-toss 1800ms calc(var(--toss-delay) + 110ms) linear both, ace-trail-fade 1800ms calc(var(--toss-delay) + 110ms) linear both; }
 .js-mentor-toggle:is(.is-tricking, .is-entering) .ace-figure { animation: ace-toss-body 1800ms var(--toss-delay) ease-out both; }
 .js-mentor-toggle:is(.is-tricking, .is-entering) .ace-pupils { animation: ace-toss-look 1800ms var(--toss-delay) ease-in-out both; }
 .js-mentor-toggle:is(.is-tricking, .is-entering) .ace-smile { animation: ace-toss-smile 2900ms var(--toss-delay) linear both; }
@@ -20090,17 +20093,44 @@ body .support-chat-button.js-mentor-toggle:hover .support-chat-copy {
 }
 
 @keyframes ace-cap-toss {
-  0% { transform: none; }
-  12% { transform: translate(0, 3px) rotate(4deg) scale(1.04, 0.92); }
-  22% { transform: translate(-2px, -24px) rotate(-90deg) scale(1.05, 0.35); }
-  34% { transform: translate(-3px, -54px) rotate(-250deg) scale(1.2, 1); }
-  42% { transform: translate(1px, -66px) rotate(-360deg) scale(1.3, 0.3); }
-  50% { transform: translate(3px, -68px) rotate(-430deg) scale(1.32, 1); }
-  60% { transform: translate(4px, -54px) rotate(-540deg) scale(1.2, 0.35); }
-  72% { transform: translate(2px, -24px) rotate(-660deg) scale(1.06, 1); }
-  80% { transform: translate(0, 3px) rotate(-724deg) scale(1.1, 0.85); }
-  87% { transform: translate(0, -3px) rotate(-718deg); }
-  93%, 100% { transform: rotate(-720deg); }
+  0% { transform: none; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); }
+  12% { transform: translate(0, 3px) rotate(4deg) scale(1.04, 0.92); animation-timing-function: linear; }
+  14% { transform: translate(-0.64px, -5.11px) rotate(-17.41deg) scale(1.03, 0.97); }
+  16% { transform: translate(-1.26px, -12.72px) rotate(-38.82deg) scale(1.06, 0.85); }
+  18% { transform: translate(-1.84px, -19.85px) rotate(-60.24deg) scale(1.08, 0.67); }
+  20% { transform: translate(-2.36px, -26.48px) rotate(-81.65deg) scale(1.11, 0.49); }
+  22% { transform: translate(-2.79px, -32.62px) rotate(-103.06deg) scale(1.13, 0.37); }
+  24% { transform: translate(-3.13px, -38.27px) rotate(-124.47deg) scale(1.16, 0.35); }
+  26% { transform: translate(-3.37px, -43.43px) rotate(-145.88deg) scale(1.18, 0.46); }
+  28% { transform: translate(-3.49px, -48.1px) rotate(-167.29deg) scale(1.2, 0.67); }
+  30% { transform: translate(-3.49px, -52.28px) rotate(-188.71deg) scale(1.22, 0.91); }
+  32% { transform: translate(-3.37px, -55.96px) rotate(-210.12deg) scale(1.24, 1.13); }
+  34% { transform: translate(-3.13px, -59.16px) rotate(-231.53deg) scale(1.26, 1.25); }
+  36% { transform: translate(-2.79px, -61.86px) rotate(-252.94deg) scale(1.27, 1.24); }
+  38% { transform: translate(-2.36px, -64.07px) rotate(-274.35deg) scale(1.28, 1.1); }
+  40% { transform: translate(-1.84px, -65.79px) rotate(-295.76deg) scale(1.29, 0.88); }
+  42% { transform: translate(-1.26px, -67.02px) rotate(-317.18deg) scale(1.29, 0.64); }
+  44% { transform: translate(-0.64px, -67.75px) rotate(-338.59deg) scale(1.3, 0.46); }
+  46% { transform: translate(0px, -68px) rotate(-360deg) scale(1.3, 0.39); }
+  48% { transform: translate(0.64px, -67.75px) rotate(-381.41deg) scale(1.3, 0.46); }
+  50% { transform: translate(1.26px, -67.02px) rotate(-402.82deg) scale(1.29, 0.64); }
+  52% { transform: translate(1.84px, -65.79px) rotate(-424.24deg) scale(1.29, 0.88); }
+  54% { transform: translate(2.36px, -64.07px) rotate(-445.65deg) scale(1.28, 1.1); }
+  56% { transform: translate(2.79px, -61.86px) rotate(-467.06deg) scale(1.27, 1.24); }
+  58% { transform: translate(3.13px, -59.16px) rotate(-488.47deg) scale(1.26, 1.25); }
+  60% { transform: translate(3.37px, -55.96px) rotate(-509.88deg) scale(1.24, 1.13); }
+  62% { transform: translate(3.49px, -52.28px) rotate(-531.29deg) scale(1.22, 0.91); }
+  64% { transform: translate(3.49px, -48.1px) rotate(-552.71deg) scale(1.2, 0.67); }
+  66% { transform: translate(3.37px, -43.43px) rotate(-574.12deg) scale(1.18, 0.46); }
+  68% { transform: translate(3.13px, -38.27px) rotate(-595.53deg) scale(1.16, 0.35); }
+  70% { transform: translate(2.79px, -32.62px) rotate(-616.94deg) scale(1.13, 0.37); }
+  72% { transform: translate(2.36px, -26.48px) rotate(-638.35deg) scale(1.11, 0.49); }
+  74% { transform: translate(1.84px, -19.85px) rotate(-659.76deg) scale(1.08, 0.67); }
+  76% { transform: translate(1.26px, -12.72px) rotate(-681.18deg) scale(1.06, 0.85); }
+  78% { transform: translate(0.64px, -5.11px) rotate(-702.59deg) scale(1.03, 0.97); }
+  80% { transform: translate(0, 3px) rotate(-724deg) scale(1.1, 0.85); animation-timing-function: cubic-bezier(0.3, 0.7, 0.4, 1); }
+  88% { transform: translate(0, -2.5px) rotate(-718deg) scale(0.98, 1.03); animation-timing-function: ease-in-out; }
+  95%, 100% { transform: rotate(-720deg); }
 }
 
 @keyframes ace-trail-fade {
