@@ -2922,7 +2922,8 @@
   function hasBookmark(userId, questionId) {
     if (!questionId || !bmEnsure(userId)) return false;
     var key = String(questionId);
-    return bmView(String(userId)).some(function (b) { return b.questionId === key; });
+    // A save the server refused is kept via import under "legacy:<qid>": still the same question.
+    return bmView(String(userId)).some(function (b) { return b.questionId === key || b.questionId === "legacy:" + key; });
   }
 
   /**
@@ -2965,6 +2966,7 @@
       }
     }
     var idx = key ? bmFind(bm.items, { questionId: key }) : -1;
+    if (idx === -1 && key) idx = bmFind(bm.items, { questionId: "legacy:" + key });
     if (idx !== -1) deleteBookmark(userId, bm.items[idx].id).catch(function () {});
     else bmNotify();
     return true;

@@ -1591,6 +1591,12 @@
     }, 2600);
   }
 
+  // Student pages have no Studio chip: the same messages show as a small toast there.
+  window.showSaveChip = function (message, stateName) {
+    if (document.querySelector(".studio-save-chip")) showSaveChip(message, stateName);
+    else showUndoToast(message);
+  };
+
   // The loader SVG animates with SMIL, which CSS can't pause, so reduced-motion users get
   // the static mark. The timestamp restarts the animation on every show.
   function loaderSrc(ts) {
@@ -1780,6 +1786,9 @@
   var uiDialogState = { queue: [], active: null, seq: 0, keyed: {} };
 
   // The round "X" close button used by custom modals (planner, admin pop-ups).
+  // Review "Save" button icons (filled = saved).
+  var REVIEW_SAVE_ICON_FILLED = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:text-bottom;"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
+  var REVIEW_SAVE_ICON_EMPTY = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:text-bottom;"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
   var MODAL_CLOSE_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
 
   var UI_DIALOG_ICONS = {
@@ -6227,6 +6236,20 @@
       var test = store.getTestById(a.testId);
       items.push({ group: "Your results", label: (test && test.title) || "Mock test", hint: (a.resultsPending ? "results pending" : a.result ? "score " + formatMarks(Number(a.result.score || 0)) : "") + " · " + formatDateOnly(a.submittedAt), keywords: "result report attempt", run: function () { navigate("results/" + a.id); } });
     });
+    if (user && store.listBookmarks) {
+      store.listBookmarks(user.id).forEach(function (b) {
+        var s = b.snapshot || {};
+        var text = bmxPlain(s.prompt || s.passage || "");
+        items.push({
+          group: "Bookmarks",
+          label: text.slice(0, 90) || "Saved question",
+          hint: [String(s.section || "").toUpperCase(), s.topic].filter(Boolean).join(" · "),
+          keywords: [text.slice(0, 400), s.topic, (b.sources || []).map(function (src) { return src.testTitle || ""; }).join(" "), b.note, (b.reasons || []).map(bmxReasonLabel).join(" "), (b.collections || []).join(" ")].join(" "),
+          noFuzzy: true,
+          run: function () { navigate("resources/bookmarks/" + encodeURIComponent(b.id)); }
+        });
+      });
+    }
     if (user && auth.isAdmin(user)) {
       [["setup", "Setup & basic info"], ["questions", "Questions Studio"], ["bank", "Question bank"], ["review", "Review & validate"], ["tests", "Existing tests"], ["payments", "User payments"], ["seasons", "Seasons"], ["audit", "Audit logs"], ["materials", "Study materials"], ["mentor", "ACEIIIT Mentor"], ["whatsnew", "What's new"], ["reports", "Student reports"]].forEach(function (tab) {
         items.push({ group: "Studio", label: tab[1], hint: "Studio", keywords: "admin " + tab[0], run: function () { runtime.adminStudioTab = tab[0]; navigate("admin"); if ((routeParts()[0] || "") === "admin") renderRoute(); } });
@@ -6249,7 +6272,7 @@
     }
     var i = 0;
     for (var c = 0; c < label.length && i < q.length; c += 1) if (label[c] === q[i]) i += 1;
-    return i === q.length ? 10 : 0;
+    return i === q.length && !item.noFuzzy ? 10 : 0;
   }
 
   var quickSearchCleanup = null;
@@ -6264,7 +6287,7 @@
     overlay.innerHTML =
       '<div class="qs-panel" role="dialog" aria-modal="true" aria-label="Quick search">' +
       '<div class="qs-input-row">' + QUICK_SEARCH_ICON +
-      '<input class="qs-input" type="text" role="combobox" aria-expanded="true" aria-controls="qs-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search pages, tests, results…" aria-label="Search">' +
+      '<input class="qs-input" type="text" role="combobox" aria-expanded="true" aria-controls="qs-list" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search pages, tests, results, bookmarks…" aria-label="Search">' +
       '<kbd class="qs-esc">Esc</kbd></div>' +
       '<ul class="qs-list" id="qs-list" role="listbox" aria-label="Results"></ul>' +
       '<p class="qs-foot" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</p>' +
@@ -6287,11 +6310,11 @@
     function paint() {
       var q = input.value;
       shown = all.map(function (item) { return { item: item, score: quickSearchScore(item, q) }; })
-        .filter(function (x) { return x.score > 0; })
+        .filter(function (x) { return x.score > 0 && (q.trim() || x.item.group !== "Bookmarks"); })
         .sort(function (a, b) { return b.score - a.score; })
         .slice(0, q.trim() ? 12 : 40)
         .map(function (x) { return x.item; });
-      if (!q.trim()) shown.sort(function (a, b) { return ["Pages", "Tests", "Your results", "Studio"].indexOf(a.group) - ["Pages", "Tests", "Your results", "Studio"].indexOf(b.group); });
+      if (!q.trim()) shown.sort(function (a, b) { return ["Pages", "Tests", "Your results", "Bookmarks", "Studio"].indexOf(a.group) - ["Pages", "Tests", "Your results", "Bookmarks", "Studio"].indexOf(b.group); });
       active = Math.min(active, Math.max(0, shown.length - 1));
       var lastGroup = "";
       list.innerHTML = shown.length ? shown.map(function (item, i) {
@@ -6842,76 +6865,1617 @@
     activateAnalysisAnimations(app);
   }
 
+  // ---- Resources > Bookmarks (v2) ----------------------------------------------------------------
+  // Home (due today, counts, quick chips), instant search, sort, filters, saved views and compact
+  // rows rendered BMX_PAGE at a time. The full question (math, images, solution) renders only in
+  // the one open panel (bmxCardHtml inside mountBookmarks > openPanel): a side panel on desktop
+  // (>= 1024px), a bottom sheet on phones. Organising (reasons, note, collections, bulk with Undo)
+  // goes through the store's bookmark API (storage.js). View state lives in bmxUi, per user, in
+  // memory, so coming back to the tab restores search, sort, filters, scroll and the open panel.
+  // Extension points: BMX_QUICK (auto-groups / quick chips), bmxMeta (per-bookmark facts and the
+  // priority score), bmxComparator / bmxGroupOf (sorting and group headers).
+  var BMX_REASONS = [
+    { key: "silly", label: "Silly mistake", weight: 1 },
+    { key: "concept", label: "Concept gap", weight: 3 },
+    { key: "formula", label: "Formula", weight: 2 },
+    { key: "tricky", label: "Tricky", weight: 2 },
+    { key: "revisit", label: "Revisit", weight: 1 }
+  ];
+  var BMX_SORTS = [
+    ["priority", "Priority"], ["due", "Due first"], ["wrong", "Wrong most often"], ["slow", "Slowest"],
+    ["newest", "Newest"], ["oldest", "Oldest"], ["topic", "Topic A-Z"], ["test", "Test, then question"]
+  ];
+  var BMX_STATUSES = [["wrong", "Wrong"], ["skipped", "Skipped"], ["correct", "Correct"]];
+  var BMX_PAGE = 25;
+  var BMX_SLOW_SECONDS = 180;
+  var BMX_DAY_MS = 24 * 60 * 60 * 1000;
+  var BMX_MAX_COLLECTIONS = 20;
+  // Auto-groups shown as quick chips on the home. test(meta, ctx) decides membership.
+  var BMX_QUICK = [
+    { key: "due", label: "Due today", test: function (m) { return m.due; } },
+    { key: "inbox", label: "Inbox", test: function (m) { return m.inbox; } },
+    { key: "wrong2", label: "Wrong in 2+ mocks", test: function (m) { return m.wrongCount >= 2; } },
+    { key: "slow", label: "Slow (>3 min)", test: function (m) { return m.slow; } },
+    { key: "lastmock", label: "From last mock", test: function (m, ctx) { return !!ctx.lastAttemptId && m.attemptIds.indexOf(ctx.lastAttemptId) !== -1; } },
+    { key: "stale", label: "Not revised in 2 weeks", test: function (m, ctx) { return m.touchMs < ctx.now - 14 * BMX_DAY_MS; } },
+    { key: "mastered", label: "Mastered", test: function (m) { return m.mastered; } }
+  ];
+  var BMX_TEX_SYMBOLS = {
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", Delta: "Δ", theta: "θ", lambda: "λ", mu: "μ", pi: "π",
+    sigma: "σ", Sigma: "Σ", omega: "ω", Omega: "Ω", phi: "φ", epsilon: "ε", rho: "ρ", tau: "τ", infty: "∞",
+    times: "×", cdot: "·", div: "÷", pm: "±", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠",
+    approx: "≈", to: "→", rightarrow: "→", Rightarrow: "⇒", leftarrow: "←", sum: "Σ", int: "∫",
+    partial: "∂", circ: "°", degree: "°", in: "∈", cup: "∪", cap: "∩", subset: "⊂", angle: "∠",
+    perp: "⊥", parallel: "∥", therefore: "∴", ldots: "…", dots: "…", cdots: "⋯", left: " ", right: " ",
+    displaystyle: " ", limits: " ", quad: " ", qquad: " "
+  };
+  var bmxUi = null;
+  var bmxTextCache = {};
+  var bmxTeardownCurrent = null;
+
+  function bmxReasonDef(key) {
+    for (var i = 0; i < BMX_REASONS.length; i += 1) if (BMX_REASONS[i].key === key) return BMX_REASONS[i];
+    return null;
+  }
+
+  function bmxReasonLabel(key) {
+    var def = bmxReasonDef(key);
+    return def ? def.label : String(key || "");
+  }
+
+  /** Server-backed ids only (not "local:" or "legacy-local:"). */
+  function bmxIsServerId(id) {
+    var text = String(id || "");
+    return !!text && text.indexOf("local:") !== 0 && text.indexOf("legacy-local:") !== 0;
+  }
+
+  /** Old browser bookmarks not imported yet can't be edited (the store answers BOOKMARK_NOT_FOUND). */
+  function bmxIsEditable(b) {
+    return !!b && String(b.id || "").indexOf("legacy-local:") !== 0;
+  }
+
+  function bmxQuestions(n) {
+    return n + (n === 1 ? " question" : " questions");
+  }
+
+  function bmxDuration(seconds) {
+    var s = Math.max(0, Math.round(Number(seconds) || 0));
+    if (s < 60) return s + "s";
+    var r = s % 60;
+    return Math.floor(s / 60) + "m" + (r ? (r < 10 ? "0" : "") + r + "s" : "");
+  }
+
+  /** Question text with TeX turned into readable plain text (for rows, search and Ctrl+K). */
+  function bmxPlain(value) {
+    return String(value || "")
+      .replace(/\\begin\{[a-zA-Z*]+\}|\\end\{[a-zA-Z*]+\}/g, " ")
+      .replace(/\\\\/g, " ")
+      .replace(/\$\$|\\\[|\\\]|\\\(|\\\)|\$/g, " ")
+      .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1)/($2)")
+      .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)")
+      .replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|vec|hat|bar|overline|underline)\s*\{([^{}]*)\}/g, "$1")
+      .replace(/\\([a-zA-Z]+)/g, function (_m, name) { return Object.prototype.hasOwnProperty.call(BMX_TEX_SYMBOLS, name) ? BMX_TEX_SYMBOLS[name] : name; })
+      .replace(/\\[,;:! ]/g, " ")
+      .replace(/[{}]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function bmxTerms(q) {
+    return String(q || "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  }
+
+  /** Escapes text and wraps search matches in <mark>. */
+  function bmxHighlight(text, terms) {
+    var raw = String(text || "");
+    if (!terms || !terms.length) return escapeHtml(raw);
+    var re = new RegExp("(" + terms.map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")", "gi");
+    var out = "";
+    var last = 0;
+    var match;
+    while ((match = re.exec(raw))) {
+      if (!match[0]) { re.lastIndex += 1; continue; }
+      out += escapeHtml(raw.slice(last, match.index)) + "<mark>" + escapeHtml(match[0]) + "</mark>";
+      last = match.index + match[0].length;
+    }
+    return out + escapeHtml(raw.slice(last));
+  }
+
+  /**
+   * Facts about one bookmark used by filters, sorts, rows and the dashboard. `priority` is the
+   * simple score for the default sort: wrong count x3 + slow + reason weights + overdue.
+   */
+  function bmxMeta(b, now, endOfToday) {
+    var s = b.snapshot || {};
+    var sources = Array.isArray(b.sources) ? b.sources : [];
+    var sig = (b.updatedAt || "") + "|" + sources.length + "|" + String(s.prompt || "").length;
+    var cached = bmxTextCache[b.id];
+    if (!cached || cached.sig !== sig) {
+      var excerpt = bmxPlain(s.prompt || s.passage || "");
+      cached = bmxTextCache[b.id] = {
+        sig: sig,
+        excerpt: excerpt.slice(0, 220),
+        hay: [excerpt, bmxPlain(s.passage), s.topic, s.section,
+          sources.map(function (src) { return src.testTitle || ""; }).join(" "),
+          (s.options || []).map(bmxPlain).join(" ")].join(" \n ").toLowerCase()
+      };
+    }
+    var wrong = 0;
+    var slowest = 0;
+    var statuses = {};
+    var attemptIds = [];
+    sources.forEach(function (src) {
+      if (!b.legacy) statuses[src.status] = true;
+      if (src.status === "wrong") wrong += 1;
+      slowest = Math.max(slowest, Number(src.timeSpent) || 0);
+      if (src.attemptId) attemptIds.push(src.attemptId);
+    });
+    var srs = b.srs || {};
+    var reasons = b.reasons || [];
+    var mastered = !!b.masteredAt;
+    var archived = !!b.archivedAt;
+    var dueMs = srs.dueAt ? Date.parse(srs.dueAt) : NaN;
+    // Never reviewed (no dueAt yet) counts as due: a new bookmark waits for its first revision.
+    var due = !mastered && !archived && (isNaN(dueMs) || dueMs <= endOfToday);
+    var overdueDays = !isNaN(dueMs) && dueMs < now ? (now - dueMs) / BMX_DAY_MS : 0;
+    var createdMs = Date.parse(b.createdAt || "") || 0;
+    var firstSrc = sources[0] || {};
+    var reasonWeight = reasons.reduce(function (sum, r) {
+      var def = bmxReasonDef(r);
+      return sum + (def ? def.weight : 0);
+    }, 0);
+    return {
+      section: String(s.section || "").toUpperCase(),
+      topic: String(s.topic || "").trim() || "General",
+      excerpt: cached.excerpt,
+      hay: cached.hay + " \n " + String(b.note || "").toLowerCase(),
+      wrongCount: wrong,
+      slowest: slowest,
+      slow: slowest > BMX_SLOW_SECONDS,
+      statuses: statuses,
+      attemptIds: attemptIds,
+      mastered: mastered,
+      archived: archived,
+      due: due,
+      dueMs: isNaN(dueMs) ? 0 : dueMs,
+      inbox: !mastered && !archived && !reasons.length && !(b.collections || []).length,
+      createdMs: createdMs,
+      touchMs: Date.parse(srs.lastReviewedAt || "") || createdMs,
+      testTitle: String(firstSrc.testTitle || ""),
+      questionNumber: Number(firstSrc.questionNumber) || 0,
+      priority: wrong * 3 + (slowest > BMX_SLOW_SECONDS ? 2 : 0) + reasonWeight + (due ? 2 + Math.min(7, overdueDays) * 0.5 : 0)
+    };
+  }
+
+  function bmxEmptyFilters() {
+    return { section: [], topic: [], reason: [], collection: [], status: [], due: false, mastered: false, archived: false, note: false };
+  }
+
+  function bmxCleanFilters(raw) {
+    var f = bmxEmptyFilters();
+    raw = raw && typeof raw === "object" ? raw : {};
+    ["section", "topic", "reason", "collection", "status"].forEach(function (key) {
+      f[key] = Array.isArray(raw[key]) ? raw[key].filter(function (v) { return typeof v === "string" && v; }).slice(0, 50) : [];
+    });
+    ["due", "mastered", "archived", "note"].forEach(function (key) { f[key] = raw[key] === true; });
+    return f;
+  }
+
+  function bmxFiltersActive(f) {
+    return !!(f.section.length || f.topic.length || f.reason.length || f.collection.length || f.status.length || f.due || f.mastered || f.archived || f.note);
+  }
+
+  function bmxState(userId) {
+    if (!bmxUi || bmxUi.userId !== userId) {
+      bmxTextCache = {};
+      bmxUi = { userId: userId, q: "", sort: "priority", quick: "", filters: bmxEmptyFilters(), scrollY: 0, openId: "", triage: false, selected: {}, limit: BMX_PAGE, filtersOpen: false, noteDraft: null };
+    }
+    return bmxUi;
+  }
+
+  function bmxQuickDef(key) {
+    for (var i = 0; i < BMX_QUICK.length; i += 1) if (BMX_QUICK[i].key === key) return BMX_QUICK[i];
+    return null;
+  }
+
+  function bmxMatches(b, m, st, ctx, terms) {
+    var f = st.filters;
+    if (f.archived) { if (!m.archived) return false; }
+    else if (m.archived) return false;
+    // Mastered (and archived) questions leave the default view.
+    if (f.mastered || st.quick === "mastered") { if (!m.mastered) return false; }
+    else if (m.mastered && !f.archived) return false;
+    var quick = st.quick ? bmxQuickDef(st.quick) : null;
+    if (quick && !quick.test(m, ctx)) return false;
+    if (f.section.length && f.section.indexOf(m.section) === -1) return false;
+    if (f.topic.length && f.topic.indexOf(m.topic) === -1) return false;
+    if (f.reason.length && !f.reason.some(function (r) { return (b.reasons || []).indexOf(r) !== -1; })) return false;
+    if (f.collection.length && !f.collection.some(function (c) { return (b.collections || []).indexOf(c) !== -1; })) return false;
+    if (f.status.length && !f.status.some(function (s) { return m.statuses[s]; })) return false;
+    if (f.due && !m.due) return false;
+    if (f.note && !String(b.note || "").trim()) return false;
+    for (var i = 0; i < terms.length; i += 1) if (m.hay.indexOf(terms[i]) === -1) return false;
+    return true;
+  }
+
+  function bmxSectionRank(m) {
+    return m.section || "~";
+  }
+
+  /** Comparator over {b, m} records for a sort key. Section-grouped sorts order by section first. */
+  function bmxComparator(sort) {
+    var newest = function (x, y) { return y.m.createdMs - x.m.createdMs; };
+    var bySection = function (x, y) { var a = bmxSectionRank(x.m); var b = bmxSectionRank(y.m); return a < b ? -1 : a > b ? 1 : 0; };
+    var inner = {
+      priority: function (x, y) { return y.m.priority - x.m.priority; },
+      due: function (x, y) { return (x.m.due ? 0 : 1) - (y.m.due ? 0 : 1) || x.m.dueMs - y.m.dueMs; },
+      wrong: function (x, y) { return y.m.wrongCount - x.m.wrongCount || y.m.priority - x.m.priority; },
+      slow: function (x, y) { return y.m.slowest - x.m.slowest; },
+      newest: newest,
+      oldest: function (x, y) { return x.m.createdMs - y.m.createdMs; },
+      topic: function (x, y) { return bySection(x, y) || x.m.topic.localeCompare(y.m.topic); },
+      test: function (x, y) { return x.m.testTitle.localeCompare(y.m.testTitle) || x.m.questionNumber - y.m.questionNumber; }
+    }[sort] || function () { return 0; };
+    var grouped = sort === "priority" || sort === "due" || sort === "wrong" || sort === "slow";
+    return function (x, y) {
+      return (grouped ? bySection(x, y) : 0) || inner(x, y) || newest(x, y) || (x.b.id < y.b.id ? -1 : 1);
+    };
+  }
+
+  /** Group header text for a row under the current sort. */
+  function bmxGroupOf(sort, m) {
+    if (sort === "topic") return (m.section ? m.section + " · " : "") + m.topic;
+    if (sort === "test") return m.testTitle || "Other questions";
+    if (sort === "newest" || sort === "oldest") {
+      if (!m.createdMs) return "Earlier";
+      try { return new Date(m.createdMs).toLocaleDateString("en-IN", { month: "long", year: "numeric" }); } catch (_e) { return "Earlier"; }
+    }
+    return m.section || "Other";
+  }
+
+  /** The most recent attempt any bookmark came from (the "From last mock" chip). */
+  function bmxLastAttemptId(user, items) {
+    var submitted = {};
+    (store.listUserAttempts ? store.listUserAttempts(user.id) : []).forEach(function (a) {
+      if (a && a.id && a.submittedAt) submitted[a.id] = Date.parse(a.submittedAt) || 0;
+    });
+    var best = "";
+    var bestMs = -1;
+    items.forEach(function (b) {
+      (b.sources || []).forEach(function (src) {
+        if (!src.attemptId) return;
+        var ms = submitted[src.attemptId] !== undefined ? submitted[src.attemptId] : (Date.parse(src.at || "") || 0);
+        if (ms > bestMs) { bestMs = ms; best = src.attemptId; }
+      });
+    });
+    return best;
+  }
+
+  function bmxLoadJson(key, fallback) {
+    try {
+      var value = JSON.parse(localStorage.getItem(key) || "null");
+      return value === null || value === undefined ? fallback : value;
+    } catch (_e) {
+      return fallback;
+    }
+  }
+
+  function bmxSaveJson(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_e) { }
+  }
+
+  function bmxViewsKey(userId) { return "aceiiit.bookmarks.views.v1." + userId; }
+  function bmxCollectionsKey(userId) { return "aceiiit.bookmarks.collections.v1." + userId; }
+
+  function bmxCleanCollectionName(value) {
+    return String(value || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+
+  function bmxErrorText(err, fallback) {
+    if (err && err.code === "BOOKMARK_NOT_FOUND") return "This bookmark is still syncing. Try again in a moment.";
+    return (err && err.message) || fallback || "Something went wrong. Try again.";
+  }
+
+  // A small toast with an optional Undo (bottom centre; above the phone tab bar).
+  var undoToastState = { el: null, timer: 0 };
+  function showUndoToast(message, options) {
+    options = options || {};
+    var el = undoToastState.el;
+    if (!el || !document.body.contains(el)) {
+      el = document.createElement("div");
+      el.className = "undo-toast";
+      el.setAttribute("role", "status");
+      el.setAttribute("aria-live", "polite");
+      document.body.appendChild(el);
+      undoToastState.el = el;
+    }
+    window.clearTimeout(undoToastState.timer);
+    el.innerHTML = '<span class="undo-toast-text">' + escapeHtml(message) + '</span>' +
+      (options.undo ? '<button type="button" class="undo-toast-btn">Undo</button>' : '') +
+      '<button type="button" class="undo-toast-close" aria-label="Dismiss">' + MODAL_CLOSE_ICON + '</button>';
+    el.classList.add("is-open");
+    var hide = function () {
+      window.clearTimeout(undoToastState.timer);
+      el.classList.remove("is-open");
+    };
+    if (options.undo) {
+      el.querySelector(".undo-toast-btn").addEventListener("click", function () {
+        hide();
+        try { options.undo(); } catch (_e) { }
+      });
+    }
+    el.querySelector(".undo-toast-close").addEventListener("click", hide);
+    undoToastState.timer = window.setTimeout(hide, options.undo ? 8000 : 3200);
+  }
+
+  // Review page: reasons picked right after Save wait until the bookmark has its server id.
+  var bmxPendingReasons = {};
+  var bmxPendingReasonsSub = null;
+  function bmxSetReasonsForQuestion(userId, questionId, reasons) {
+    bmxPendingReasons[userId + "\n" + questionId] = { userId: userId, questionId: questionId, reasons: reasons.slice() };
+    bmxFlushPendingReasons();
+  }
+
+  function bmxFlushPendingReasons() {
+    var current = auth.getCurrentUser ? auth.getCurrentUser() : null;
+    var lists = {};
+    Object.keys(bmxPendingReasons).forEach(function (key) {
+      var p = bmxPendingReasons[key];
+      if (!p) return;
+      if (!current || current.id !== p.userId || !store.listBookmarks) { delete bmxPendingReasons[key]; return; }
+      var list = lists[p.userId] || (lists[p.userId] = store.listBookmarks(p.userId, { includeArchived: true }));
+      var b = list.filter(function (x) { return x.questionId === p.questionId || x.questionId === "legacy:" + p.questionId; })[0];
+      if (!b) { delete bmxPendingReasons[key]; return; }
+      if (!bmxIsServerId(b.id)) return;
+      delete bmxPendingReasons[key];
+      store.updateBookmark(p.userId, b.id, { reasons: p.reasons }).catch(function () { });
+    });
+    var waiting = Object.keys(bmxPendingReasons).length > 0;
+    if (waiting && !bmxPendingReasonsSub && store.onBookmarksChange) {
+      bmxPendingReasonsSub = store.onBookmarksChange(function () { bmxFlushPendingReasons(); });
+    } else if (!waiting && bmxPendingReasonsSub) {
+      bmxPendingReasonsSub();
+      bmxPendingReasonsSub = null;
+    }
+  }
+
+  function bmxReviewReasonRowHtml(questionId) {
+    return '<div class="rs-bm-reasons" role="group" aria-label="Why did you save it? (optional)" data-qid="' + escapeAttribute(questionId) + '">' +
+      '<span class="rs-bm-reasons-label">Why save it?</span>' +
+      BMX_REASONS.map(function (r) {
+        return '<button type="button" class="bmx-chip js-review-reason" data-reason="' + r.key + '" aria-pressed="false">' + escapeHtml(r.label) + '</button>';
+      }).join("") +
+      '</div>';
+  }
+
+  /** The full question card shown in the panel (escaped snapshot; math rendered after insert). */
+  function bmxCardHtml(b, m) {
+    var s = b.snapshot || {};
+    var options = Array.isArray(s.options) ? s.options : [];
+    var correct = s.correctOption;
+    var hasAnswer = options.length > 0 && correct !== null && correct !== undefined && Number(correct) >= 0 && Number(correct) < options.length;
+    var sources = Array.isArray(b.sources) ? b.sources : [];
+    var picked = null;
+    for (var i = sources.length - 1; i >= 0; i -= 1) {
+      if (sources[i].selectedOption !== null && sources[i].selectedOption !== undefined) { picked = Number(sources[i].selectedOption); break; }
+    }
+    var domId = "bm-passage-" + String(b.id || "").replace(/[^A-Za-z0-9_-]/g, "_");
+    var optionsHtml = options.length
+      ? '<ol class="bookmark-options">' + options.map(function (option, index) {
+        var isPicked = picked === index;
+        return '<li class="bookmark-option' + (isPicked ? ' is-picked' : '') + '" data-correct="' + (hasAnswer && index === Number(correct) ? "1" : "0") + '">' +
+          '<span class="bookmark-option-letter" aria-hidden="true">' + String.fromCharCode(65 + index) + '</span>' +
+          '<span class="rich-text">' + formatRichText(option) + '</span>' +
+          (isPicked ? '<span class="bmx-picked">Your answer</span>' : '') +
+          '</li>';
+      }).join("") + '</ol>'
+      : "";
+    var imagesHtml = (s.imageUrls || []).length
+      ? '<div class="bookmark-images">' + s.imageUrls.map(function (url) {
+        return '<button class="bookmark-image js-open-image-lightbox" type="button" data-url="' + escapeAttribute(url) + '" aria-label="View question image"><img src="' + escapeAttribute(url) + '" alt="Question diagram" loading="lazy"></button>';
+      }).join("") + '</div>'
+      : "";
+    var answerHtml = (hasAnswer || s.explanation)
+      ? '<details class="bookmark-solution">' +
+        '<summary>Show answer &amp; solution</summary>' +
+        (hasAnswer ? '<p class="bookmark-answer"><strong>Answer:</strong> Option ' + String.fromCharCode(65 + Number(correct)) + '</p>' : '') +
+        (s.explanation ? '<div class="rich-text bookmark-explanation">' + formatRichText(s.explanation) + '</div>' : '<p class="bookmark-muted">No solution was provided for this question.</p>') +
+        '</details>'
+      : "";
+    var sourcesHtml = sources.length
+      ? '<div class="bmx-sources"><p class="bmx-org-label">Seen in</p><ul>' + sources.slice().reverse().map(function (src) {
+        var bits = [src.testTitle || "Saved question", src.questionNumber ? "Q" + src.questionNumber : ""];
+        if (!b.legacy) bits.push(src.status, src.timeSpent ? bmxDuration(src.timeSpent) : "");
+        return '<li class="bmx-source' + (b.legacy ? '' : ' is-' + escapeAttribute(src.status)) + '"><span>' + escapeHtml(bits.filter(Boolean).join(" · ")) + '</span>' +
+          (src.attemptId && /^[a-f0-9]{24}$/i.test(src.attemptId) ? '<button type="button" class="bmx-linkbtn js-open-result" data-id="' + escapeAttribute(src.attemptId) + '">Open report</button>' : '') +
+          '</li>';
+      }).join("") + '</ul></div>'
+      : "";
+    return (
+      '<article class="bookmark-card bmx-card">' +
+      '<header class="bookmark-meta">' +
+      (m.wrongCount ? '<span class="bmx-pill is-wrong">wrong in ' + m.wrongCount + (m.wrongCount === 1 ? ' mock' : ' mocks') + '</span>' : '') +
+      (m.due ? '<span class="bmx-due"><span class="bmx-due-dot" aria-hidden="true"></span>Due</span>' : '') +
+      (m.mastered ? '<span class="bmx-tag is-mastered">Mastered</span>' : '') +
+      (b.createdAt ? '<span class="bookmark-saved">Saved ' + escapeHtml(formatDateOnly(b.createdAt)) + '</span>' : '') +
+      '</header>' +
+      (s.passage
+        ? (String(s.passage).length > 360
+          ? '<div class="rich-text bookmark-passage is-folded" id="' + domId + '">' + formatRichText(s.passage) + '</div>' +
+            '<button type="button" class="bookmark-passage-toggle js-passage-toggle" aria-expanded="false" aria-controls="' + domId + '">Show the full passage</button>'
+          : '<div class="rich-text bookmark-passage">' + formatRichText(s.passage) + '</div>')
+        : '') +
+      '<div class="rich-text bookmark-prompt">' + formatRichText(s.prompt || "Question prompt") + '</div>' +
+      imagesHtml +
+      optionsHtml +
+      answerHtml +
+      sourcesHtml +
+      '</article>'
+    );
+  }
+
+  function bmxTeardown() {
+    if (bmxTeardownCurrent) {
+      var fn = bmxTeardownCurrent;
+      bmxTeardownCurrent = null;
+      return fn();
+    }
+    return null;
+  }
+
+  /**
+   * Mounts the bookmarks home into `root`. options: {deepId, emptyHtml}. Re-mounting (every page
+   * render) tears the previous mount down and restores state from bmxUi.
+   */
+  function mountBookmarks(user, root, options) {
+    options = options || {};
+    var previous = bmxTeardown();
+    if (!root) return;
+    var st = bmxState(user.id);
+    if (options.deepId) st.openId = options.deepId;
+    var data = { items: [], byId: {}, metas: {}, ctx: { now: Date.now(), lastAttemptId: "" }, view: [], terms: [], counts: {}, quickCounts: {} };
+    var rendered = 0;
+    var lastGroup = null;
+    var groupCounts = {};
+    var searchTimer = 0;
+    var scrollFrame = 0;
+    var observer = null;
+    var panel = null;
+    var backdrop = null;
+    var panelRelease = null;
+    var panelBodyId = "";
+    var returnFocusEl = null;
+    var unsubscribe = null;
+    var openQuestionId = "";
+    // A store notify loop may still call this mount's listener after it was torn down.
+    var alive = true;
+    var teardownSelf = null;
+    function selfTeardown() {
+      if (bmxTeardownCurrent === teardownSelf) bmxTeardown();
+    }
+
+    root.innerHTML =
+      '<div class="bmx-home" data-bmx-home></div>' +
+      '<div class="bmx-toolbar">' +
+      '<div class="bmx-search">' + QUICK_SEARCH_ICON +
+      '<input type="search" class="bmx-search-input" data-bmx-search placeholder="Search questions, topics, tests, notes" aria-label="Search bookmarks (press / to focus)" autocomplete="off" spellcheck="false" enterkeyhint="search" value="' + escapeAttribute(st.q) + '">' +
+      '<kbd class="bmx-kbd" aria-hidden="true">/</kbd></div>' +
+      '<label class="bmx-sort"><span class="bmx-sort-label">Sort</span><select data-bmx-sort aria-label="Sort bookmarks">' +
+      BMX_SORTS.map(function (s) { return '<option value="' + s[0] + '"' + (st.sort === s[0] ? ' selected' : '') + '>' + escapeHtml(s[1]) + '</option>'; }).join("") +
+      '</select></label>' +
+      '<button type="button" class="bmx-tool-btn" data-bmx-filters-toggle aria-controls="bmx-filterbox" aria-expanded="' + (st.filtersOpen ? "true" : "false") + '">Filters<span class="bmx-tool-count" data-bmx-filter-count></span></button>' +
+      '<span class="bmx-sync" data-bmx-sync role="status" aria-live="polite"></span>' +
+      '</div>' +
+      '<div class="bmx-filterbox" id="bmx-filterbox" data-bmx-filterbox' + (st.filtersOpen ? '' : ' hidden') + '></div>' +
+      '<div class="bmx-active" data-bmx-active></div>' +
+      '<div class="bmx-listhead" data-bmx-listhead></div>' +
+      '<div class="bmx-list" data-bmx-list></div>' +
+      '<div class="bmx-sentinel" data-bmx-sentinel aria-hidden="true"></div>' +
+      '<div class="bmx-bulkbar" data-bmx-bulkbar role="region" aria-label="Selected bookmarks" hidden></div>';
+
+    var searchInput = root.querySelector("[data-bmx-search]");
+    var sortSelect = root.querySelector("[data-bmx-sort]");
+    var listEl = root.querySelector("[data-bmx-list]");
+    var sentinel = root.querySelector("[data-bmx-sentinel]");
+
+    function q(sel) { return root.querySelector(sel); }
+    function findItem(id) { return data.byId[id] || null; }
+    function collectionNames() {
+      var names = {};
+      (bmxLoadJson(bmxCollectionsKey(user.id), []) || []).forEach(function (n) { if (typeof n === "string" && n) names[n] = 0; });
+      data.items.forEach(function (b) {
+        if (b.archivedAt) return;
+        (b.collections || []).forEach(function (c) { names[c] = (names[c] || 0) + 1; });
+      });
+      return names;
+    }
+    function rememberCollection(name) {
+      var list = bmxLoadJson(bmxCollectionsKey(user.id), []);
+      if (!Array.isArray(list)) list = [];
+      if (list.indexOf(name) === -1) list.push(name);
+      bmxSaveJson(bmxCollectionsKey(user.id), list.slice(-50));
+    }
+    function forgetCollection(name) {
+      var list = bmxLoadJson(bmxCollectionsKey(user.id), []);
+      if (Array.isArray(list)) bmxSaveJson(bmxCollectionsKey(user.id), list.filter(function (n) { return n !== name; }));
+    }
+    function savedViews() {
+      var list = bmxLoadJson(bmxViewsKey(user.id), []);
+      return Array.isArray(list) ? list.filter(function (v) { return v && typeof v.name === "string"; }).slice(0, 12) : [];
+    }
+    function currentSpec() {
+      return { q: st.q, sort: st.sort, quick: st.quick, filters: bmxCleanFilters(st.filters) };
+    }
+
+    // ---- Data ----
+    function load() {
+      var items = store.listBookmarks ? store.listBookmarks(user.id, { includeArchived: true }) : [];
+      var now = Date.now();
+      var end = new Date();
+      end.setHours(23, 59, 59, 999);
+      var metas = {};
+      var byId = {};
+      items.forEach(function (b) {
+        byId[b.id] = b;
+        metas[b.id] = bmxMeta(b, now, end.getTime());
+      });
+      data.items = items;
+      data.byId = byId;
+      data.metas = metas;
+      data.ctx = { now: now, lastAttemptId: bmxLastAttemptId(user, items) };
+      var counts = { total: 0, due: 0, inbox: 0, mastered: 0 };
+      var quickCounts = {};
+      BMX_QUICK.forEach(function (def) { quickCounts[def.key] = 0; });
+      items.forEach(function (b) {
+        var m = metas[b.id];
+        if (m.archived) return;
+        counts.total += 1;
+        if (m.due) counts.due += 1;
+        if (m.inbox) counts.inbox += 1;
+        if (m.mastered) counts.mastered += 1;
+        BMX_QUICK.forEach(function (def) {
+          if ((def.key === "mastered" || !m.mastered) && def.test(m, data.ctx)) quickCounts[def.key] += 1;
+        });
+      });
+      data.counts = counts;
+      data.quickCounts = quickCounts;
+      Object.keys(st.selected).forEach(function (id) { if (!byId[id]) delete st.selected[id]; });
+      compute();
+    }
+
+    function compute() {
+      var terms = bmxTerms(st.q);
+      var recs = [];
+      data.items.forEach(function (b) {
+        var m = data.metas[b.id];
+        if (bmxMatches(b, m, st, data.ctx, terms)) recs.push({ b: b, m: m });
+      });
+      recs.sort(bmxComparator(st.sort));
+      groupCounts = {};
+      var inView = {};
+      recs.forEach(function (r) {
+        r.g = bmxGroupOf(st.sort, r.m);
+        groupCounts[r.g] = (groupCounts[r.g] || 0) + 1;
+        inView[r.b.id] = true;
+      });
+      // A selection only ever covers what is shown, so bulk actions never touch hidden rows.
+      Object.keys(st.selected).forEach(function (id) { if (!inView[id]) delete st.selected[id]; });
+      data.terms = terms;
+      data.view = recs;
+    }
+
+    function viewIndex(id) {
+      for (var i = 0; i < data.view.length; i += 1) if (data.view[i].b.id === id) return i;
+      return -1;
+    }
+
+    // ---- Painting ----
+    function paintAll() {
+      root.classList.toggle("is-empty", !data.items.length);
+      paintHome();
+      paintSync();
+      paintFilterbox();
+      paintActive();
+      paintListHead();
+      paintList();
+      paintBulk();
+    }
+
+    function refreshView(resetLimit) {
+      var focus = focusKey();
+      if (resetLimit) st.limit = BMX_PAGE;
+      compute();
+      paintHome();
+      paintFilterbox();
+      paintActive();
+      paintListHead();
+      paintList();
+      paintBulk();
+      paintPanelPos();
+      restoreFocus(focus);
+    }
+
+    function paintHome() {
+      var home = q("[data-bmx-home]");
+      if (!data.items.length) { home.innerHTML = ""; return; }
+      var searching = !!st.q.trim();
+      var c = data.counts;
+      var html = "";
+      if (!searching && !st.quick && !bmxFiltersActive(st.filters)) {
+        var countBtn = function (key, label, n) {
+          return '<button type="button" class="bmx-count" data-bmx-quick="' + key + '"><strong>' + n + '</strong><span>' + label + '</span></button>';
+        };
+        html += '<div class="bmx-hero">' +
+          '<p class="bmx-hero-line"><strong>' + c.due + '</strong> due today</p>' +
+          (c.due
+            ? '<button type="button" class="button button-primary bmx-start" data-bmx-start>Start</button>'
+            : '<p class="bmx-hero-sub">All caught up.</p>') +
+          '</div>' +
+          '<div class="bmx-counts">' + countBtn("", "Total", c.total) + countBtn("due", "Due", c.due) + countBtn("inbox", "Inbox", c.inbox) + countBtn("mastered", "Mastered", c.mastered) + '</div>';
+      }
+      if (!searching) {
+        html += '<div class="bmx-quick" role="group" aria-label="Quick groups">' + BMX_QUICK.map(function (def) {
+          var on = st.quick === def.key;
+          return '<button type="button" class="bmx-chip' + (on ? ' is-on' : '') + '" data-bmx-quick="' + def.key + '" aria-pressed="' + on + '">' +
+            escapeHtml(def.label) + '<span class="bmx-chip-count">' + (data.quickCounts[def.key] || 0) + '</span></button>';
+        }).join("") + '</div>';
+      }
+      home.innerHTML = html;
+    }
+
+    function paintSync() {
+      var el = q("[data-bmx-sync]");
+      var s = store.getBookmarkSyncState ? store.getBookmarkSyncState(user.id) : null;
+      var text = "";
+      if (s && s.offline) text = "Offline · changes saved on this device";
+      else if (s && s.pending && s.lastError) text = "Waiting to sync";
+      else if (s && s.pending) text = "Syncing…";
+      el.textContent = text;
+      el.title = s && s.lastError && s.pending ? s.lastError : "";
+      el.classList.toggle("is-offline", !!(s && s.offline));
+    }
+
+    function chip(attrs, label, on, extra) {
+      return '<button type="button" class="bmx-chip' + (on ? ' is-on' : '') + '" ' + attrs + ' aria-pressed="' + (on ? "true" : "false") + '">' + escapeHtml(label) + (extra || "") + '</button>';
+    }
+
+    function paintFilterbox() {
+      var box = q("[data-bmx-filterbox]");
+      var f = st.filters;
+      var countEl = q("[data-bmx-filter-count]");
+      var n = f.section.length + f.topic.length + f.reason.length + f.collection.length + f.status.length + (f.due ? 1 : 0) + (f.mastered ? 1 : 0) + (f.archived ? 1 : 0) + (f.note ? 1 : 0);
+      countEl.textContent = n ? " · " + n : "";
+      if (!st.filtersOpen) { box.hidden = true; box.innerHTML = ""; return; }
+      box.hidden = false;
+      var sections = {};
+      var topics = {};
+      data.items.forEach(function (b) {
+        var m = data.metas[b.id];
+        if (m.archived) return;
+        if (m.section) sections[m.section] = true;
+        if (!f.section.length || f.section.indexOf(m.section) !== -1) topics[m.topic] = (topics[m.topic] || 0) + 1;
+      });
+      var cols = collectionNames();
+      var group = function (title, body) {
+        return '<div class="bmx-fgroup" role="group" aria-label="' + escapeAttribute(title) + '"><p class="bmx-fgroup-title">' + escapeHtml(title) + '</p><div class="bmx-fgroup-chips">' + body + '</div></div>';
+      };
+      var html = "";
+      var sectionKeys = Object.keys(sections).sort();
+      if (sectionKeys.length) html += group("Section", sectionKeys.map(function (s) { return chip('data-bmx-f="section" data-v="' + escapeAttribute(s) + '"', s, f.section.indexOf(s) !== -1); }).join(""));
+      html += group("Status in the mock", BMX_STATUSES.map(function (s) { return chip('data-bmx-f="status" data-v="' + s[0] + '"', s[1], f.status.indexOf(s[0]) !== -1); }).join(""));
+      html += group("Reason", BMX_REASONS.map(function (r) { return chip('data-bmx-f="reason" data-v="' + r.key + '"', r.label, f.reason.indexOf(r.key) !== -1); }).join(""));
+      html += group("Show", [
+        chip('data-bmx-f="due"', "Due", f.due),
+        chip('data-bmx-f="note"', "Has a note", f.note),
+        chip('data-bmx-f="mastered"', "Mastered", f.mastered),
+        chip('data-bmx-f="archived"', "Archived", f.archived)
+      ].join(""));
+      html += group("Collections", Object.keys(cols).sort().map(function (name) {
+        return '<span class="bmx-colchip">' + chip('data-bmx-f="collection" data-v="' + escapeAttribute(name) + '"', name, f.collection.indexOf(name) !== -1, '<span class="bmx-chip-count">' + cols[name] + '</span>') +
+          '<button type="button" class="bmx-mini-btn" data-bmx-renamecol="' + escapeAttribute(name) + '" aria-label="Rename collection ' + escapeAttribute(name) + '">Rename</button></span>';
+      }).join("") + '<button type="button" class="bmx-chip is-add" data-bmx-newcol>+ New collection</button>');
+      var topicKeys = Object.keys(topics).sort(function (a, b) { return a.localeCompare(b); });
+      f.topic.forEach(function (t) { if (topicKeys.indexOf(t) === -1) topicKeys.push(t); });
+      if (topicKeys.length) {
+        html += '<div class="bmx-fgroup is-topics" role="group" aria-label="Topic"><p class="bmx-fgroup-title">Topic</p><div class="bmx-fgroup-chips bmx-topic-chips">' +
+          topicKeys.map(function (t) { return chip('data-bmx-f="topic" data-v="' + escapeAttribute(t) + '"', t, f.topic.indexOf(t) !== -1, '<span class="bmx-chip-count">' + (topics[t] || 0) + '</span>'); }).join("") +
+          '</div></div>';
+      }
+      box.innerHTML = html;
+    }
+
+    function paintActive() {
+      var el = q("[data-bmx-active]");
+      if (!data.items.length) { el.innerHTML = ""; return; }
+      var f = st.filters;
+      var chips = [];
+      if (st.quick) { var def = bmxQuickDef(st.quick); chips.push(["quick", "", def ? def.label : st.quick]); }
+      f.section.forEach(function (v) { chips.push(["section", v, v]); });
+      f.topic.forEach(function (v) { chips.push(["topic", v, v]); });
+      f.reason.forEach(function (v) { chips.push(["reason", v, bmxReasonLabel(v)]); });
+      f.collection.forEach(function (v) { chips.push(["collection", v, v]); });
+      f.status.forEach(function (v) { chips.push(["status", v, v.charAt(0).toUpperCase() + v.slice(1)]); });
+      if (f.due) chips.push(["due", "", "Due"]);
+      if (f.note) chips.push(["note", "", "Has a note"]);
+      if (f.mastered) chips.push(["mastered", "", "Mastered"]);
+      if (f.archived) chips.push(["archived", "", "Archived"]);
+      var views = savedViews();
+      var spec = JSON.stringify(currentSpec());
+      var canSave = !!(st.q.trim() || st.quick || bmxFiltersActive(f) || st.sort !== "priority");
+      var html = "";
+      if (chips.length || st.q.trim()) {
+        html += '<div class="bmx-active-chips" role="group" aria-label="Active filters">' +
+          chips.map(function (c) {
+            return '<button type="button" class="bmx-chip is-on is-removable" data-bmx-remove="' + c[0] + '" data-v="' + escapeAttribute(c[1]) + '" aria-label="Remove filter ' + escapeAttribute(c[2]) + '">' + escapeHtml(c[2]) + '<span class="bmx-x" aria-hidden="true">×</span></button>';
+          }).join("") +
+          '<button type="button" class="bmx-linkbtn" data-bmx-clear>Clear all</button>' +
+          '</div>';
+      }
+      if (views.length || canSave) {
+        html += '<div class="bmx-views" role="group" aria-label="Saved views">' +
+          (views.length ? '<span class="bmx-views-label">Views</span>' : '') +
+          views.map(function (v, i) {
+            var on = JSON.stringify({ q: String(v.q || ""), sort: v.sort, quick: v.quick || "", filters: bmxCleanFilters(v.filters) }) === spec;
+            return '<span class="bmx-view">' + chip('data-bmx-view="' + i + '"', v.name, on) +
+              '<button type="button" class="bmx-mini-btn" data-bmx-view-del="' + i + '" aria-label="Delete view ' + escapeAttribute(v.name) + '">×</button></span>';
+          }).join("") +
+          (canSave ? '<button type="button" class="bmx-linkbtn" data-bmx-save-view>Save this view</button>' : '') +
+          '</div>';
+      }
+      el.innerHTML = html;
+    }
+
+    function selectedIds() {
+      return Object.keys(st.selected).filter(function (id) { return st.selected[id]; });
+    }
+
+    function paintListHead() {
+      var el = q("[data-bmx-listhead]");
+      if (!data.items.length || !data.view.length) { el.innerHTML = ""; return; }
+      var n = selectedIds().length;
+      var all = n > 0 && n === data.view.length;
+      el.innerHTML =
+        '<label class="bmx-selectall"><input type="checkbox" data-bmx-selectall' + (all ? ' checked' : '') + '><span>Select all shown</span></label>' +
+        '<span class="bmx-shown">' + bmxQuestions(data.view.length) + '</span>' +
+        (st.quick === "inbox" ? '<button type="button" class="bmx-linkbtn" data-bmx-triage>Sort the inbox (keys 1-5)</button>' : '');
+      var box = el.querySelector("[data-bmx-selectall]");
+      if (box) box.indeterminate = n > 0 && !all;
+    }
+
+    function emptyNoResultsHtml() {
+      return '<div class="bmx-empty">' +
+        '<p class="bmx-empty-title">No questions match</p>' +
+        '<p class="bmx-empty-text">' + (st.filters.mastered || st.filters.archived || st.quick === "mastered" ? 'Try a different filter.' : 'Mastered and archived questions are hidden unless you filter for them.') + '</p>' +
+        '<button type="button" class="button button-secondary" data-bmx-clear>Clear search and filters</button>' +
+        '</div>';
+    }
+
+    function rowHtml(r) {
+      var b = r.b;
+      var m = r.m;
+      var selected = !!st.selected[b.id];
+      var tags = "";
+      if (m.wrongCount) tags += '<span class="bmx-pill is-wrong">wrong in ' + m.wrongCount + (m.wrongCount === 1 ? ' mock' : ' mocks') + '</span>';
+      (b.reasons || []).forEach(function (key) { tags += '<span class="bmx-tag">' + escapeHtml(bmxReasonLabel(key)) + '</span>'; });
+      if (m.due) tags += '<span class="bmx-due"><span class="bmx-due-dot" aria-hidden="true"></span>Due</span>';
+      if (m.mastered) tags += '<span class="bmx-tag is-mastered">Mastered</span>';
+      if (m.archived) tags += '<span class="bmx-tag">Archived</span>';
+      if (b.pending) tags += '<span class="bmx-pending">syncing</span>';
+      return '<div class="bmx-row' + (selected ? ' is-selected' : '') + (st.openId === b.id ? ' is-open' : '') + '" data-bmx-id="' + escapeAttribute(b.id) + '">' +
+        '<label class="bmx-check"><input type="checkbox" data-bmx-select' + (selected ? ' checked' : '') + '><span class="sr-only">Select ' + escapeHtml(m.topic) + ': ' + escapeHtml(m.excerpt.slice(0, 50)) + '</span></label>' +
+        '<button type="button" class="bmx-row-main" data-bmx-open aria-haspopup="dialog"' + (st.openId === b.id ? ' aria-current="true"' : '') + '>' +
+        '<span class="bmx-sec">' + escapeHtml(m.section || "Q") + '</span>' +
+        '<span class="bmx-row-text"><span class="bmx-topic">' + bmxHighlight(m.topic, data.terms) + '</span>' +
+        '<span class="bmx-excerpt">' + bmxHighlight(m.excerpt || "Saved question", data.terms) + '</span></span>' +
+        (tags ? '<span class="bmx-row-tags">' + tags + '</span>' : '') +
+        '</button></div>';
+    }
+
+    function paintList() {
+      rendered = 0;
+      lastGroup = null;
+      if (!data.items.length) { listEl.innerHTML = options.emptyHtml || ""; return; }
+      if (!data.view.length) { listEl.innerHTML = emptyNoResultsHtml(); return; }
+      listEl.innerHTML = "";
+      appendRows(Math.max(BMX_PAGE, st.limit));
+    }
+
+    function appendRows(upto) {
+      var end = Math.min(upto, data.view.length);
+      if (rendered >= end) return;
+      var html = "";
+      for (; rendered < end; rendered += 1) {
+        var r = data.view[rendered];
+        if (r.g !== lastGroup) {
+          lastGroup = r.g;
+          html += '<h3 class="bmx-group"><span>' + escapeHtml(r.g) + '</span><span class="bmx-group-count">' + groupCounts[r.g] + '</span></h3>';
+        }
+        html += rowHtml(r);
+      }
+      listEl.insertAdjacentHTML("beforeend", html);
+      st.limit = Math.max(st.limit, rendered);
+    }
+
+    function fillIfNeeded() {
+      if (!root.isConnected || rendered >= data.view.length) return;
+      if (sentinel.getBoundingClientRect().top < window.innerHeight + 800) {
+        appendRows(rendered + BMX_PAGE);
+        window.requestAnimationFrame(fillIfNeeded);
+      }
+    }
+
+    function rowEl(id) {
+      var rows = listEl.querySelectorAll(".bmx-row");
+      for (var i = 0; i < rows.length; i += 1) if (rows[i].getAttribute("data-bmx-id") === id) return rows[i];
+      return null;
+    }
+
+    function paintBulk() {
+      var bar = q("[data-bmx-bulkbar]");
+      var ids = selectedIds();
+      document.body.classList.toggle("bmx-has-bulkbar", ids.length > 0);
+      if (!ids.length) { bar.hidden = true; bar.innerHTML = ""; return; }
+      var cols = Object.keys(collectionNames()).sort();
+      bar.hidden = false;
+      bar.innerHTML =
+        '<span class="bmx-bulk-count">' + ids.length + ' selected</span>' +
+        '<select class="bmx-bulk-select" data-bmx-bulk-reason aria-label="Add a reason to the selected questions"><option value="">Add reason</option>' +
+        BMX_REASONS.map(function (r) { return '<option value="' + r.key + '">' + escapeHtml(r.label) + '</option>'; }).join("") + '</select>' +
+        '<select class="bmx-bulk-select" data-bmx-bulk-col aria-label="Add the selected questions to a collection"><option value="">Add to collection</option>' +
+        cols.map(function (c) { return '<option value="' + escapeAttribute(c) + '">' + escapeHtml(c) + '</option>'; }).join("") +
+        '<option value="__new">New collection…</option></select>' +
+        '<button type="button" class="bmx-tool-btn" data-bmx-bulk="master">Mark mastered</button>' +
+        '<button type="button" class="bmx-tool-btn" data-bmx-bulk="archive">Archive</button>' +
+        '<button type="button" class="bmx-tool-btn is-danger" data-bmx-bulk="delete">Delete</button>' +
+        '<button type="button" class="bmx-linkbtn" data-bmx-bulk="clear">Clear</button>';
+    }
+
+    function syncRowSelection(row, on) {
+      if (!row) return;
+      row.classList.toggle("is-selected", on);
+      var box = row.querySelector("[data-bmx-select]");
+      if (box) box.checked = on;
+    }
+
+    // ---- Actions ----
+    function showErr(err) { showUndoToast(bmxErrorText(err)); }
+
+    function runBulk(op, value) {
+      var ids = selectedIds();
+      var editable = ids.filter(function (id) { return bmxIsEditable(findItem(id)); });
+      var skipped = ids.length - editable.length;
+      var changed = editable.filter(function (id) {
+        var b = findItem(id);
+        if (op === "addReason") return (b.reasons || []).indexOf(value) === -1;
+        if (op === "addCollection") return (b.collections || []).indexOf(value) === -1 && (b.collections || []).length < BMX_MAX_COLLECTIONS;
+        if (op === "master") return !b.masteredAt;
+        if (op === "archive") return !b.archivedAt;
+        return true;
+      });
+      if (!changed.length) {
+        showUndoToast(skipped ? "Those questions are still syncing. Try again in a moment." : "Nothing to change.");
+        return;
+      }
+      var inverse = { addReason: "removeReason", addCollection: "removeCollection", master: "unmaster", archive: "unarchive", "delete": "restore" }[op];
+      var n = bmxQuestions(changed.length);
+      var message = {
+        addReason: "Tagged " + n + " " + bmxReasonLabel(value),
+        addCollection: "Added " + n + " to " + value,
+        master: "Marked " + n + " mastered",
+        archive: "Archived " + n,
+        "delete": "Deleted " + n
+      }[op] + (skipped ? " (" + skipped + " still syncing)" : "");
+      if (op === "delete" || op === "archive" || op === "master") st.selected = {};
+      store.bulkBookmarks(user.id, changed, op, value).catch(showErr);
+      showUndoToast(message, {
+        undo: function () { store.bulkBookmarks(user.id, changed, inverse, value).catch(showErr); }
+      });
+    }
+
+    function askCollectionName(title, defaultValue) {
+      return uiPrompt("", {
+        title: title,
+        inputLabel: "Collection name",
+        placeholder: "e.g. Before the final mock",
+        defaultValue: defaultValue || "",
+        confirmLabel: defaultValue ? "Rename" : "Create"
+      }).then(function (value) {
+        return value === null ? null : bmxCleanCollectionName(value) || null;
+      });
+    }
+
+    function renameCollection(oldName) {
+      askCollectionName("Rename collection", oldName).then(function (name) {
+        if (!name || name === oldName) return;
+        var ids = data.items.filter(function (b) { return (b.collections || []).indexOf(oldName) !== -1 && bmxIsEditable(b); }).map(function (b) { return b.id; });
+        forgetCollection(oldName);
+        rememberCollection(name);
+        st.filters.collection = st.filters.collection.map(function (c) { return c === oldName ? name : c; });
+        if (ids.length) {
+          store.bulkBookmarks(user.id, ids, "addCollection", name)
+            .then(function () { return store.bulkBookmarks(user.id, ids, "removeCollection", oldName); })
+            .catch(showErr);
+        }
+        showUndoToast("Renamed to " + name);
+        refreshView(false);
+      });
+    }
+
+    function applyView(v) {
+      st.q = String(v.q || "");
+      st.sort = BMX_SORTS.some(function (s) { return s[0] === v.sort; }) ? v.sort : "priority";
+      st.quick = bmxQuickDef(v.quick) ? v.quick : "";
+      st.filters = bmxCleanFilters(v.filters);
+      searchInput.value = st.q;
+      sortSelect.value = st.sort;
+      refreshView(true);
+    }
+
+    function clearAll() {
+      st.q = "";
+      st.quick = "";
+      st.filters = bmxEmptyFilters();
+      searchInput.value = "";
+      refreshView(true);
+    }
+
+    function toggleFilter(key, value) {
+      var f = st.filters;
+      if (Array.isArray(f[key])) {
+        var i = f[key].indexOf(value);
+        if (i === -1) f[key].push(value); else f[key].splice(i, 1);
+      } else if (key in f) {
+        f[key] = !f[key];
+      }
+      refreshView(true);
+    }
+
+    function onRootClick(event) {
+      var t = event.target;
+      var el;
+      if ((el = t.closest("[data-bmx-open]"))) {
+        var row = el.closest(".bmx-row");
+        if (row) openPanel(row.getAttribute("data-bmx-id"), { focus: true });
+        return;
+      }
+      if ((el = t.closest("[data-bmx-start]"))) {
+        st.quick = "due";
+        refreshView(true);
+        if (data.view.length) openPanel(data.view[0].b.id, { focus: true });
+        return;
+      }
+      if ((el = t.closest("[data-bmx-quick]"))) {
+        var key = el.getAttribute("data-bmx-quick");
+        st.quick = st.quick === key ? "" : key;
+        refreshView(true);
+        return;
+      }
+      if ((el = t.closest("[data-bmx-f]"))) { toggleFilter(el.getAttribute("data-bmx-f"), el.getAttribute("data-v") || ""); return; }
+      if ((el = t.closest("[data-bmx-remove]"))) {
+        var kind = el.getAttribute("data-bmx-remove");
+        if (kind === "quick") { st.quick = ""; refreshView(true); } else toggleFilter(kind, el.getAttribute("data-v") || "");
+        var next = q("[data-bmx-remove]") || searchInput;
+        if (next) next.focus();
+        return;
+      }
+      if (t.closest("[data-bmx-clear]")) { clearAll(); searchInput.focus(); return; }
+      if (t.closest("[data-bmx-filters-toggle]")) {
+        st.filtersOpen = !st.filtersOpen;
+        t.closest("[data-bmx-filters-toggle]").setAttribute("aria-expanded", String(st.filtersOpen));
+        paintFilterbox();
+        return;
+      }
+      if ((el = t.closest("[data-bmx-view]"))) {
+        var v = savedViews()[Number(el.getAttribute("data-bmx-view"))];
+        if (v) applyView(v);
+        return;
+      }
+      if ((el = t.closest("[data-bmx-view-del]"))) {
+        var all = savedViews();
+        var idx = Number(el.getAttribute("data-bmx-view-del"));
+        var removed = all[idx];
+        if (!removed) return;
+        bmxSaveJson(bmxViewsKey(user.id), all.filter(function (_v, i) { return i !== idx; }));
+        paintActive();
+        showUndoToast("View removed", {
+          undo: function () {
+            var list = savedViews();
+            list.splice(Math.min(idx, list.length), 0, removed);
+            bmxSaveJson(bmxViewsKey(user.id), list.slice(0, 12));
+            if (root.isConnected) paintActive();
+          }
+        });
+        return;
+      }
+      if (t.closest("[data-bmx-save-view]")) {
+        uiPrompt("", { title: "Save this view", inputLabel: "Name", placeholder: "e.g. Physics, wrong twice", confirmLabel: "Save view" }).then(function (name) {
+          name = String(name || "").replace(/\s+/g, " ").trim().slice(0, 40);
+          if (!name) return;
+          var list = savedViews().filter(function (v) { return v.name !== name; });
+          list.push(Object.assign({ name: name }, currentSpec()));
+          bmxSaveJson(bmxViewsKey(user.id), list.slice(-12));
+          if (root.isConnected) paintActive();
+          showUndoToast("View saved");
+        });
+        return;
+      }
+      if (t.closest("[data-bmx-newcol]")) {
+        askCollectionName("New collection").then(function (name) {
+          if (!name) return;
+          rememberCollection(name);
+          if (root.isConnected) { paintFilterbox(); paintBulk(); }
+          showUndoToast("Collection " + name + " created. Add questions from a question or with Select.");
+        });
+        return;
+      }
+      if ((el = t.closest("[data-bmx-renamecol]"))) { renameCollection(el.getAttribute("data-bmx-renamecol")); return; }
+      if (t.closest("[data-bmx-triage]")) {
+        var first = null;
+        for (var i = 0; i < data.view.length; i += 1) if (data.view[i].m.inbox && bmxIsEditable(data.view[i].b)) { first = data.view[i].b.id; break; }
+        if (!first) { showUndoToast("The inbox is empty."); return; }
+        st.triage = true;
+        openPanel(first, { focus: true });
+        return;
+      }
+      if ((el = t.closest("[data-bmx-bulk]"))) {
+        var op = el.getAttribute("data-bmx-bulk");
+        if (op === "clear") {
+          st.selected = {};
+          listEl.querySelectorAll(".bmx-row.is-selected").forEach(function (row) { syncRowSelection(row, false); });
+          paintListHead();
+          paintBulk();
+          return;
+        }
+        runBulk(op);
+        return;
+      }
+      if ((el = t.closest(".js-open-result"))) { navigate("results/" + el.getAttribute("data-id")); }
+    }
+
+    function onRootChange(event) {
+      var t = event.target;
+      if (t.matches("[data-bmx-select]")) {
+        var row = t.closest(".bmx-row");
+        var id = row && row.getAttribute("data-bmx-id");
+        if (!id) return;
+        if (t.checked) st.selected[id] = true; else delete st.selected[id];
+        syncRowSelection(row, t.checked);
+        paintListHead();
+        paintBulk();
+        return;
+      }
+      if (t.matches("[data-bmx-selectall]")) {
+        st.selected = {};
+        if (t.checked) data.view.forEach(function (r) { st.selected[r.b.id] = true; });
+        listEl.querySelectorAll(".bmx-row").forEach(function (r) { syncRowSelection(r, !!st.selected[r.getAttribute("data-bmx-id")]); });
+        paintListHead();
+        paintBulk();
+        return;
+      }
+      if (t.matches("[data-bmx-sort]")) { st.sort = t.value; refreshView(true); return; }
+      if (t.matches("[data-bmx-bulk-reason]")) {
+        var reason = t.value;
+        t.value = "";
+        if (reason) runBulk("addReason", reason);
+        return;
+      }
+      if (t.matches("[data-bmx-bulk-col]")) {
+        var col = t.value;
+        t.value = "";
+        if (col === "__new") {
+          askCollectionName("New collection").then(function (name) {
+            if (!name) return;
+            rememberCollection(name);
+            runBulk("addCollection", name);
+          });
+        } else if (col) {
+          runBulk("addCollection", col);
+        }
+      }
+    }
+
+    function onRootInput(event) {
+      if (!event.target.matches("[data-bmx-search]")) return;
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(function () {
+        if (st.q === searchInput.value) return;
+        st.q = searchInput.value;
+        refreshView(true);
+      }, 120);
+    }
+
+    // ---- Panel (side panel >= 1024px, bottom sheet below) ----
+    function isDesktop() {
+      try { return window.matchMedia("(min-width: 1024px)").matches; } catch (_e) { return true; }
+    }
+
+    function buildPanel() {
+      returnFocusEl = document.activeElement;
+      var desktop = isDesktop();
+      backdrop = document.createElement("div");
+      backdrop.className = "bmx-backdrop";
+      panel = document.createElement("div");
+      panel.className = "bmx-panel";
+      panel.setAttribute("role", "dialog");
+      panel.setAttribute("aria-modal", desktop ? "false" : "true");
+      panel.setAttribute("aria-labelledby", "bmx-panel-title");
+      panel.innerHTML =
+        '<div class="bmx-panel-head">' +
+        '<span class="bmx-grab" aria-hidden="true"></span>' +
+        '<h2 class="bmx-panel-title" id="bmx-panel-title" tabindex="-1"></h2>' +
+        '<span class="bmx-panel-pos" data-bmx-pos></span>' +
+        '<div class="bmx-panel-nav">' +
+        '<button type="button" class="bmx-icon-btn" data-bmx-prev aria-label="Previous question (K)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+        '<button type="button" class="bmx-icon-btn" data-bmx-next aria-label="Next question (J)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+        '<button type="button" class="bmx-icon-btn" data-bmx-close aria-label="Close (Esc)">' + MODAL_CLOSE_ICON + '</button>' +
+        '</div>' +
+        '</div>' +
+        '<div class="bmx-panel-scroll">' +
+        '<div class="bmx-panel-reasons" data-bmx-reasons></div>' +
+        '<div data-bmx-body></div>' +
+        '<div class="bmx-panel-org">' +
+        '<div class="bmx-org-block" data-bmx-note-wrap></div>' +
+        '<div data-bmx-meta></div>' +
+        '</div>' +
+        '</div>';
+      // Inside #app (not body): any page render removes a stale panel with the page.
+      app.appendChild(backdrop);
+      app.appendChild(panel);
+      document.body.classList.add("bmx-panel-open");
+      window.requestAnimationFrame(function () {
+        if (panel) panel.classList.add("is-in");
+        if (backdrop) backdrop.classList.add("is-in");
+      });
+      backdrop.addEventListener("click", function () { closePanel(); });
+      panel.addEventListener("click", onPanelClick);
+      panel.addEventListener("change", onPanelChange);
+      panel.addEventListener("input", onPanelInput);
+      panel.addEventListener("focusout", function (event) {
+        if (event.target && event.target.matches && event.target.matches("[data-bmx-note]")) saveNote();
+      });
+      if (!desktop) {
+        panelRelease = activateModalFocus(panel, {
+          initialFocusEl: panel.querySelector(".bmx-panel-title"),
+          returnFocusEl: returnFocusEl,
+          onEscape: function () {
+            var lightbox = document.querySelector("[data-standalone-lightbox] .image-lightbox-close");
+            if (lightbox) lightbox.click(); else closePanel();
+          }
+        });
+      }
+    }
+
+    function removePanelDom() {
+      if (panelRelease) { var release = panelRelease; panelRelease = null; release(); }
+      if (panel) panel.remove();
+      if (backdrop) backdrop.remove();
+      panel = null;
+      backdrop = null;
+      panelBodyId = "";
+      document.body.classList.remove("bmx-panel-open");
+    }
+
+    function markOpenRow() {
+      listEl.querySelectorAll(".bmx-row.is-open").forEach(function (row) {
+        row.classList.remove("is-open");
+        var btn = row.querySelector("[data-bmx-open]");
+        if (btn) btn.removeAttribute("aria-current");
+      });
+      var row = st.openId ? rowEl(st.openId) : null;
+      if (row) {
+        row.classList.add("is-open");
+        row.querySelector("[data-bmx-open]").setAttribute("aria-current", "true");
+      }
+      return row;
+    }
+
+    function paintPanelPos() {
+      if (!panel) return;
+      var idx = viewIndex(st.openId);
+      panel.querySelector("[data-bmx-pos]").textContent = idx === -1 ? "Not in this list" : (idx + 1) + " of " + data.view.length;
+      panel.querySelector("[data-bmx-prev]").disabled = idx <= 0;
+      panel.querySelector("[data-bmx-next]").disabled = idx === -1 ? !data.view.length : idx >= data.view.length - 1;
+    }
+
+    function paintPanelReasons(b) {
+      var editable = bmxIsEditable(b);
+      panel.querySelector("[data-bmx-reasons]").innerHTML =
+        '<div class="bmx-reason-row" role="group" aria-label="Why did you save it?">' +
+        BMX_REASONS.map(function (r, i) {
+          var on = (b.reasons || []).indexOf(r.key) !== -1;
+          return '<button type="button" class="bmx-chip' + (on ? ' is-on' : '') + '" data-bmx-reason="' + r.key + '" aria-pressed="' + on + '" aria-keyshortcuts="' + (i + 1) + '"' + (editable ? '' : ' disabled') + '>' +
+            '<kbd class="bmx-key" aria-hidden="true">' + (i + 1) + '</kbd>' + escapeHtml(r.label) + '</button>';
+        }).join("") + '</div>' +
+        (st.triage ? '<p class="bmx-hint">Sorting the inbox: tag with 1-5 and the next question opens. <button type="button" class="bmx-linkbtn" data-bmx-triage-stop>Stop</button></p>' : '') +
+        (editable ? '' : '<p class="bmx-hint">Syncing this saved question to your account. You can tag it in a moment.</p>');
+    }
+
+    function paintPanelNote(b) {
+      var wrap = panel.querySelector("[data-bmx-note-wrap]");
+      var ta = wrap.querySelector("[data-bmx-note]");
+      var draft = st.noteDraft && st.noteDraft.id === b.id ? st.noteDraft.value : null;
+      if (!ta || ta.getAttribute("data-id") !== b.id) {
+        wrap.innerHTML = '<label class="bmx-org-label" for="bmx-note">Note</label>' +
+          '<textarea id="bmx-note" class="bmx-note" data-bmx-note maxlength="1000" rows="3" placeholder="What should you remember next time?"' + (bmxIsEditable(b) ? '' : ' disabled') + '></textarea>';
+        ta = wrap.querySelector("[data-bmx-note]");
+        ta.setAttribute("data-id", b.id);
+        ta.value = draft !== null ? draft : (b.note || "");
+      } else if (document.activeElement !== ta && draft === null) {
+        ta.value = b.note || "";
+      }
+    }
+
+    function paintPanelMeta(b) {
+      var editable = bmxIsEditable(b);
+      var dis = editable ? '' : ' disabled';
+      var mine = b.collections || [];
+      var others = Object.keys(collectionNames()).filter(function (c) { return mine.indexOf(c) === -1; }).sort();
+      panel.querySelector("[data-bmx-meta]").innerHTML =
+        '<div class="bmx-org-block"><p class="bmx-org-label">Collections</p><div class="bmx-cols">' +
+        mine.map(function (c) {
+          return '<span class="bmx-chip is-on">' + escapeHtml(c) + '<button type="button" class="bmx-x-btn" data-bmx-colrm="' + escapeAttribute(c) + '" aria-label="Remove from ' + escapeAttribute(c) + '"' + dis + '>×</button></span>';
+        }).join("") +
+        '<select class="bmx-bulk-select" data-bmx-addcol aria-label="Add to a collection"' + dis + '><option value="">Add to collection</option>' +
+        others.map(function (c) { return '<option value="' + escapeAttribute(c) + '">' + escapeHtml(c) + '</option>'; }).join("") +
+        '<option value="__new">New collection…</option></select></div></div>' +
+        '<div class="bmx-org-actions">' +
+        '<button type="button" class="bmx-tool-btn' + (b.masteredAt ? ' is-on' : '') + '" data-bmx-act="master" aria-pressed="' + (!!b.masteredAt) + '"' + dis + '>' + (b.masteredAt ? 'Mastered' : 'Mark mastered') + '</button>' +
+        '<button type="button" class="bmx-tool-btn" data-bmx-act="archive"' + dis + '>' + (b.archivedAt ? 'Unarchive' : 'Archive') + '</button>' +
+        '<button type="button" class="bmx-tool-btn is-danger" data-bmx-act="delete"' + dis + '>Delete</button>' +
+        '</div>';
+    }
+
+    function paintPanel(b) {
+      var m = data.metas[b.id];
+      var active = document.activeElement;
+      var keep = null;
+      if (active && active !== panel && panel.contains(active) && !active.matches("[data-bmx-note]")) {
+        for (var i = 0; i < active.attributes.length; i += 1) {
+          if (active.attributes[i].name.indexOf("data-bmx-") === 0) { keep = { name: active.attributes[i].name, value: active.attributes[i].value }; break; }
+        }
+      }
+      panel.querySelector(".bmx-panel-title").textContent = [m.section, m.topic].filter(Boolean).join(" · ");
+      if (panelBodyId !== b.id) {
+        var body = panel.querySelector("[data-bmx-body]");
+        body.innerHTML = bmxCardHtml(b, m);
+        panelBodyId = b.id;
+        renderLatexInElement(body);
+        panel.querySelector(".bmx-panel-scroll").scrollTop = 0;
+      }
+      paintPanelReasons(b);
+      paintPanelNote(b);
+      paintPanelMeta(b);
+      paintPanelPos();
+      if (keep && !panel.contains(document.activeElement)) {
+        var again = Array.prototype.filter.call(panel.querySelectorAll("[" + keep.name + "]"), function (el) {
+          return el.getAttribute(keep.name) === keep.value && !el.disabled;
+        })[0];
+        try { (again || panel.querySelector(".bmx-panel-title")).focus({ preventScroll: true }); } catch (_e) { }
+      }
+    }
+
+    function openPanel(id, opts) {
+      opts = opts || {};
+      var b = findItem(id);
+      if (!b) return false;
+      if (panel && st.openId && st.openId !== id) saveNote();
+      st.openId = id;
+      openQuestionId = b.questionId || "";
+      if (!panel) buildPanel();
+      paintPanel(b);
+      var row = markOpenRow();
+      if (row && opts.scrollRow !== false) row.scrollIntoView({ block: "nearest" });
+      replaceUrlKeepingState("#/resources/bookmarks/" + encodeURIComponent(id));
+      if (opts.focus) {
+        try { panel.querySelector(".bmx-panel-title").focus({ preventScroll: true }); } catch (_e) { }
+      }
+      return true;
+    }
+
+    function closePanel() {
+      if (!panel) return;
+      saveNote();
+      var id = st.openId;
+      st.openId = "";
+      st.triage = false;
+      removePanelDom();
+      replaceUrlKeepingState("#/resources/bookmarks");
+      markOpenRow();
+      var row = rowEl(id);
+      var btn = row && row.querySelector("[data-bmx-open]");
+      if (btn) {
+        try { btn.focus({ preventScroll: true }); } catch (_e) { }
+      }
+    }
+
+    /** Opens the row `dir` steps away; in inbox triage, the next untagged one. */
+    function neighbourId(dir) {
+      var idx = viewIndex(st.openId);
+      if (st.triage && dir > 0) {
+        for (var i = idx + 1; i < data.view.length; i += 1) {
+          var r = data.view[i];
+          if (r.m.inbox && r.b.id !== st.openId && bmxIsEditable(r.b)) return r.b.id;
+        }
+        return "";
+      }
+      var target = idx === -1 ? (dir > 0 ? data.view[0] : null) : data.view[idx + dir];
+      return target ? target.b.id : "";
+    }
+
+    function step(dir) {
+      var id = neighbourId(dir);
+      if (!id) return;
+      var idx = viewIndex(id);
+      if (idx >= rendered) appendRows(idx + BMX_PAGE);
+      openPanel(id, { focus: false });
+    }
+
+    function saveNote() {
+      if (!panel) return;
+      var ta = panel.querySelector("[data-bmx-note]");
+      if (!ta) return;
+      var id = ta.getAttribute("data-id");
+      var b = findItem(id);
+      var value = ta.value.slice(0, 1000);
+      st.noteDraft = null;
+      if (!b || !bmxIsEditable(b) || value === (b.note || "")) return;
+      store.updateBookmark(user.id, id, { note: value }).catch(showErr);
+      if (typeof window.showSaveChip === "function") window.showSaveChip(value ? "Note saved." : "Note cleared.");
+    }
+
+    function toggleReason(key) {
+      var b = findItem(st.openId);
+      if (!b || !bmxIsEditable(b)) return;
+      var has = (b.reasons || []).indexOf(key) !== -1;
+      var next = has ? b.reasons.filter(function (r) { return r !== key; }) : (b.reasons || []).concat([key]);
+      var advance = st.triage && !has;
+      var nextId = advance ? neighbourId(1) : "";
+      store.updateBookmark(user.id, b.id, { reasons: next }).catch(showErr);
+      if (!advance) return;
+      if (nextId) {
+        openPanel(nextId, { focus: false });
+      } else {
+        closePanel();
+        showUndoToast("Inbox sorted. Nice work.");
+      }
+    }
+
+    function panelAction(act) {
+      var b = findItem(st.openId);
+      if (!b || !bmxIsEditable(b)) return;
+      var id = b.id;
+      if (act === "master") {
+        var mastered = !b.masteredAt;
+        store.updateBookmark(user.id, id, { mastered: mastered }).catch(showErr);
+        showUndoToast(mastered ? "Marked mastered. It leaves your revision list." : "Back in your revision list.", {
+          undo: function () { store.updateBookmark(user.id, id, { mastered: !mastered }).catch(showErr); }
+        });
+      } else if (act === "archive") {
+        var archived = !b.archivedAt;
+        store.updateBookmark(user.id, id, { archived: archived }).catch(showErr);
+        showUndoToast(archived ? "Archived." : "Unarchived.", {
+          undo: function () { store.updateBookmark(user.id, id, { archived: !archived }).catch(showErr); }
+        });
+      } else if (act === "delete") {
+        var nextId = neighbourId(1) || neighbourId(-1);
+        store.deleteBookmark(user.id, id).catch(showErr);
+        showUndoToast("Bookmark deleted.", {
+          undo: function () { store.restoreBookmark(user.id, id).catch(showErr); }
+        });
+        if (nextId && findItem(nextId)) openPanel(nextId, { focus: true }); else closePanel();
+      }
+    }
+
+    function addCollectionTo(b, name) {
+      if (!b || !name) return;
+      var mine = b.collections || [];
+      if (mine.indexOf(name) !== -1) return;
+      if (mine.length >= BMX_MAX_COLLECTIONS) { showUndoToast("A question can be in up to " + BMX_MAX_COLLECTIONS + " collections."); return; }
+      rememberCollection(name);
+      store.updateBookmark(user.id, b.id, { collections: mine.concat([name]) }).catch(showErr);
+    }
+
+    function onPanelClick(event) {
+      var t = event.target;
+      var el;
+      if (t.closest("[data-bmx-close]")) { closePanel(); return; }
+      if (t.closest("[data-bmx-prev]")) { step(-1); return; }
+      if (t.closest("[data-bmx-next]")) { step(1); return; }
+      if ((el = t.closest("[data-bmx-reason]"))) { toggleReason(el.getAttribute("data-bmx-reason")); return; }
+      if (t.closest("[data-bmx-triage-stop]")) { st.triage = false; var cur = findItem(st.openId); if (cur) paintPanelReasons(cur); return; }
+      if ((el = t.closest("[data-bmx-act]"))) { panelAction(el.getAttribute("data-bmx-act")); return; }
+      if ((el = t.closest("[data-bmx-colrm]"))) {
+        var b = findItem(st.openId);
+        var name = el.getAttribute("data-bmx-colrm");
+        if (b && bmxIsEditable(b)) store.updateBookmark(user.id, b.id, { collections: (b.collections || []).filter(function (c) { return c !== name; }) }).catch(showErr);
+        return;
+      }
+      if ((el = t.closest(".js-open-image-lightbox"))) { openImageLightbox(el.getAttribute("data-url") || ""); return; }
+      if ((el = t.closest(".js-open-result"))) {
+        var attemptId = el.getAttribute("data-id");
+        closePanel();
+        navigate("results/" + attemptId);
+      }
+    }
+
+    function onPanelChange(event) {
+      var t = event.target;
+      if (!t.matches("[data-bmx-addcol]")) return;
+      var value = t.value;
+      t.value = "";
+      var b = findItem(st.openId);
+      if (!b || !bmxIsEditable(b)) return;
+      if (value === "__new") {
+        var id = b.id;
+        askCollectionName("New collection").then(function (name) { if (name) addCollectionTo(findItem(id), name); });
+      } else if (value) {
+        addCollectionTo(b, value);
+      }
+    }
+
+    function onPanelInput(event) {
+      var t = event.target;
+      if (t.matches("[data-bmx-note]")) st.noteDraft = { id: t.getAttribute("data-id"), value: t.value };
+    }
+
+    // ---- Global listeners (removed on teardown) ----
+    function onKey(event) {
+      if (!alive) return;
+      if (!root.isConnected) { selfTeardown(); return; }
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      var top = topModalFocusEntry();
+      if (top && (!panel || top.card !== panel)) return;
+      if (document.querySelector("[data-standalone-lightbox], [data-quick-search]")) return;
+      var t = event.target;
+      var tag = t && t.tagName;
+      var typing = tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable) ||
+        (tag === "INPUT" && !/^(checkbox|radio|button|submit)$/i.test(t.type || ""));
+      if (event.key === "Escape") {
+        if (panel && !panelRelease) { event.preventDefault(); closePanel(); }
+        return;
+      }
+      if (typing) return;
+      if (event.key === "/" && (!panel || !panelRelease)) {
+        event.preventDefault();
+        searchInput.focus();
+        searchInput.select();
+        return;
+      }
+      if (!panel) return;
+      if (event.key === "j" || event.key === "ArrowRight") { event.preventDefault(); step(1); }
+      else if (event.key === "k" || event.key === "ArrowLeft") { event.preventDefault(); step(-1); }
+      else if (/^[1-5]$/.test(event.key)) { event.preventDefault(); toggleReason(BMX_REASONS[Number(event.key) - 1].key); }
+    }
+
+    function onScroll() {
+      if (scrollFrame) return;
+      scrollFrame = window.requestAnimationFrame(function () {
+        scrollFrame = 0;
+        if (root.isConnected) st.scrollY = window.scrollY || window.pageYOffset || 0;
+      });
+    }
+
+    function onHashChange() {
+      var parts = routeParts();
+      if (alive && (parts[0] !== "resources" || (parts[1] || "bookmarks") !== "bookmarks")) selfTeardown();
+    }
+
+    /** Where keyboard focus is inside the list area, so a repaint can put it back. */
+    function focusKey() {
+      var el = document.activeElement;
+      if (!el || !root.contains(el) || el === searchInput || el === sortSelect) return null;
+      var row = el.closest(".bmx-row");
+      var attr = null;
+      for (var i = 0; i < el.attributes.length; i += 1) {
+        if (el.attributes[i].name.indexOf("data-bmx-") === 0) { attr = el.attributes[i]; break; }
+      }
+      return attr ? { row: row ? row.getAttribute("data-bmx-id") : "", name: attr.name, value: attr.value, v: el.getAttribute("data-v") } : null;
+    }
+
+    function restoreFocus(key) {
+      if (!key) return;
+      var scope = key.row ? rowEl(key.row) : root;
+      if (!scope) return;
+      var found = Array.prototype.filter.call(scope.querySelectorAll("[" + key.name + "]"), function (el) {
+        return el.getAttribute(key.name) === key.value && el.getAttribute("data-v") === key.v;
+      })[0];
+      if (found) {
+        try { found.focus({ preventScroll: true }); } catch (_e) { }
+      }
+    }
+
+    /** A bookmark that just synced changes id ("local:x" -> server id): follow it by question. */
+    function sameQuestionId(qid) {
+      var key = String(qid || "").replace(/^legacy:/, "");
+      if (!key) return "";
+      for (var i = 0; i < data.items.length; i += 1) {
+        if (String(data.items[i].questionId || "").replace(/^legacy:/, "") === key) return data.items[i].id;
+      }
+      return "";
+    }
+
+    function onStoreChange(event) {
+      if (!alive) return;
+      if (!root.isConnected) { selfTeardown(); return; }
+      if (event && event.userId && String(event.userId) !== String(user.id)) return;
+      var focus = focusKey();
+      load();
+      if (st.openId && !findItem(st.openId)) {
+        var moved = sameQuestionId(openQuestionId);
+        if (moved) {
+          if (st.noteDraft && st.noteDraft.id === st.openId) st.noteDraft.id = moved;
+          var ta = panel && panel.querySelector("[data-bmx-note]");
+          if (ta && ta.getAttribute("data-id") === st.openId) ta.setAttribute("data-id", moved);
+          if (panelBodyId === st.openId) panelBodyId = moved;
+          st.openId = moved;
+          replaceUrlKeepingState("#/resources/bookmarks/" + encodeURIComponent(moved));
+        }
+      }
+      paintAll();
+      restoreFocus(focus);
+      if (panel) {
+        var b = findItem(st.openId);
+        if (b) paintPanel(b); else closePanel();
+      } else if (st.openId && findItem(st.openId)) {
+        openPanel(st.openId, { focus: true });
+      }
+    }
+
+    root.addEventListener("click", onRootClick);
+    root.addEventListener("change", onRootChange);
+    root.addEventListener("input", onRootInput);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("hashchange", onHashChange);
+    unsubscribe = store.onBookmarksChange ? store.onBookmarksChange(onStoreChange) : null;
+    if (typeof IntersectionObserver === "function") {
+      observer = new IntersectionObserver(function (entries) {
+        if (entries.some(function (e) { return e.isIntersecting; })) fillIfNeeded();
+      }, { rootMargin: "0px 0px 800px 0px" });
+      observer.observe(sentinel);
+    }
+
+    teardownSelf = function () {
+      alive = false;
+      var hadNoteFocus = !!(panel && document.activeElement && document.activeElement.matches && document.activeElement.matches("[data-bmx-note]"));
+      saveNote();
+      removePanelDom();
+      window.clearTimeout(searchTimer);
+      if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
+      if (observer) observer.disconnect();
+      if (unsubscribe) unsubscribe();
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("hashchange", onHashChange);
+      document.body.classList.remove("bmx-has-bulkbar");
+      return { noteFocus: hadNoteFocus };
+    };
+    bmxTeardownCurrent = teardownSelf;
+
+    load();
+    paintAll();
+    if (typeof IntersectionObserver !== "function") appendRows(data.view.length);
+    var restoreY = st.scrollY;
+    window.requestAnimationFrame(function () {
+      if (!root.isConnected) return;
+      if (restoreY && Math.abs((window.scrollY || 0) - restoreY) > 2) window.scrollTo(0, restoreY);
+      fillIfNeeded();
+    });
+    if (st.openId) {
+      if (findItem(st.openId)) {
+        openPanel(st.openId, { focus: true, scrollRow: !restoreY });
+        if (previous && previous.noteFocus && panel) {
+          var ta = panel.querySelector("[data-bmx-note]");
+          if (ta) { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_e) { } }
+        }
+      } else if (!options.deepId) {
+        st.openId = "";
+      }
+    }
+  }
+
   function renderResources(user, subTab) {
     subTab = subTab || "bookmarks";
-    var bookmarks = store.getBookmarks ? store.getBookmarks(user.id) : [];
-    // Newest first: the question saved last is the one being revised now.
-    bookmarks = bookmarks.slice().reverse();
-    var bookmarkSections = bookmarks.reduce(function (list, b) {
-      var key = String(b.section || "").toUpperCase();
-      if (key && list.indexOf(key) === -1) list.push(key);
-      return list;
-    }, []);
-    var bookmarkFilter = runtime.bookmarkSectionFilter && bookmarkSections.indexOf(runtime.bookmarkSectionFilter) !== -1
-      ? runtime.bookmarkSectionFilter
-      : "all";
-    var visibleBookmarks = bookmarks.filter(function (b) {
-      return bookmarkFilter === "all" || String(b.section || "").toUpperCase() === bookmarkFilter;
-    });
-
-    function renderBookmarkCard(b) {
-      var options = Array.isArray(b.options) ? b.options : [];
-      var hasAnswer = options.length && b.correctOption !== undefined && b.correctOption !== null && b.correctOption !== "";
-      var correctIndex = Number(b.correctOption);
-      var sourceBits = [];
-      if (b.testTitle) sourceBits.push(escapeHtml(b.testTitle));
-      if (b.questionNumber) sourceBits.push("Q" + escapeHtml(String(b.questionNumber)));
-      var savedOn = b.createdAt ? "Saved " + escapeHtml(formatDateOnly(b.createdAt)) : "";
-      var optionsHtml = options.length
-        ? '<ol class="bookmark-options">' + options.map(function (option, index) {
-          return '<li class="bookmark-option" data-correct="' + (hasAnswer && index === correctIndex ? "1" : "0") + '">' +
-            '<span class="bookmark-option-letter" aria-hidden="true">' + String.fromCharCode(65 + index) + '</span>' +
-            '<span class="rich-text">' + formatRichText(option) + '</span>' +
-            '</li>';
-        }).join("") + '</ol>'
-        : "";
-      var imagesHtml = (b.imageUrls || []).length
-        ? '<div class="bookmark-images">' + b.imageUrls.map(function (url) {
-          return '<button class="bookmark-image js-open-image-lightbox" type="button" data-url="' + escapeAttribute(url) + '" aria-label="View question image"><img src="' + escapeAttribute(url) + '" alt="Question diagram" loading="lazy"></button>';
-        }).join("") + '</div>'
-        : "";
-      var answerHtml = (hasAnswer || b.explanation)
-        ? '<details class="bookmark-solution">' +
-          '<summary>Show answer &amp; solution</summary>' +
-          (hasAnswer ? '<p class="bookmark-answer"><strong>Answer:</strong> Option ' + String.fromCharCode(65 + correctIndex) + '</p>' : '') +
-          (b.explanation ? '<div class="rich-text bookmark-explanation">' + formatRichText(b.explanation) + '</div>' : '<p class="bookmark-muted">No solution was provided for this question.</p>') +
-          '</details>'
-        : "";
-      return (
-        '<article class="bookmark-card">' +
-        '<header class="bookmark-meta">' +
-        '<span class="meta-chip">' + escapeHtml([String(b.section || "").toUpperCase(), b.topic || "General"].filter(Boolean).join(" · ")) + '</span>' +
-        (sourceBits.length ? '<span class="bookmark-source">' + sourceBits.join(" · ") + '</span>' : '') +
-        (savedOn ? '<span class="bookmark-saved">' + savedOn + '</span>' : '') +
-        '</header>' +
-        // Long reading passages start folded so one bookmark doesn't fill the screen.
-        (b.passage
-          ? (String(b.passage).length > 360
-            ? '<div class="rich-text bookmark-passage is-folded" id="bm-passage-' + escapeAttribute(String(b.id || "")) + '">' + formatRichText(b.passage) + '</div>' +
-              '<button type="button" class="bookmark-passage-toggle js-passage-toggle" aria-expanded="false" aria-controls="bm-passage-' + escapeAttribute(String(b.id || "")) + '">Show the full passage</button>'
-            : '<div class="rich-text bookmark-passage">' + formatRichText(b.passage) + '</div>')
-          : '') +
-        '<div class="rich-text bookmark-prompt">' + formatRichText(b.prompt || "Question prompt") + '</div>' +
-        imagesHtml +
-        optionsHtml +
-        answerHtml +
-        '<footer class="bookmark-actions">' +
-        (b.attemptId ? '<button type="button" class="button button-secondary button-compact js-open-result" data-id="' + escapeAttribute(b.attemptId) + '">Open report</button>' : '') +
-        '<button type="button" class="button button-ghost button-compact js-remove-bookmark" data-qid="' + escapeAttribute(b.id || "") + '">Remove</button>' +
-        '</footer>' +
-        '</article>'
-      );
-    }
 
     var latestReport = (store.getDashboardSnapshot ? store.getDashboardSnapshot(user.id).attempts : []).filter(function (a) {
       return a.status === "submitted" && a.result;
@@ -6919,25 +8483,14 @@
     var bookmarksEmptyHtml =
       '<div class="portal-empty-card">' +
       '<h4 class="portal-empty-title">No bookmarks yet</h4>' +
-      '<p class="portal-empty-text">Open a submitted report, load the question review and tap Save on any question to revise it here.</p>' +
+      '<p class="portal-empty-text">Open a submitted report, tap Review answers and press Save on any question, or use Save all wrong at the top of the review. Saved questions come here to revise, sorted by what needs you most.</p>' +
       (latestReport
         ? '<button type="button" class="button button-primary js-open-result" data-id="' + escapeAttribute(latestReport.id) + '">Open latest report</button>'
         : '<a href="#exams/mock-tests" class="button button-primary">Browse mock tests</a>') +
       '</div>';
 
-    var bookmarksHtml = bookmarks.length
-      ? '<div class="bookmark-toolbar">' +
-        '<p class="bookmark-count">' + visibleBookmarks.length + (visibleBookmarks.length === 1 ? ' saved question' : ' saved questions') + '</p>' +
-        (bookmarkSections.length > 1
-          ? '<div class="test-filter-tabs" role="group" aria-label="Filter bookmarks by section">' +
-            ["all"].concat(bookmarkSections).map(function (key) {
-              return '<button type="button" class="filter-tab-btn js-bookmark-filter' + (bookmarkFilter === key ? ' is-active' : '') + '" data-filter="' + escapeAttribute(key) + '" aria-pressed="' + (bookmarkFilter === key) + '">' + escapeHtml(key === "all" ? "ALL" : key) + '</button>';
-            }).join("") +
-            '</div>'
-          : '') +
-        '</div>' +
-        '<div class="bookmark-grid">' + visibleBookmarks.map(renderBookmarkCard).join("") + '</div>'
-      : bookmarksEmptyHtml;
+    // The bookmarks home mounts into its own root after the page renders (mountBookmarks).
+    var bookmarksHtml = '<div class="bmx" id="bmx-root"></div>';
 
     // Study material (Google Drive, free for every signed-in student) mounts into its own root
     // after the page renders; the open folder is in the route: #resources/materials/<folderId>.
@@ -6962,6 +8515,7 @@
     );
     
     if (subTab === "materials") {
+      bmxTeardown();
       mountMaterialsBrowser(document.getElementById("materials-browser"), {
         admin: false,
         folderId: routeParts()[2] ? decodeURIComponent(routeParts()[2]) : "",
@@ -6969,36 +8523,13 @@
           navigate("resources/materials" + (folderId ? "/" + encodeURIComponent(folderId) : ""));
         }
       });
+      renderLatexInElement(app.querySelector(".page-section-shell main"));
+      return;
     }
 
-    app.querySelectorAll(".js-bookmark-filter").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        runtime.bookmarkSectionFilter = btn.dataset.filter === "all" ? "" : btn.dataset.filter;
-        renderResources(user, subTab);
-      });
-    });
-
-    app.querySelectorAll(".js-remove-bookmark").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        if (store.removeBookmark) store.removeBookmark(user.id, btn.dataset.qid);
-        if (typeof window.showSaveChip === "function") window.showSaveChip("Bookmark removed.");
-        renderResources(user, subTab);
-      });
-    });
-
-    app.querySelectorAll(".js-open-result").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        navigate("results/" + btn.dataset.id);
-      });
-    });
-
-    app.querySelectorAll(".js-open-image-lightbox").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        openImageLightbox(btn.dataset.url);
-      });
-    });
-
-    renderLatexInElement(app.querySelector(".page-section-shell main"));
+    var deepId = "";
+    try { deepId = routeParts()[2] ? decodeURIComponent(routeParts()[2]) : ""; } catch (_e) { deepId = ""; }
+    mountBookmarks(user, document.getElementById("bmx-root"), { deepId: deepId, emptyHtml: bookmarksEmptyHtml });
   }
 
   function renderUpdates(user, subTab) {
@@ -9949,6 +11480,12 @@
         '</div>' +
         '<div class="button-row">' +
         '<button class="button button-secondary" id="load-question-review"' + (analysis ? '' : ' disabled') + '>Review answers</button>' +
+        (analysis && !String(attempt.id).match(/^local-/) && store.saveWrongFromAttempt
+          ? '<div class="rs-save-all">' +
+            '<button type="button" class="button button-ghost js-save-all-wrong">Save all wrong</button>' +
+            '<label class="rs-save-all-skip"><input type="checkbox" class="js-save-all-skipped"> Include skipped</label>' +
+            '</div>'
+          : '') +
         '</div>' +
         '</div>' +
         '<div id="question-review-status" class="helper-text" aria-live="polite"></div>' +
@@ -10319,6 +11856,8 @@
             if (store.removeBookmark) store.removeBookmark(user.id, qid);
             button.classList.remove("is-bookmarked");
             button.innerHTML = bookmarkIconEmpty + " Save";
+            var reasonRow = button.closest(".analysis-review-card") && button.closest(".analysis-review-card").querySelector(".rs-bm-reasons");
+            if (reasonRow) reasonRow.remove();
             if (typeof window.showSaveChip === 'function') window.showSaveChip("Bookmark removed.");
           } else {
             var payloadStr = button.dataset.qpayload;
@@ -10328,6 +11867,11 @@
                 store.addBookmark(user.id, Object.assign({}, qObj, { testId: attempt.testId }));
                 button.classList.add("is-bookmarked");
                 button.innerHTML = bookmarkIconFilled + " Saved";
+                var savedCard = button.closest(".analysis-review-card");
+                var savedMeta = savedCard && savedCard.querySelector(".analysis-review-meta");
+                if (savedMeta && !savedCard.querySelector(".rs-bm-reasons") && store.updateBookmark) {
+                  savedMeta.insertAdjacentHTML("afterend", bmxReviewReasonRowHtml(qid));
+                }
                 if (typeof window.showSaveChip === 'function') window.showSaveChip("Question bookmarked.");
               } catch(e) {}
             }
@@ -10336,7 +11880,74 @@
       });
     }
 
+    function syncReviewSaveButtons() {
+      app.querySelectorAll(".js-bookmark-toggle").forEach(function (button) {
+        var saved = !!(store.hasBookmark && store.hasBookmark(user.id, button.dataset.qid));
+        if (saved === button.classList.contains("is-bookmarked")) return;
+        button.classList.toggle("is-bookmarked", saved);
+        button.innerHTML = (saved ? REVIEW_SAVE_ICON_FILLED + " Saved" : REVIEW_SAVE_ICON_EMPTY + " Save");
+      });
+    }
+
+    function bindReviewBookmarkExtras() {
+      var list = document.getElementById("question-review-list");
+      if (list && !list.classList.contains("bm-reasons-bound")) {
+        list.classList.add("bm-reasons-bound");
+        list.addEventListener("click", function (event) {
+          var chipEl = event.target.closest && event.target.closest(".js-review-reason");
+          if (!chipEl) return;
+          var row = chipEl.closest(".rs-bm-reasons");
+          var on = chipEl.getAttribute("aria-pressed") !== "true";
+          chipEl.setAttribute("aria-pressed", String(on));
+          chipEl.classList.toggle("is-on", on);
+          var reasons = Array.prototype.filter.call(row.querySelectorAll(".js-review-reason"), function (el) {
+            return el.getAttribute("aria-pressed") === "true";
+          }).map(function (el) { return el.getAttribute("data-reason"); });
+          bmxSetReasonsForQuestion(user.id, row.getAttribute("data-qid"), reasons);
+        });
+      }
+      var saveAll = app.querySelector(".js-save-all-wrong:not(.bound)");
+      if (!saveAll) return;
+      saveAll.classList.add("bound");
+      saveAll.addEventListener("click", function () {
+        var withSkipped = app.querySelector(".js-save-all-skipped");
+        var status = withSkipped && withSkipped.checked ? "wrong+skipped" : "wrong";
+        var before = {};
+        (store.listBookmarks ? store.listBookmarks(user.id, { includeArchived: true }) : []).forEach(function (b) { before[b.questionId] = true; });
+        var label = saveAll.textContent;
+        saveAll.disabled = true;
+        saveAll.textContent = "Saving…";
+        store.saveWrongFromAttempt(user.id, attempt.id, status).then(function (res) {
+          var added = ((res && res.bookmarks) || []).filter(function (b) {
+            return b && b.id && b.questionId && !before[b.questionId];
+          }).map(function (b) { return String(b.id); });
+          syncReviewSaveButtons();
+          if (!added.length) {
+            showUndoToast(status === "wrong" ? "Every wrong question is already saved." : "These questions are already saved.");
+            return;
+          }
+          showUndoToast("Saved " + bmxQuestions(added.length) + ". Find them in Resources > Bookmarks.", {
+            undo: function () {
+              store.bulkBookmarks(user.id, added, "delete").then(syncReviewSaveButtons, function (err) { showUndoToast(bmxErrorText(err)); });
+              syncReviewSaveButtons();
+            }
+          });
+        }).catch(function (err) {
+          showUndoToast(bmxErrorText(err, "Could not save these questions. Try again."));
+        }).then(function () {
+          saveAll.disabled = false;
+          saveAll.textContent = label;
+        });
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          saveAll.disabled = false;
+          saveAll.textContent = label;
+          showUndoToast("You're offline. These questions will be saved when you reconnect.");
+        }
+      });
+    }
+
     function mountQuestionReviewLoader() {
+      bindReviewBookmarkExtras();
       var loadButton = document.getElementById("load-question-review");
       var moreButton = document.getElementById("load-more-review");
       var listEl = document.getElementById("question-review-list");
