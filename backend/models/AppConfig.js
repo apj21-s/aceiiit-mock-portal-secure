@@ -19,6 +19,12 @@ const appConfigSchema = new mongoose.Schema(
       maxInputChars: { type: Number, default: 2000, min: 200, max: 8000 },
       maxOutputTokens: { type: Number, default: 900, min: 200, max: 4000 },
     },
+    // Custom practice (admin Studio → Practice bank). Free accounts may create
+    // freeSessionLimit practice papers in total (0 = practice is for paid accounts only);
+    // paid accounts are unlimited and also get the practice bank's paid-tier questions.
+    practice: {
+      freeSessionLimit: { type: Number, default: 1, min: 0, max: 1000 },
+    },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }

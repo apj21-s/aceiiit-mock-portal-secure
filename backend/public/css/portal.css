@@ -21855,3 +21855,56 @@ body[data-theme="dark"] .mentor-backbar { border-bottom-color: rgba(244, 237, 22
   outline: none;
   box-shadow: none;
 }
+
+/* Custom practice: free / premium plan line above the builder form. */
+.practice-plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: -4px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--gold) 35%, transparent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--gold) 8%, transparent);
+}
+.practice-plan[hidden] { display: none; }
+.practice-plan-badge {
+  font-family: var(--font-display);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--gray);
+  color: var(--ink-soft);
+}
+.practice-plan-badge.is-paid {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: #14110f;
+}
+.practice-plan-text { flex: 1 1 220px; color: var(--ink-soft); font-size: 0.9rem; }
+
+/* Studio → Practice bank */
+.pb-studio { display: grid; gap: 16px; }
+.pb-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.pb-settings .field { flex: 1 1 260px; max-width: 420px; margin: 0; }
+.pb-toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.pb-row { display: grid; gap: 8px 10px; grid-template-columns: minmax(0, 1fr) auto auto auto auto auto; align-items: center; }
+.pb-row-prompt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pb-tier.is-paid { border-color: var(--gold); color: var(--gold-strong); }
+.pb-pager { justify-content: center; align-items: center; margin-top: 12px; }
+.pb-editor { display: grid; gap: 12px; }
+.pb-options { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.pb-options legend { font-weight: 700; margin-bottom: 6px; }
+.pb-option-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.pb-option-letter { font-weight: 800; min-width: 1.2em; }
+@media (max-width: 720px) {
+  .pb-row { display: flex; flex-wrap: wrap; align-items: center; }
+  .pb-row-prompt { flex: 1 1 100%; white-space: normal; }
+  .pb-studio .admin-card { min-width: 0; overflow-wrap: anywhere; }
+  .pb-studio .import-table-wrap { overflow-x: auto; }
+}
+.pb-option-field { margin: 0; min-width: 0; }
+.pb-option-field input { padding: 10px 14px; }

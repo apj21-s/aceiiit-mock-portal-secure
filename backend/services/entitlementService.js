@@ -1,6 +1,7 @@
 const Entitlement = require("../models/Entitlement");
 const PaymentRecord = require("../models/PaymentRecord");
 const Test = require("../models/Test");
+const Question = require("../models/Question");
 const User = require("../models/User");
 const { getActiveSeason } = require("./seasonService");
 const { normalizeEmail } = require("../utils/normalize");
@@ -84,7 +85,17 @@ async function lockedQuestionIds(reqUser) {
     });
   });
   open.forEach((id) => closed.delete(id));
+  // Paid practice-bank questions are locked for anyone without an active entitlement.
+  if (!entitledSeasonIds.size) {
+    const paidPractice = await Question.find({ bank: "practice", practiceTier: "paid" }).select("_id").lean();
+    paidPractice.forEach((q) => closed.add(String(q._id)));
+  }
   return closed;
+}
+
+/** Practice-bank paid tier: admins and anyone holding an active entitlement for any season. */
+function hasPaidPracticeAccess({ isAdmin, entitledSeasonIds }) {
+  return Boolean(isAdmin || (entitledSeasonIds && entitledSeasonIds.size > 0));
 }
 
 /** May this user still see the questions of a paper (or of an attempt on it)? */
@@ -222,6 +233,7 @@ module.exports = {
   lockedQuestionIds,
   getEntitledSeasonIds,
   isTestAccessible,
+  hasPaidPracticeAccess,
   grantEntitlement,
   revokeEntitlement,
   linkPendingPaymentToUser,

@@ -1,3 +1,4 @@
+const AppConfig = require("../models/AppConfig");
 const Test = require("../models/Test");
 
 // Private practice papers (custom practice, mistake practice, bookmark practice) share these
@@ -5,9 +6,10 @@ const Test = require("../models/Test");
 
 // Untimed papers show no countdown, but the server still closes them at this cap.
 const UNTIMED_PRACTICE_MINUTES = 300;
+// Default free-account allowance; admins change it in Studio → Practice bank (AppConfig.practice).
 const FREE_PRACTICE_LIMIT = 1;
 
-const PRACTICE_LIMIT_ERROR = { error: "Free accounts include one custom practice session. Buy the test series for unlimited practice.", code: "PRACTICE_LIMIT" };
+const PRACTICE_LIMIT_ERROR = { error: "You've used the practice sessions included with a free account. Buy the test series for unlimited practice.", code: "PRACTICE_LIMIT" };
 
 function shuffleInPlace(items) {
   for (let i = items.length - 1; i > 0; i -= 1) {
@@ -75,11 +77,23 @@ async function createPracticePaper(ownerUserId, selected, label, timerMinutes) {
   });
 }
 
-/** Free accounts get FREE_PRACTICE_LIMIT practice papers in total (of any kind). */
+/** How many practice papers (of any kind) a free account may create in total. */
+async function getFreePracticeLimit() {
+  const config = await AppConfig.findOne({ key: "global" }).select("practice").lean();
+  const value = config && config.practice ? Number(config.practice.freeSessionLimit) : NaN;
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : FREE_PRACTICE_LIMIT;
+}
+
+/** Practice papers this user has created so far (deleted ones still count). */
+function practicePapersUsed(userId) {
+  return Test.countDocuments({ ownerUserId: userId, status: "practice" });
+}
+
+/** Free accounts get getFreePracticeLimit() practice papers in total (of any kind). */
 async function freePracticeLimitReached(req, isAdmin, entitledSeasonIds) {
   if (isAdmin || entitledSeasonIds.size > 0) return false;
-  const used = await Test.countDocuments({ ownerUserId: req.auth.userId, status: "practice" });
-  return used >= FREE_PRACTICE_LIMIT;
+  const [used, limit] = await Promise.all([practicePapersUsed(req.auth.userId), getFreePracticeLimit()]);
+  return used >= limit;
 }
 
 module.exports = {
@@ -92,4 +106,6 @@ module.exports = {
   practiceTestView,
   createPracticePaper,
   freePracticeLimitReached,
+  getFreePracticeLimit,
+  practicePapersUsed,
 };

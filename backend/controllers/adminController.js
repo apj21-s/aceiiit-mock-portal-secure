@@ -44,6 +44,8 @@ const questionInputSchema = z.object({
   explanation: z.string().optional(),
   marks: z.number().optional(),
   negativeMarks: z.number().optional(),
+  bank: z.enum(["mock", "practice"]).optional(),
+  practiceTier: z.enum(["free", "paid"]).optional(),
 });
 
 function parseMaybeJson(value, fallback) {
@@ -155,6 +157,12 @@ function normalizeQuestionPayload(body) {
   if (Object.prototype.hasOwnProperty.call(source, "negativeMarks")) {
     mapped.negativeMarks = Number(source.negativeMarks);
   }
+  if (Object.prototype.hasOwnProperty.call(source, "bank")) {
+    mapped.bank = String(source.bank || "").toLowerCase();
+  }
+  if (Object.prototype.hasOwnProperty.call(source, "practiceTier")) {
+    mapped.practiceTier = String(source.practiceTier || "").toLowerCase();
+  }
   // Remove NaN values so zod partial parses won't choke.
   Object.keys(mapped).forEach((key) => {
     if (Number.isNaN(mapped[key])) delete mapped[key];
@@ -212,7 +220,11 @@ async function recalculateTestsMetadata(testIds) {
   );
 }
 
-const ADMIN_QUESTION_FIELDS = "section topic difficulty prompt passage imageUrls imageWidths options marks negativeMarks correctOption explanation createdAt updatedAt";
+const ADMIN_QUESTION_FIELDS = "section topic difficulty prompt passage imageUrls imageWidths options marks negativeMarks correctOption explanation bank practiceTier createdAt updatedAt";
+
+// Mock-test question queries: everything not in the separate practice bank (older documents
+// have no bank field and are mock questions).
+const MOCK_BANK = { $ne: "practice" };
 
 function serializeAdminQuestion(q) {
   return {
@@ -230,6 +242,8 @@ function serializeAdminQuestion(q) {
     negativeMarks: q.negativeMarks,
     correctOption: q.correctOption,
     explanation: q.explanation || "",
+    bank: q.bank === "practice" ? "practice" : "mock",
+    practiceTier: q.practiceTier === "paid" ? "paid" : "free",
     createdAt: q.createdAt,
     updatedAt: q.updatedAt,
   };
@@ -241,8 +255,11 @@ function serializeAdminQuestion(q) {
  */
 async function listQuestions(req, res, next) {
   try {
-    const { page, limit, section, difficulty, search, excludeTestId } = req.query;
-    const filter = { deletedAt: null };
+    const { page, limit, section, difficulty, search, excludeTestId, bank, practiceTier, topic } = req.query;
+    // Default is the mock bank, so the test builder never offers practice-bank questions.
+    const filter = { deletedAt: null, bank: bank === "practice" ? "practice" : MOCK_BANK };
+    if (bank === "practice" && practiceTier) filter.practiceTier = practiceTier;
+    if (topic) filter.topic = { $regex: `^${escapeRegex(topic)}$`, $options: "i" };
     if (section) filter.section = section;
     if (difficulty) filter.difficulty = difficulty;
     if (search) {
@@ -297,7 +314,7 @@ async function snapshot(req, res, next) {
       User.countDocuments({ deletedAt: null }),
       AppConfig.findOne({ key: "global" }).lean(),
     ]);
-    const questionBankTotal = await Question.countDocuments({ deletedAt: null });
+    const questionBankTotal = await Question.countDocuments({ deletedAt: null, bank: MOCK_BANK });
     const paidUserCount = await User.countDocuments({ deletedAt: null, ...(await enrolledUserClause()) });
 
     const snapshotRanks = await getRanksForAttempts(attempts);
@@ -479,6 +496,8 @@ async function createQuestion(req, res, next) {
       explanation: input.explanation || "",
       marks: Number.isFinite(Number(input.marks)) ? Number(input.marks) : sectionDefaults.marks,
       negativeMarks: Number.isFinite(Number(input.negativeMarks)) ? Number(input.negativeMarks) : sectionDefaults.negativeMarks,
+      bank: input.bank || "mock",
+      practiceTier: input.practiceTier || "free",
     });
     invalidateAllTestCaches();
     res.locals.auditEntityId = question.id;
@@ -493,7 +512,14 @@ async function updateQuestion(req, res, next) {
     const input = questionInputSchema.partial().parse(normalizeQuestionPayload(req.body || {}));
     const question = await Question.findById(req.params.id);
     if (!question) return res.status(404).json({ error: "Question not found" });
-    const attachedTests = await Test.find({ questionIds: question._id, deletedAt: null }).select("_id").lean();
+    const attachedTests = await Test.find({ questionIds: question._id, deletedAt: null }).select("_id status").lean();
+    const currentBank = question.bank === "practice" ? "practice" : "mock";
+    if (input.bank && input.bank !== currentBank && input.bank === "practice" && attachedTests.some((t) => t.status !== "practice")) {
+      return res.status(409).json({
+        error: "This question is in a mock test. Detach it from every test before moving it to the practice bank.",
+        code: "QUESTION_IN_MOCK_TEST",
+      });
+    }
     const uploadedImageUrls = await uploadQuestionImages(req);
 
     for (const key of Object.keys(input)) {
@@ -651,6 +677,9 @@ async function attachQuestion(req, res, next) {
     if (!question) return res.status(404).json({ error: "Question not found" });
     if (test.deletedAt) return res.status(400).json({ error: "Test is in recycle bin" });
     if (question.deletedAt) return res.status(400).json({ error: "Question is in recycle bin" });
+    if (question.bank === "practice") {
+      return res.status(400).json({ error: "Practice-bank questions can't be added to a test.", code: "PRACTICE_BANK_QUESTION" });
+    }
     await Test.updateOne({ _id: testId, deletedAt: null }, { $addToSet: { questionIds: question._id } });
     await recalculateTestsMetadata([testId]);
     invalidateCatalogCache();
@@ -783,7 +812,7 @@ async function attachQuestionsBulk(req, res, next) {
     if (!test) return res.status(404).json({ error: "Test not found" });
     if (test.deletedAt) return res.status(400).json({ error: "Test is in recycle bin" });
 
-    const validQuestions = await Question.find({ _id: { $in: questionIds }, deletedAt: null }).select("_id").lean();
+    const validQuestions = await Question.find({ _id: { $in: questionIds }, deletedAt: null, bank: MOCK_BANK }).select("_id").lean();
     const validObjectIds = validQuestions.map((q) => q._id);
 
     await Test.updateOne(
@@ -929,7 +958,7 @@ async function generateQuestionsRandom(req, res, next) {
       }
     }
 
-    const baseMatch = { deletedAt: null };
+    const baseMatch = { deletedAt: null, bank: MOCK_BANK };
     if (excludeIds.length) {
       baseMatch._id = { $nin: excludeIds.map((id) => mongoose.Types.ObjectId.createFromHexString(id)) };
     }

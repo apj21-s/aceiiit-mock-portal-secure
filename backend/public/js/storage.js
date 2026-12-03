@@ -1691,9 +1691,15 @@
     return apiForm("/api/admin/questions/import/preview", "POST", form);
   }
 
-  async function commitQuestionImport(questions, testId) {
+  async function commitQuestionImport(questions, testId, options) {
     var body = { questions: questions || [] };
     if (testId) body.testId = String(testId);
+    // Practice-bank imports: { bank: "practice", practiceTier: "free" | "paid" }, never a test.
+    if (options && options.bank === "practice") {
+      body.bank = "practice";
+      body.practiceTier = options.practiceTier === "paid" ? "paid" : "free";
+      delete body.testId;
+    }
     var data = await api("/api/admin/questions/import/commit", { method: "POST", body: JSON.stringify(body) });
     await refreshFromRemote();
     return data;
@@ -1975,6 +1981,48 @@
     var res = await api("/api/admin/questions" + (query ? "?" + query : ""), { method: "GET" });
     mergeQuestions(res.questions || []);
     return res;
+  }
+
+  // ---- Studio → Practice bank -------------------------------------------------------------
+  // The separate bank custom practice draws from. Kept out of state.db.questions so these
+  // questions never show up in the mock-test builder.
+  async function getPracticeBank() {
+    return api("/api/admin/practice-bank", { method: "GET" });
+  }
+
+  async function updatePracticeSettings(settings) {
+    var data = await api("/api/admin/practice-bank/settings", { method: "PUT", body: JSON.stringify({ freeSessionLimit: Number(settings && settings.freeSessionLimit) }) });
+    return (data && data.settings) || null;
+  }
+
+  async function listPracticeBankQuestions(params) {
+    var all = Object.assign({}, params || {}, { bank: "practice" });
+    var query = Object.keys(all).filter(function (key) {
+      return all[key] !== undefined && all[key] !== null && all[key] !== "" && all[key] !== "all";
+    }).map(function (key) {
+      return encodeURIComponent(key) + "=" + encodeURIComponent(String(all[key]));
+    }).join("&");
+    return api("/api/admin/questions?" + query, { method: "GET" });
+  }
+
+  /** Creates (no id) or updates a practice-bank question. Only the given fields are sent. */
+  async function savePracticeQuestion(questionId, input) {
+    var form = new FormData();
+    var fields = Object.assign({}, input || {}, { bank: "practice" });
+    Object.keys(fields).forEach(function (key) {
+      var value = fields[key];
+      if (value === undefined || value === null) return;
+      form.append(key, Array.isArray(value) ? JSON.stringify(value) : String(value));
+    });
+    var data = questionId
+      ? await apiForm("/api/admin/questions/" + encodeURIComponent(questionId), "PUT", form)
+      : await apiForm("/api/admin/questions", "POST", form);
+    return (data && data.question) || null;
+  }
+
+  async function deletePracticeQuestion(questionId) {
+    await api("/api/admin/questions/" + encodeURIComponent(questionId), { method: "DELETE" });
+    return { ok: true };
   }
 
   function mergeQuestions(list) {
@@ -3459,6 +3507,11 @@
     getAttemptQuestionReview: getAttemptQuestionReview,
     exportData: exportData,
     listAdminQuestions: listAdminQuestions,
+    getPracticeBank: getPracticeBank,
+    updatePracticeSettings: updatePracticeSettings,
+    listPracticeBankQuestions: listPracticeBankQuestions,
+    savePracticeQuestion: savePracticeQuestion,
+    deletePracticeQuestion: deletePracticeQuestion,
     importData: importData,
     isAdmin: isAdmin,
     getCalendarStatus: getCalendarStatus,
