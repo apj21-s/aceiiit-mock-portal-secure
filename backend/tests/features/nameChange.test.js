@@ -161,4 +161,20 @@ describe("PATCH /api/account/name", () => {
     const res = await agent.patch("/api/account/name").set("X-CSRF-Token", csrf).send({ name: "Someone Else" });
     expect(res.status).toBe(401);
   });
+
+  test("the new name survives later sign-ins, /me and saves of a user document loaded before the change", async () => {
+    const { user, client } = await student();
+    const staleDoc = await User.findById(user._id); // e.g. a login or admin action already in progress
+    expect((await client.patch("/api/account/name", { name: "Arco" })).status).toBe(200);
+
+    staleDoc.lastSeenAt = new Date();
+    staleDoc.isPaid = true;
+    await staleDoc.save();
+    expect((await User.findById(user._id).lean()).name).toBe("Arco");
+
+    const again = await loginClient(app, user.email);
+    expect(again.user.name).toBe("Arco");
+    expect((await again.get("/api/auth/me")).body.user.name).toBe("Arco");
+    expect((await User.findById(user._id).lean()).name).toBe("Arco");
+  });
 });

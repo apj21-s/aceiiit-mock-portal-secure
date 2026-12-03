@@ -81,16 +81,51 @@
     });
     var storedSession = loadJson(SESSION_KEY, {}) || {};
     // Drop any bearer token persisted by older builds; sessions are cookie-only now.
-    state.session = { user: storedSession.user || null };
+    state.session = { user: storedSession.user || null, userAt: Number(storedSession.userAt) || 0 };
+  }
+
+  // state.session.userAt is a time (ms) by which the server is known to have held this copy of
+  // the user: a GET /api/auth/me counts from when it was sent, this tab's own name change from
+  // when its answer arrived. An older copy never replaces a newer one, so a slow /me sent before
+  // a rename (here or in another tab), or a stale tab saving its state, can't bring back the old
+  // name.
+  function setSessionUser(user, at) {
+    state.session.user = user || null;
+    state.session.userAt = user ? Number(at) || Date.now() : 0;
+  }
+
+  // Another tab may have saved a newer copy of the same user (e.g. after renaming there).
+  function adoptNewerStoredUser() {
+    var current = state.session.user;
+    if (!current) return false;
+    var stored = loadJson(SESSION_KEY, {}) || {};
+    var other = stored.user;
+    if (!other || String(other.id || "") !== String(current.id || "")) return false;
+    if (!(Number(stored.userAt || 0) > Number(state.session.userAt || 0))) return false;
+    setSessionUser(other, stored.userAt);
+    return true;
+  }
+
+  // Applies a /me answer for a request sent at `sentAt`, unless the user signed out or switched
+  // accounts meanwhile, or the tab already holds a copy at least as new.
+  function applyMeUser(user, sentAt) {
+    var current = state.session.user;
+    if (!user || !current || String(current.id || "") !== String(user.id || "")) return false;
+    adoptNewerStoredUser();
+    if (!(sentAt > Number(state.session.userAt || 0))) return false;
+    setSessionUser(user, sentAt);
+    saveState();
+    return true;
   }
 
   function saveState() {
+    adoptNewerStoredUser();
     saveJson(LOCAL_DB_KEY, state.db);
     saveJson(SESSION_KEY, state.session);
   }
 
   function clearSession() {
-    state.session = { user: null };
+    state.session = { user: null, userAt: 0 };
     saveState();
     // Never keep (or show) one user's bookmarks after sign-out; unsent changes stay queued.
     if (typeof bmOnSignOut === "function") bmOnSignOut();
@@ -580,11 +615,9 @@
       return { changed: false };
     }
     try {
+      var sentAt = Date.now();
       var me = await api("/api/auth/me", { method: "GET" });
-      if (me && me.user) {
-        state.session.user = me.user;
-        saveState();
-      }
+      if (me && me.user) applyMeUser(me.user, sentAt);
     } catch (_err) {}
     if (!state.session.user) {
       return { changed: false };
@@ -598,15 +631,14 @@
     if (!state.session.user) {
       return { ok: false };
     }
+    var sentAt = Date.now();
     var me = await api("/api/auth/me", { method: "GET" });
-    if (me && me.user) {
-      state.session.user = me.user;
-      saveState();
-    }
-    return { ok: true, user: me && me.user ? me.user : null };
+    if (me && me.user) applyMeUser(me.user, sentAt);
+    return { ok: true, user: state.session.user ? clone(state.session.user) : null };
   }
 
   async function login(payload) {
+    var sentAt = Date.now();
     var data = await api("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({
@@ -614,7 +646,7 @@
         password: String(payload && payload.password || ""),
       }),
     });
-    state.session.user = data.user || null;
+    setSessionUser(data.user, sentAt);
     saveState();
     await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
@@ -636,6 +668,7 @@
   }
 
   async function completeActivation(payload) {
+    var sentAt = Date.now();
     var data = await api("/api/auth/activate/complete", {
       method: "POST",
       body: JSON.stringify({
@@ -644,7 +677,7 @@
         name: payload && payload.name ? String(payload.name).trim() : undefined,
       }),
     });
-    state.session.user = data.user || null;
+    setSessionUser(data.user, sentAt);
     saveState();
     await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
@@ -691,11 +724,12 @@
     if (payload && payload.email) body.email = normalizeEmail(payload.email);
     if (payload && payload.name) body.name = String(payload.name).trim();
 
+    var sentAt = Date.now();
     var data = await api("/api/auth/google", {
       method: "POST",
       body: JSON.stringify(body),
     });
-    state.session.user = data.user || null;
+    setSessionUser(data.user, sentAt);
     saveState();
     await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
@@ -707,11 +741,12 @@
     if (payload && payload.email) body.email = normalizeEmail(payload.email);
     if (payload && payload.name) body.name = String(payload.name).trim();
 
+    var sentAt = Date.now();
     var data = await api("/api/auth/apple", {
       method: "POST",
       body: JSON.stringify(body),
     });
-    state.session.user = data.user || null;
+    setSessionUser(data.user, sentAt);
     saveState();
     await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
@@ -1869,6 +1904,8 @@
       state.session.user.name = res.name;
       state.session.user.nameChangesLeft = res.nameChangesLeft;
       state.session.user.nextNameChangeAt = res.nextNameChangeAt;
+      // The rename is committed by now: only a /me sent after this moment may replace this copy.
+      state.session.userAt = Date.now();
       saveState();
     }
     return res;
@@ -2950,6 +2987,19 @@
         state.db.bookmarksMigrated = (db && db.bookmarksMigrated) || {};
         bm.view = null;
         bmNotify();
+      }
+    });
+  }
+
+  // Another tab saved a newer copy of this user (e.g. renamed there): take it, and let the app
+  // re-render if the name it shows changed.
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("storage", function (event) {
+      if (!event || event.key !== SESSION_KEY) return;
+      var before = state.session.user ? state.session.user.name : null;
+      if (!adoptNewerStoredUser()) return;
+      if (state.session.user.name !== before && typeof window.dispatchEvent === "function" && typeof Event === "function") {
+        window.dispatchEvent(new Event("aceiiit:session-user"));
       }
     });
   }
