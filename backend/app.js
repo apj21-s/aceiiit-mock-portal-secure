@@ -47,10 +47,12 @@ function createApp() {
   );
   app.use(compression());
   app.use(cookieParser());
-  // A bulk question import can carry up to 500 questions with LaTeX; everything else stays small.
+  // A bulk question import can carry up to 500 questions with LaTeX, and a bookmark import a
+  // student's saved questions; everything else stays small.
   const jsonSmall = express.json({ limit: "256kb" });
   const jsonImport = express.json({ limit: "4mb" });
-  app.use((req, res, next) => (req.path === "/api/admin/questions/import/commit" ? jsonImport : jsonSmall)(req, res, next));
+  const LARGE_BODY_PATHS = new Set(["/api/admin/questions/import/commit", "/api/bookmarks/import"]);
+  app.use((req, res, next) => (LARGE_BODY_PATHS.has(req.path) ? jsonImport : jsonSmall)(req, res, next));
   app.use(express.urlencoded({ extended: false }));
   // Request IDs: honour a well-formed incoming X-Request-Id (from a proxy), else generate one.
   app.use(pinoHttp({
@@ -132,6 +134,7 @@ function createApp() {
   app.use("/api/tests", require("./routes/testRoutes"));
   app.use("/api", require("./routes/attemptRoutes"));
   app.use("/api/reminders", require("./routes/reminderRoutes"));
+  app.use("/api/bookmarks", require("./routes/bookmarkRoutes"));
   app.use("/api/admin", require("./routes/adminRoutes"));
   app.use("/api/calendar", require("./routes/calendarRoutes"));
   app.use("/api/materials", require("./routes/materialRoutes"));
