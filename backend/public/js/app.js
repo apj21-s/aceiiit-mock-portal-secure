@@ -1402,80 +1402,6 @@
     }).join(" ");
   }
 
-  // Dashboard mascot: short advice for the signed-in student, most relevant first. Each tip is
-  // grounded in their own attempts, the next mock or the exam date. Returns HTML strings.
-  function buildMascotTips(ctx) {
-    var name = firstName(ctx.user && ctx.user.name);
-    var hello = '<strong>Hey ' + escapeHtml(name) + '!</strong> ';
-    var tests = ctx.tests || [];
-    var titleOf = function (testId) {
-      var test = tests.filter(function (t) { return t.id === testId; })[0];
-      return test && test.title ? test.title : "your mock";
-    };
-    var next = ctx.nextUpTest || null;
-    var submitted = (ctx.attempts || []).filter(function (a) { return a && a.status === "submitted" && a.result; })
-      .sort(function (a, b) { return new Date(b.submittedAt) - new Date(a.submittedAt); });
-    var tips = [];
-
-    if (ctx.inProgressAttempt) {
-      tips.push("Your " + titleOf(ctx.inProgressAttempt.testId) + " attempt is still open and your answers are saved. Resume it from Next Up.");
-    }
-
-    if (!submitted.length) {
-      if (next) {
-        var minutes = Number(next.durationMinutes || 0);
-        tips.push("Start with " + next.title + "." + (minutes ? " It runs " + formatDurationShort(minutes * 60) + ", so block the time like the real exam." : ""));
-      }
-    } else {
-      var last = submitted[0];
-      var r = last.result;
-      var correct = Number(r.correctCount || 0);
-      var wrong = Number(r.wrongCount || 0);
-      var blank = Number(r.unattemptedCount !== undefined && r.unattemptedCount !== null ? r.unattemptedCount : r.skippedCount || 0);
-      var attempted = correct + wrong;
-      var total = attempted + blank;
-      var accuracy = attempted ? (correct / attempted) * 100 : 0;
-      if (total && attempted / total < 0.1) {
-        tips.push("Your last mock ended after " + attempted + " answer" + (attempted === 1 ? "" : "s") + ". Sit a full paper next for a report you can rely on.");
-      } else if (total && attempted / total < 0.6) {
-        var target = Math.min(total, Math.max(Math.ceil(total * 0.5), Math.ceil(attempted * 1.25), attempted + 1));
-        tips.push("You left " + blank + " of " + total + " questions blank last time. Aim for at least " + target + " attempts in your next mock.");
-      } else if (attempted >= 10 && accuracy < 55) {
-        tips.push("Accuracy was " + formatPct(accuracy) + " in your last mock. Rule out two options before you commit to an answer.");
-      } else if (total && accuracy >= 75 && attempted / total >= 0.8) {
-        tips.push(formatPct(accuracy) + " accuracy last time. Keep it going" + (next ? " with " + next.title : "") + ".");
-      }
-    }
-
-    var examDate = ctx.examDate ? new Date(ctx.examDate) : null;
-    if (examDate && !isNaN(examDate.getTime())) {
-      var today = new Date();
-      today.setHours(0, 0, 0, 0);
-      var examDay = new Date(examDate.getTime());
-      examDay.setHours(0, 0, 0, 0);
-      var days = Math.round((examDay - today) / (24 * 60 * 60 * 1000));
-      var exam = examLabelForDate(examDate);
-      if (days > 1) tips.push(days + " days to " + exam + ". One full timed mock a week keeps you exam-ready.");
-      else if (days === 1) tips.push(exam + " is tomorrow. Rest well and trust your preparation.");
-      else if (days === 0) tips.push(exam + " is today. All the best!");
-      else if (days > -120) tips.push(exam + " is behind you. All the best for your results!");
-    }
-
-    if (submitted.length) {
-      var latest = submitted[0];
-      var previous = submitted.filter(function (a) { return a.testId === latest.testId && a.id !== latest.id; })[0];
-      if (previous && Number(latest.result.score) > Number(previous.result.score)) {
-        tips.push("Your score on " + titleOf(latest.testId) + " went from " + formatMarks(previous.result.score) + " to " + formatMarks(latest.result.score) + ". Keep going!");
-      }
-      tips.push("Open your latest report for a 3-step plan for your next mock.");
-    }
-
-    if (!tips.length) {
-      tips.push(next ? "Ready when you are. " + next.title + " is up next." : "Ready when you are. Pick a mock from Available tests.");
-    }
-    return tips.map(function (tip) { return hello + escapeHtml(tip); });
-  }
-
   function activateAnalysisAnimations(root, options) {
     if (!root) return;
     root.querySelectorAll("[data-width]").forEach(function (el) {
@@ -10639,11 +10565,15 @@
       '</span></p>' +
       '</div>' +
       heroProgressHtml +
-      '<div class="dashboard-greeting-mascot">' +
-      '<button type="button" class="mascot-button js-mascot" aria-label="Get a study tip from the AceIIIT mascot" aria-expanded="false" aria-controls="mascot-bubble">' +
-      '<img src="assets/mascot-wave.svg" width="1295" height="1214" alt="" fetchpriority="high" decoding="async">' +
-      '</button>' +
-      '<div class="mascot-bubble" id="mascot-bubble" role="status" aria-live="polite"></div>' +
+      '<div class="dashboard-greeting-mascot" aria-hidden="true">' +
+      '<div class="mascot-art">' +
+      '<span class="mascot-shadow"></span>' +
+      '<div class="mascot-figure">' +
+      '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async">' +
+      '<img class="mascot-hand" src="assets/mascot/hand.webp" width="72" height="78" alt="" decoding="async">' +
+      '<img class="mascot-hi" src="assets/mascot/bubble.webp" width="121" height="82" alt="" decoding="async">' +
+      '</div>' +
+      '</div>' +
       '</div>' +
       '</section>' +
       nextUpHtml +
@@ -10695,47 +10625,6 @@
       plannerModalHtml,
       { fluid: true, poweredBy: true }
     );
-
-    // Mascot advisor: hover (mouse), keyboard focus or a tap shows a tip addressed to the
-    // student; each new showing moves on to the next relevant tip.
-    (function bindMascot() {
-      var mascot = app.querySelector(".js-mascot");
-      var bubble = document.getElementById("mascot-bubble");
-      if (!mascot || !bubble) return;
-      var tips = buildMascotTips({
-        user: user,
-        attempts: mockAttemptsOnly(snapshot.attempts),
-        tests: snapshot.tests,
-        nextUpTest: nextUpTest,
-        inProgressAttempt: inProgressAttempt,
-        examDate: appConfig && appConfig.ugeeExamDate
-      });
-      var visible = false;
-      function showTip() {
-        var index = Number(runtime.mascotTipIndex || 0) % tips.length;
-        runtime.mascotTipIndex = index + 1;
-        visible = true;
-        mascot.setAttribute("aria-expanded", "true");
-        bubble.classList.add("is-visible");
-        // Filled after it is shown so the live region announces the tip.
-        window.requestAnimationFrame(function () { bubble.innerHTML = tips[index]; });
-      }
-      function hideTip() {
-        if (!visible) return;
-        visible = false;
-        mascot.setAttribute("aria-expanded", "false");
-        bubble.classList.remove("is-visible");
-      }
-      mascot.addEventListener("pointerenter", function (event) { if (event.pointerType === "mouse") showTip(); });
-      mascot.addEventListener("pointerleave", function (event) { if (event.pointerType === "mouse") hideTip(); });
-      mascot.addEventListener("focus", function () { if (mascot.matches(":focus-visible")) showTip(); });
-      mascot.addEventListener("blur", hideTip);
-      // Click / tap / Enter: show the next tip.
-      mascot.addEventListener("click", showTip);
-      mascot.addEventListener("keydown", function (event) {
-        if (event.key === "Escape") hideTip();
-      });
-    })();
 
     // Attach filter tab listeners
     var filterBtns = document.querySelectorAll(".js-filter-test");

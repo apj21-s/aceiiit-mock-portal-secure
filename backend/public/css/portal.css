@@ -1214,90 +1214,122 @@ body[data-theme="dark"] .hero-progress {
   margin-bottom: -12px; /* Pull it slightly down to anchor it nicely on the bottom border */
 }
 
-/* The mascot is a button: hover, keyboard focus or a tap shows a tip in the bubble. */
-.mascot-button {
+/* The mascot is three layers of one illustration: the body (palm cut out), the waving hand and
+   the "Hi!" bubble, plus a soft floor shadow. It stands still until a mouse hovers it. */
+.mascot-art {
+  position: relative;
   display: block;
   width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  cursor: pointer;
-  transform-origin: 50% 100%;
-  transition: transform 200ms var(--ease-out);
+  aspect-ratio: 420 / 394;
 }
 
-.mascot-button:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 4px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .mascot-button:hover {
-    transform: translateY(-3px) rotate(-2deg);
-  }
-}
-
-.mascot-bubble {
+.mascot-art img {
   position: absolute;
-  right: calc(100% - 14px);
-  bottom: 56%;
-  z-index: 5;
-  width: max-content;
-  max-width: min(300px, 70vw);
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--gold) 60%, transparent);
-  border-radius: 14px 14px 4px 14px;
-  background: var(--surface);
-  box-shadow: 0 12px 28px rgba(20, 17, 15, 0.14);
-  color: var(--ink-soft);
-  font-family: var(--font-body);
-  font-size: 0.86rem;
-  line-height: 1.5;
-  text-align: left;
-  text-wrap: pretty;
-  pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(4px) scale(0.96);
-  transform-origin: 100% 100%;
-  transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out), visibility 0s linear 120ms;
-}
-
-.mascot-bubble strong {
-  color: var(--ink);
-}
-
-.mascot-bubble.is-visible {
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out), visibility 0s;
-}
-
-body[data-theme="dark"] .mascot-bubble {
-  background: #1b1917;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.4);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mascot-bubble,
-  .mascot-bubble.is-visible {
-    transform: none;
-  }
-
-  .mascot-button,
-  .mascot-button:hover {
-    transform: none;
-    transition: none;
-  }
-}
-
-.dashboard-greeting-mascot img {
-  width: 100%;
-  height: auto;
   display: block;
-  object-fit: contain;
+  max-width: none;
+}
+
+.mascot-art .mascot-body {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Positions are fractions of the 420 x 394 body image. */
+.mascot-art .mascot-hand {
+  left: 15.985%;
+  top: 15.898%;
+  width: 17.066%;
+  height: 19.687%;
+  transform-origin: 48.4% 88.7%; /* the wrist */
+}
+
+.mascot-art .mascot-hi {
+  left: 61.19%;
+  top: 8.122%;
+  width: 28.81%;
+  height: 20.812%;
+  transform-origin: 8% 90%; /* the bubble's tail */
+}
+
+.mascot-figure {
+  position: absolute;
+  inset: 0;
+  transform-origin: 49% 98%; /* between the feet */
+}
+
+.mascot-shadow {
+  position: absolute;
+  left: 31%;
+  bottom: 0;
+  width: 36%;
+  height: 5%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.4), transparent);
+  opacity: 0.6;
+}
+
+/* Hover (mouse only): a crouch, a hop with stretch, a squashed landing; the bubble pops and the
+   hand waves three quick times on landing, then keeps a slow wave while the pointer stays. */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .mascot-art:hover .mascot-figure {
+    animation: mascot-hop 700ms both;
+  }
+
+  .mascot-art:hover .mascot-shadow {
+    animation: mascot-shadow 700ms both;
+  }
+
+  .mascot-art:hover .mascot-hand {
+    animation:
+      mascot-wave 1100ms ease-in-out both,
+      mascot-wave-idle 1600ms ease-in-out 1100ms infinite;
+  }
+
+  .mascot-art:hover .mascot-hi {
+    animation: mascot-hi-pop 1000ms both;
+  }
+}
+
+@keyframes mascot-hop {
+  0% { transform: none; animation-timing-function: ease-out; }
+  15% { transform: scale(1.05, 0.93); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); }
+  42% { transform: translateY(-7%) scale(0.97, 1.04); animation-timing-function: ease-in; }
+  68% { transform: scale(1.06, 0.93); animation-timing-function: ease-out; }
+  84% { transform: scale(0.99, 1.01); }
+  100% { transform: none; }
+}
+
+@keyframes mascot-shadow {
+  0% { transform: none; }
+  15% { transform: scaleX(1.08); }
+  42% { transform: scale(0.72); opacity: 0.3; }
+  68% { transform: scaleX(1.1); opacity: 0.65; }
+  100% { transform: none; }
+}
+
+@keyframes mascot-wave {
+  0%, 45% { transform: rotate(0deg); }
+  56% { transform: rotate(18deg); }
+  67% { transform: rotate(-12deg); }
+  78% { transform: rotate(15deg); }
+  89% { transform: rotate(-8deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes mascot-wave-idle {
+  0%, 100% { transform: rotate(0deg); }
+  30% { transform: rotate(9deg); }
+  70% { transform: rotate(-6deg); }
+}
+
+@keyframes mascot-hi-pop {
+  0%, 50% { transform: none; }
+  58% { transform: scale(0.82) rotate(-4deg); }
+  72% { transform: scale(1.16) rotate(6deg); }
+  84% { transform: scale(0.95) rotate(-3deg); }
+  93% { transform: scale(1.03) rotate(1deg); }
+  100% { transform: none; }
 }
 
 @media (max-width: 900px) {
@@ -1329,30 +1361,17 @@ body[data-theme="dark"] .mascot-bubble {
 
   .dashboard-greeting-mascot {
     align-self: stretch;
-    width: 158px; /* the greeting is ~148px tall; 148 x 1295 / 1214 (the image's ratio) */
+    width: 158px; /* the greeting is ~148px tall; 148 x 420 / 394 (the image's ratio) */
     margin-bottom: 0;
   }
 
-  .dashboard-greeting-mascot .mascot-button {
+  .dashboard-greeting-mascot .mascot-art {
     position: absolute;
-    inset: 0;
-  }
-
-  .dashboard-greeting-mascot img {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    object-position: left bottom;
-  }
-
-  /* The tip opens below the mascot, over the card under the hero, so it never covers the title. */
-  .mascot-bubble {
-    top: calc(100% + 10px);
-    right: auto;
-    bottom: auto;
     left: 0;
-    border-radius: 4px 14px 14px 14px;
-    transform-origin: 0 0;
+    bottom: 0;
+    width: auto;
+    height: 100%;
+    max-width: 100%;
   }
 }
 
@@ -18611,12 +18630,6 @@ body[data-theme="dark"] .bottom-tabbar { background: rgba(24, 24, 24, 0.92); bor
     align-self: end;
     margin-bottom: -2px;
   }
-
-  .dashboard-greeting-mascot img {
-    width: 100%;
-    height: auto;
-    max-height: 200px;
-  }
 }
 
 @media (max-width: 480px) {
@@ -18626,14 +18639,6 @@ body[data-theme="dark"] .bottom-tabbar { background: rgba(24, 24, 24, 0.92); bor
 
   .dashboard-greeting-mascot {
     width: clamp(118px, 38vw, 160px);
-  }
-
-  /* The tip opens above the mascot so it never runs off the left edge. */
-  .mascot-bubble {
-    right: 0;
-    bottom: calc(100% - 6px);
-    max-width: min(260px, calc(100vw - 32px));
-    border-radius: 14px 14px 4px 14px;
   }
 }
 
