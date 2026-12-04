@@ -70,7 +70,7 @@ are not accepted.
 | Planner | `/api/reminders` (CRUD + resend), `/api/calendar/google/*` |
 | Admin (`/api/admin`) | snapshot, paginated question bank (`GET /questions`), question/test lifecycle, results, leaderboard, analytics, integrity review and invalidation, users, sessions, payments, seasons, trash, audit logs, AI status |
 | Internal (`/api/internal`) | `POST /access/provision`, `POST /access/revoke` (commerce → portal, shared secret) |
-| Health | `GET /health` (process up), `GET /ready` (DB, jobs, queue, AI breaker) |
+| Health | `GET /health` (process up), `GET /ready` (200 ready / 503 not ready; DB, jobs, queue and AI breaker details need `X-Ready-Token`) |
 
 Exam-session calls also need `X-Exam-Token` (issued at start). See
 [`ARCHITECTURE.md`](ARCHITECTURE.md#exam-lifecycle).
