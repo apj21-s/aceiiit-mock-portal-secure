@@ -19641,8 +19641,8 @@ body[data-theme="dark"] .planner-form-actions {
    Ace breathes, blinks, follows the mouse with its eyes and leans toward it, moves its mouth
    while it types a line, and its face follows the line (data-mood, set in app.js):
    hello waves the cap, proud smiles with sparkles, focus frowns with brows, thinking looks up.
-   Hover tips the cap. The bubble holds the typed line and the score sparkline (desktop);
-   phones show only Ace, and the first line peeks out once per session.
+   Hover tips the cap. The bubble holds the typed line and the score sparkline on every
+   screen size (phones included).
    The morph clone (.mentor-skin) and the hidden button (.is-morphed) stay still. */
 body .support-chat-button.js-mentor-toggle,
 body .support-chat-button.mentor-skin {
@@ -20044,8 +20044,16 @@ body .support-chat-button.js-mentor-toggle:hover .support-chat-copy {
     height: 60px;
   }
 
+  /* Phones and tablets keep the speech bubble too, so Ace talks, rests and tosses its cap
+     every 40s here as on desktop. Sized so it never runs off a narrow screen. */
   body .support-chat-button.js-mentor-toggle .support-chat-copy {
-    display: none;
+    right: calc(100% + 6px);
+    bottom: 12px;
+    padding: 8px 12px 9px;
+  }
+
+  .support-chat-say {
+    width: min(27ch, calc(100vw - 120px));
   }
 
   .support-chat-peek {
