@@ -16,14 +16,11 @@ const {
   revokeAllSessions,
   shouldRenew,
 } = require("../services/sessionService");
-
-const MAX_FAILED_LOGINS = 5;
-const LOCKOUT_MS = 15 * 60 * 1000;
+const { setKnownDeviceCookie } = require("../utils/loginDevice");
 
 // One message for every login failure, so responses don't reveal whether an account
 // exists, is activated, or has a password.
 const INVALID_LOGIN_MESSAGE = "Invalid email or password. If you haven't activated your account yet, use 'Activate Account'.";
-const LOCKED_MESSAGE = "Too many login attempts for this account. Please wait 15 minutes or reset your password.";
 const ACTIVATION_REQUEST_MESSAGE = "If this email is eligible, an activation link has been sent. Already activated? Log in or use 'Forgot password'.";
 const RESET_REQUEST_MESSAGE = "If an account exists for this email address, password reset instructions have been sent.";
 
@@ -191,6 +188,8 @@ async function finalizeLogin(res, user) {
   await linkPendingPaymentToUser(user);
   await syncPaidDisplayFlag(user);
   setSessionCookie(res, user);
+  // This browser has now signed in to this email: its failed logins are counted on their own.
+  setKnownDeviceCookie(res, user.email);
   return res.json({ user: user.toJSON() });
 }
 
@@ -242,10 +241,10 @@ async function login(req, res, next) {
     const { email, password } = loginSchema.parse(req.body || {});
     const normalizedEmail = normalizeEmail(email);
 
+    // Failed attempts are limited per email + browser/address in middleware/rateLimit.js
+    // (loginAccountLimiter, loginEmailCeilingLimiter). There is deliberately no per-account
+    // lock here: one would let anybody who knows a student's email lock the student out.
     const user = await User.findOne({ email: normalizedEmail }).select("+passwordHash");
-    if (user && user.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
-      return res.status(429).json({ error: LOCKED_MESSAGE });
-    }
     if (!user || user.deletedAt || user.status === "disabled" || !user.passwordHash) {
       await verifyPassword(password, null); // same work as a real check (no timing oracle)
       return res.status(401).json({ error: INVALID_LOGIN_MESSAGE });
@@ -253,15 +252,8 @@ async function login(req, res, next) {
 
     const isValidPassword = await verifyPassword(password, user.passwordHash);
     if (!isValidPassword) {
-      const failedLoginCount = Number(user.failedLoginCount || 0) + 1;
-      const update = { failedLoginCount };
-      if (failedLoginCount >= MAX_FAILED_LOGINS) {
-        update.lockedUntil = new Date(Date.now() + LOCKOUT_MS);
-        update.failedLoginCount = 0;
-      }
-      await User.updateOne({ _id: user._id }, { $set: update });
-      // The locking attempt itself still answers 401, so existing and unknown accounts
-      // behave identically: attempts 1-5 get 401, the 6th onward gets 429.
+      // Existing and unknown accounts behave identically: attempts 1-5 get 401, the 6th
+      // onward gets 429 from the limiter.
       return res.status(401).json({ error: INVALID_LOGIN_MESSAGE });
     }
 

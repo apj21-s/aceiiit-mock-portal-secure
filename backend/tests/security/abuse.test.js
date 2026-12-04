@@ -49,8 +49,7 @@ describe("login lockout", () => {
     expect(statuses).toEqual([401, 401, 401, 401, 401]);
     const correct = await client.post("/api/auth/login", { email: "lock@test.local", password: "Passw0rd!long" });
     expect(correct.status).toBe(429);
-    const user = await User.findOne({ email: "lock@test.local" });
-    expect(user.lockedUntil.getTime()).toBeGreaterThan(Date.now());
+    expect(correct.body.error).toBe("Too many login attempts for this account. Please wait 15 minutes or reset your password.");
   });
 
   test("existing and unknown accounts behave identically", async () => {

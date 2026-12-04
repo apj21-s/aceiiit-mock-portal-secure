@@ -31,7 +31,15 @@ and the affected endpoint.
   only exemptions are `/api/internal/*` (shared secret) and the Calendar OAuth callback
   (`state`).
 - **Brute force:**
-  - Per-account failed-login limiter, plus a DB lockout.
+  - Failed logins are limited per email + client: 5 per 15 minutes, then 429. The client is
+    the browser when it has signed in to that email before (the HttpOnly
+    `aceiiit_login_device` cookie, path `/api/auth`), else the caller's address
+    (`CF-Connecting-IP`, which Cloudflare sets for public requests to Render and rejects
+    from callers, falling back to `req.ip`). There is no per-account lock, so knowing a
+    student's email is not enough to lock the student out.
+  - A per-email ceiling of 20 failures per 15 minutes across all addresses caps guessing.
+    A browser that has signed in to that email before is exempt from it (it keeps its own
+    5-attempt limit).
   - A generous per-IP ceiling, because campus NAT is common.
   - Activation and reset limiters.
 - **Enumeration:** messages are generic, no user record exists before activation

@@ -18,7 +18,7 @@ const {
 } = require("../controllers/authController");
 const { requireAuth } = require("../middleware/auth");
 const { issueCsrfToken } = require("../middleware/csrf");
-const { authLimiter, loginAccountLimiter, readLimiter, activationLimiter, passwordResetLimiter } = require("../middleware/rateLimit");
+const { authLimiter, loginAccountLimiter, loginEmailCeilingLimiter, readLimiter, activationLimiter, passwordResetLimiter } = require("../middleware/rateLimit");
 
 const router = express.Router();
 
@@ -29,7 +29,7 @@ router.get("/config", readLimiter(), getAuthConfig);
 router.get("/csrf", readLimiter(), issueCsrfToken);
 
 // Email + Password Normal Login
-router.post("/login", authLimiter(), loginAccountLimiter(), login);
+router.post("/login", authLimiter(), loginAccountLimiter(), loginEmailCeilingLimiter(), login);
 
 // Account Activation Flow
 router.post("/activate/request", activationLimiter(), requestActivation);

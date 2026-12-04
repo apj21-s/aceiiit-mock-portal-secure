@@ -1,5 +1,7 @@
 const rateLimit = require("express-rate-limit");
 
+const { clientIp, knownDeviceId, normalizeLoginEmail } = require("../utils/loginDevice");
+
 function authLimiter() {
   return rateLimit({
     windowMs: 10 * 60 * 1000,
@@ -80,23 +82,55 @@ function passwordResetLimiter() {
   });
 }
 
-function emailKey(req) {
-  const email = req.body && req.body.email ? String(req.body.email).toLowerCase().trim() : "";
-  return email ? `email:${email}` : `ip:${req.ip}`;
+const LOGIN_LOCKED_MESSAGE = "Too many login attempts for this account. Please wait 15 minutes or reset your password.";
+
+function loginEmail(req) {
+  return normalizeLoginEmail(req.body && req.body.email);
 }
 
-// Counts only failed logins per email, for existing and non-existent accounts alike,
-// so the 429 response can't be used to tell whether an account exists.
+// One failure bucket per email + browser: a known device (it signed in to this email before)
+// counts on its own, anything else per email + client IP. Somebody else failing against the
+// same email from another address or browser can't use up the owner's attempts.
+function loginBucketKey(req) {
+  const email = loginEmail(req);
+  if (!email) return `ip:${clientIp(req)}`;
+  const device = knownDeviceId(req, email);
+  return device ? `email:${email}|device:${device}` : `email:${email}|ip:${clientIp(req)}`;
+}
+
+// Counts only failed logins, for existing and non-existent accounts alike, so the 429
+// response can't be used to tell whether an account exists.
 function loginAccountLimiter() {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 5,
     skipSuccessfulRequests: true,
-    keyGenerator: emailKey,
+    keyGenerator: loginBucketKey,
     standardHeaders: true,
     legacyHeaders: false,
-    message: { error: "Too many login attempts for this account. Please wait 15 minutes or reset your password." },
+    message: { error: LOGIN_LOCKED_MESSAGE },
   });
 }
 
-module.exports = { authLimiter, loginAccountLimiter, submissionLimiter, readLimiter, bookmarkWriteLimiter, activationLimiter, passwordResetLimiter };
+// Brute-force ceiling across every address for one email. A browser that has signed in to the
+// email before is exempt (and still limited by its own bucket above), so the owner keeps
+// access even while somebody hammers the email from many addresses.
+const LOGIN_EMAIL_CEILING = 20;
+
+function loginEmailCeilingLimiter() {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: LOGIN_EMAIL_CEILING,
+    skipSuccessfulRequests: true,
+    skip: (req) => {
+      const email = loginEmail(req);
+      return !email || Boolean(knownDeviceId(req, email));
+    },
+    keyGenerator: (req) => `email:${loginEmail(req)}`,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: LOGIN_LOCKED_MESSAGE },
+  });
+}
+
+module.exports = { authLimiter, loginAccountLimiter, loginEmailCeilingLimiter, LOGIN_EMAIL_CEILING, submissionLimiter, readLimiter, bookmarkWriteLimiter, activationLimiter, passwordResetLimiter };
