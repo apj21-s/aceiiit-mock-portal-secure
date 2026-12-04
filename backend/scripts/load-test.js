@@ -23,6 +23,8 @@ const args = Object.fromEntries(
 );
 const LEVELS = String(args.levels || "20,40,60,80,100,150").split(",").map(Number).filter(Boolean);
 const PASSWORD = "LoadTest!Passw0rd";
+// The local server under test shows its queue stats on /ready only to this token.
+const LOAD_TEST_READY_TOKEN = "load-test-ready-token-0123456789abcdef";
 const BACKEND = path.join(__dirname, "..");
 
 if (args.target && !args["i-understand-this-is-not-production"]) {
@@ -184,7 +186,7 @@ function sampleProcess(pid) {
     const server = spawn(process.execPath, ["server.js"], {
       cwd: BACKEND,
       // A clean env, and backend/.env is never loaded (ACEIIIT_SKIP_DOTENV).
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ACEIIIT_SKIP_DOTENV: "1", NODE_ENV: "development", MONGODB_URI: uri, PORT: String(port), LOG_LEVEL: "warn", JWT_SECRET: "load-test-jwt-secret-0123456789abcdef", ADMIN_EMAILS: "nobody@test.local", AI_INTERPRETATION_ENABLED: "false", ...(args.threadpool ? { UV_THREADPOOL_SIZE: String(args.threadpool) } : {}) },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, ACEIIIT_SKIP_DOTENV: "1", NODE_ENV: "development", MONGODB_URI: uri, PORT: String(port), LOG_LEVEL: "warn", JWT_SECRET: "load-test-jwt-secret-0123456789abcdef", ADMIN_EMAILS: "nobody@test.local", AI_INTERPRETATION_ENABLED: "false", READY_DETAILS_TOKEN: LOAD_TEST_READY_TOKEN, ...(args.threadpool ? { UV_THREADPOOL_SIZE: String(args.threadpool) } : {}) },
     });
     let serverLog = "";
     server.stdout.on("data", (d) => (serverLog += d));
@@ -203,7 +205,7 @@ function sampleProcess(pid) {
       const s = sampleProcess(server.pid);
       if (s) samples.push(s);
       try {
-        const ready = await (await fetch(base + "/ready")).json();
+        const ready = await (await fetch(base + "/ready", { headers: { "X-Ready-Token": LOAD_TEST_READY_TOKEN } })).json();
         const q = (ready.checks && ready.checks.attemptQueue) || ready.attemptQueue || {};
         maxQueue = { active: Math.max(maxQueue.active, q.active || 0), queued: Math.max(maxQueue.queued, q.queued || q.queueSize || 0) };
       } catch (_e) {}

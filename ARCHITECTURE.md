@@ -138,7 +138,7 @@ Attempt finalized ──event──▶ enqueue job ──worker──▶ determi
 | `interpretationWorker` | 5 s | Atomic job claim; respects the AI breaker and minimum call interval |
 
 Each job records `lastRunAt`; `/ready` reports their age with the DB state, the submission
-queue and the AI breaker.
+queue and the AI breaker (to requests carrying `X-Ready-Token` = `READY_DETAILS_TOKEN`; others get only the status).
 
 ## Invariants
 

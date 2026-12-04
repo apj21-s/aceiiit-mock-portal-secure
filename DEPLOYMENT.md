@@ -10,7 +10,7 @@ supported, because native `bcrypt` ships prebuilt binaries for glibc only.
 | Build | `npm ci --omit=dev` |
 | Start | `node server.js` |
 | Node | 22 LTS (`engines: 22.x`; on Render also set `NODE_VERSION=22`, which takes precedence) |
-| Health check | `GET /health` (liveness) · `GET /ready` (readiness: DB, jobs, queue, AI breaker) |
+| Health check | `GET /health` (liveness) · `GET /ready` (readiness: 200 `{"status":"ready"}` or 503 `{"status":"not_ready"}`; details only with `X-Ready-Token`, see `READY_DETAILS_TOKEN`) |
 | Instances | **1** (rate limits, the submit queue and caches are in-memory; see "Scaling") |
 
 ## Environment variables
@@ -57,6 +57,7 @@ dashboard; never commit `backend/.env`.
 | `REQUEST_TIMEOUT_MS`, `SERVER_REQUEST_TIMEOUT_MS`, `KEEP_ALIVE_TIMEOUT_MS`, `HEADERS_TIMEOUT_MS`, `UPLOAD_REQUEST_TIMEOUT_MS`, `SHUTDOWN_TIMEOUT_MS` | see `.env.example` | HTTP timeouts and graceful shutdown |
 | `CORS_ORIGIN` | (unset) | Only if the frontend is served from another origin |
 | `ADMIN_EMAILS_STRICT` | `false` | `true` makes `ADMIN_EMAILS` the complete admin list: an admin whose email is not in it becomes a student at their next sign-in or page load (their sessions are revoked and the change is in the audit log). Off, admin is sticky: removing an email from `ADMIN_EMAILS` does not demote anyone. If `ADMIN_EMAILS` is empty or has an entry that is not an email address, nobody is demoted and a warning is logged at startup. Before turning it on, check that `ADMIN_EMAILS` lists every intended admin |
+| `READY_DETAILS_TOKEN` | (unset) | `/ready` is public and returns only `{"status":"ready"}` (200) or `{"status":"not_ready"}` (503). A request with the header `X-Ready-Token: <this value>` also gets the details: DB state, background-job ages, submit-queue sizes and the AI breaker. Unset, the details are never shown. Use a random value (`openssl rand -hex 32`); the health check does not need it |
 | `TEST_SCHEDULER_INTERVAL_MS` | 30000 | How often scheduled tests are checked and opened (minimum 5000). Starting a test after its time opens it at once anyway, so this only affects when the Start button appears without a refresh |
 
 **Never set in production:** `ALLOW_INSECURE_DEV_AUTH` (boot fails),
@@ -125,8 +126,9 @@ Expected effects of this release:
 
 ### Smoke checks
 
-- `/health` returns 200 and `/ready` returns `status: "ready"`. Job ages should be fresh,
-  `attemptQueue.queued` 0 and the AI breaker closed.
+- `/health` returns 200 and `/ready` returns `status: "ready"`. With
+  `curl -H "X-Ready-Token: $READY_DETAILS_TOKEN" https://<host>/ready`, job ages should be
+  fresh, `attemptQueue.queued` 0 and the AI breaker closed.
 - Boot logs show no "missing schema indexes" warning.
 - Password login and Google login work, and the session cookie is `HttpOnly; Secure`.
 - A student starts a free test, reloads mid-exam (answers return), submits, and sees

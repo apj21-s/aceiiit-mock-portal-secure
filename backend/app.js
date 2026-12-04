@@ -97,8 +97,20 @@ function createApp() {
     res.json({ status: "ok", uptime: Math.round(process.uptime()), timestamp: Date.now() });
   }
 
-  // Readiness: can this instance serve traffic? DB, background jobs, queue and AI breaker.
-  function readyHandler(_req, res) {
+  // The detailed readiness body (DB state, job ages, queue sizes, AI breaker) is shown only to
+  // a request carrying X-Ready-Token equal to READY_DETAILS_TOKEN. Unset: never shown.
+  function readyDetailsAllowed(req) {
+    const expected = String(process.env.READY_DETAILS_TOKEN || "").trim();
+    if (!expected) return false;
+    const provided = String(req.get("x-ready-token") || "");
+    // Hash both sides so the comparison is constant-time and length-safe.
+    const a = crypto.createHash("sha256").update(provided).digest();
+    const b = crypto.createHash("sha256").update(expected).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  // Readiness: can this instance serve traffic? 200 {status:"ready"} or 503 {status:"not_ready"}.
+  function readyHandler(req, res) {
     const db = getDbStatus();
     const jobs = {};
     const jobAge = (worker) => (worker && worker.lastRunAt ? Math.round((Date.now() - new Date(worker.lastRunAt).getTime()) / 1000) : null);
@@ -114,8 +126,10 @@ function createApp() {
     const queue = attemptRoutes.attemptQueue ? attemptRoutes.attemptQueue.getStats() : null;
     const ready = db.ready;
     res.set("Cache-Control", "no-store");
+    const status = ready ? "ready" : "not_ready";
+    if (!readyDetailsAllowed(req)) return res.status(ready ? 200 : 503).json({ status });
     res.status(ready ? 200 : 503).json({
-      status: ready ? "ready" : "not_ready",
+      status,
       db: { ready: db.ready, readyState: db.readyState },
       jobs,
       attemptQueue: queue ? { active: queue.activeCount, queued: queue.queued, max: queue.maxQueueSize } : null,
