@@ -685,6 +685,10 @@ const integrityEventsSchema = z.object({
 // A counted signal of the same type within this window is recorded but not re-counted,
 // so one tab switch that fires several browser events counts once.
 const COUNT_DEDUPE_MS = 2000;
+// Stored IntegrityEvent documents per session. A real exam sends a handful to a few hundred
+// (events only fire on student actions; Studio shows the first 500). Past the cap, events
+// still update the violation count and strict-mode auto-submit; only the documents are dropped.
+const MAX_STORED_EVENTS_PER_SESSION = 1000;
 
 /**
  * Records browser integrity telemetry. The server keeps the violation count (the client
@@ -726,7 +730,11 @@ async function recordIntegrityEvents({ auth, sessionId, examToken, payload }) {
       detail: event.detail || "",
     });
   }
-  await IntegrityEvent.insertMany(docs);
+  if (docs.length) {
+    const stored = await IntegrityEvent.countDocuments({ sessionId: session._id }, { limit: MAX_STORED_EVENTS_PER_SESSION });
+    const room = MAX_STORED_EVENTS_PER_SESSION - stored;
+    if (room > 0) await IntegrityEvent.insertMany(docs.slice(0, room));
+  }
 
   let updated = session;
   if (counted) {
@@ -748,6 +756,7 @@ async function recordIntegrityEvents({ auth, sessionId, examToken, payload }) {
 
 module.exports = {
   recordIntegrityEvents,
+  MAX_STORED_EVENTS_PER_SESSION,
   sessionOptionCounts,
   GRACE_MS,
   ExamError,

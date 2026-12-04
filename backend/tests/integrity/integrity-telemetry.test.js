@@ -3,7 +3,9 @@
 const { createApp } = require("../../app");
 const Attempt = require("../../models/Attempt");
 const AuditLog = require("../../models/AuditLog");
+const AttemptSession = require("../../models/AttemptSession");
 const IntegrityEvent = require("../../models/IntegrityEvent");
+const { MAX_STORED_EVENTS_PER_SESSION } = require("../../services/attemptSessionService");
 const Question = require("../../models/Question");
 const Test = require("../../models/Test");
 const { startDb, clearDb, stopDb } = require("../helpers/db");
@@ -188,6 +190,44 @@ describe("integrity telemetry", () => {
     const res = await exam(client, token).events(sessionId, [{ type: "tab_hidden" }, { type: "copy_attempt" }, { type: "paste_attempt" }]);
     expect(res.body.autoSubmitted).toBe(false);
     expect(res.body.integrity.mode).toBe("record");
+  });
+
+  test("past the per-session cap, events are dropped silently but still counted", async () => {
+    await createUser();
+    const test = await createTest({ isFree: true, questions: await createQuestions() });
+    await Test.updateOne({ _id: test._id }, { $set: { integrity: { mode: "strict", warnThreshold: 1, autoSubmitThreshold: 2 } } });
+    const { client, token, sessionId } = await startOn(test._id);
+    const session = await AttemptSession.findById(sessionId).lean();
+    const filler = Array.from({ length: MAX_STORED_EVENTS_PER_SESSION - 2 }, () => ({
+      sessionId: session._id,
+      userId: session.userId,
+      testId: session.testId,
+      type: "window_blur",
+    }));
+    await IntegrityEvent.insertMany(filler);
+
+    const one = await exam(client, token).events(sessionId, [{ type: "tab_hidden" }, { type: "copy_attempt" }, { type: "context_menu" }]);
+    expect(one.status).toBe(200);
+    expect(one.body.integrity.violations).toBe(2);
+    expect(one.body.autoSubmitted).toBe(false);
+    expect(await IntegrityEvent.countDocuments({ sessionId })).toBe(MAX_STORED_EVENTS_PER_SESSION);
+
+    // At the cap: same response shape, the count still moves and strict mode still auto-submits.
+    const over = await exam(client, token).events(sessionId, [{ type: "paste_attempt" }]);
+    expect(over.status).toBe(200);
+    expect(over.body.autoSubmitted).toBe(true);
+    expect(await IntegrityEvent.countDocuments({ sessionId })).toBe(MAX_STORED_EVENTS_PER_SESSION);
+    const attempt = await Attempt.findById(over.body.attemptId).lean();
+    expect(attempt.integrity.violations).toBe(3);
+  });
+
+  test("a normal session stores every event it sends", async () => {
+    await createUser();
+    const test = await createTest({ isFree: true, questions: await createQuestions() });
+    const { client, token, sessionId } = await startOn(test._id);
+    const batch = Array.from({ length: 25 }, (_, i) => ({ type: i % 2 ? "window_blur" : "context_menu" }));
+    for (let i = 0; i < 4; i += 1) expect((await exam(client, token).events(sessionId, batch)).status).toBe(200);
+    expect(await IntegrityEvent.countDocuments({ sessionId })).toBe(100);
   });
 
   test("takeover is recorded as telemetry and audited", async () => {
