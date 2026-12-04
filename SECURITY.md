@@ -49,6 +49,13 @@ and the affected endpoint.
   404 (tested as a cross-user matrix).
 - **Validation:** Zod on params, query and body. ObjectIds are enforced. Admin filters
   are enum or integer bound, and search input is regex-escaped and capped at 64 chars.
+- **Storage caps:** bookmark content the browser supplies (the import of old browser
+  bookmarks the server can't rebuild from its own questions) is limited to 10 MB of stored
+  data per account, deleted imported bookmarks included until MongoDB removes them; past
+  it the import gets 409 `BOOKMARK_STORAGE_LIMIT` and nothing is written. Bookmarks saved
+  from the portal's own questions don't count. Each exam session stores at most 1000
+  integrity events; later events still update the violation count and strict-mode
+  auto-submit, and the response is unchanged.
 - **Uploads:** admin only, PNG/JPEG/WebP/GIF checked by magic bytes, at most 4 MB, stored
   in Cloudinary, with no base64 fallback.
 - **Internal provisioning API:**

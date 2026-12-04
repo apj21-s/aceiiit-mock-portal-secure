@@ -24,6 +24,11 @@ const {
 
 const { REASONS, MAX_SOURCES, MAX_COLLECTIONS } = Bookmark;
 const MAX_BOOKMARKS = 3000;
+// Storage for bookmark content the browser supplied (imports the server could not rebuild from
+// its own questions), per account, measured as stored BSON size. Bookmarks saved from the
+// portal's own questions never count and are never limited by it.
+const MAX_IMPORTED_BYTES = 10 * 1024 * 1024;
+const LEGACY_ID = /^legacy:/;
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Leitner intervals in days, by box (box 0 = new, never reviewed).
@@ -357,7 +362,8 @@ function sanitizeClientItem(raw) {
       topic: plain(item.topic, 80),
       prompt: plain(item.prompt, 20000),
       passage: plain(item.passage, 50000),
-      options: (Array.isArray(item.options) ? item.options : []).slice(0, 10).map((o) => plain(o, 4000)),
+      // Portal questions have at most 8 options (Studio validation).
+      options: (Array.isArray(item.options) ? item.options : []).slice(0, 8).map((o) => plain(o, 4000)),
       correctOption: correct !== null && Number.isInteger(correct) && correct >= 0 && correct < 26 ? correct : null,
       imageUrls: (Array.isArray(item.imageUrls) ? item.imageUrls : []).slice(0, 10).map(safeImageUrl).filter(Boolean),
       imageWidths: (Array.isArray(item.imageWidths) ? item.imageWidths : []).slice(0, 10).map((w) => Math.min(100, Math.max(0, Number(w) || 0))),
@@ -372,6 +378,33 @@ function legacyQuestionId(item) {
   const s = item.snapshot;
   const hash = crypto.createHash("sha256").update(JSON.stringify([s.section, s.prompt, s.passage, s.options])).digest("hex");
   return `legacy:${hash.slice(0, 32)}`;
+}
+
+/** Stored bytes of the account's imported (browser-supplied) bookmarks, deleted ones included. */
+async function importedBytes(userId) {
+  const [row] = await Bookmark.aggregate([
+    { $match: { userId: new mongoose.Types.ObjectId(String(userId)), questionId: { $regex: LEGACY_ID } } },
+    { $group: { _id: null, bytes: { $sum: { $bsonSize: "$$ROOT" } } } },
+  ]);
+  return row ? row.bytes : 0;
+}
+
+/**
+ * Refuses (409, nothing written) an import whose new browser-supplied content would take the
+ * account past MAX_IMPORTED_BYTES. Deleted imported bookmarks still count until MongoDB
+ * removes them (30 days), so delete-and-reimport can't grow storage.
+ */
+async function ensureImportStorage(userId, entries) {
+  if (!entries.length) return;
+  const { calculateObjectSize } = mongoose.mongo.BSON;
+  const adding = entries.reduce((sum, e) => sum + calculateObjectSize({ questionId: e.questionId, snapshot: e.snapshot, sources: [e.source] }), 0);
+  if ((await importedBytes(userId)) + adding > MAX_IMPORTED_BYTES) {
+    throw httpError(
+      409,
+      `Imported bookmarks can use up to ${MAX_IMPORTED_BYTES / (1024 * 1024)} MB per account, and this import would go over it. Nothing was imported.`,
+      "BOOKMARK_STORAGE_LIMIT"
+    );
+  }
 }
 
 async function importBookmarks(req, res, next) {
@@ -425,6 +458,7 @@ async function importBookmarks(req, res, next) {
           // Content the student can't currently open is not re-served from the server; their own
           // saved copy is kept instead.
           snapshot: allowed ? serverSnapshot(questionById.get(item.questionId), reviewItem) : item.snapshot,
+          clientContent: !allowed,
           source: buildSource(attempt, test, reviewItem, index),
           seasonId: test && test.seasonId,
         };
@@ -436,6 +470,7 @@ async function importBookmarks(req, res, next) {
         entry = {
           questionId: legacyQuestionId(item),
           verified: false,
+          clientContent: true,
           snapshot: item.snapshot,
           source: {
             attemptId: null,
@@ -466,6 +501,7 @@ async function importBookmarks(req, res, next) {
     const room = Math.max(0, MAX_BOOKMARKS - (await activeCount(userId)));
     const accepted = entries.filter((e) => known.has(e.questionId)).concat(fresh.slice(0, room));
     const overLimit = fresh.length - Math.min(fresh.length, room);
+    await ensureImportStorage(userId, fresh.slice(0, room).filter((e) => e.clientContent));
 
     // Insert-if-absent: an import never overwrites, and never brings back a bookmark the student
     // deleted since. Verified items also merge their attempt into the sources.
