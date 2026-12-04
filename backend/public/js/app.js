@@ -3388,6 +3388,15 @@
     toggle.textContent = open ? "Show less" : "Show the full passage";
   });
 
+  // Touch screens: tapping the dashboard mascot makes it hop and wave again (CSS .is-greeting).
+  document.addEventListener("click", function (event) {
+    var art = event.target && event.target.closest ? event.target.closest(".dashboard-greeting-mascot .mascot-art") : null;
+    if (!art) return;
+    art.classList.remove("is-greeting");
+    void art.offsetWidth; // restart the animation
+    art.classList.add("is-greeting");
+  });
+
   // Footer → "What's new": reopens the latest note at any time.
   document.addEventListener("click", function (event) {
     var link = event.target && event.target.closest ? event.target.closest(".js-whats-new") : null;

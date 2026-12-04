@@ -1291,6 +1291,72 @@ body[data-theme="dark"] .hero-progress {
   }
 }
 
+/* Touch screens have no hover: the mascot greets when the dashboard appears (after a short
+   pause) and again on every tap (app.js re-adds .is-greeting), waving a few times then resting. */
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  .mascot-art .mascot-figure {
+    animation: mascot-hop 700ms 500ms both;
+  }
+
+  .mascot-art .mascot-shadow {
+    animation: mascot-shadow 700ms 500ms both;
+  }
+
+  .mascot-art .mascot-hand {
+    animation:
+      mascot-wave 1100ms ease-in-out 500ms both,
+      mascot-wave-idle 1600ms ease-in-out 1600ms 3;
+  }
+
+  .mascot-art .mascot-hi {
+    animation: mascot-hi-pop 1000ms 500ms both;
+  }
+
+  .mascot-art.is-greeting .mascot-figure { animation-name: mascot-hop-again; animation-delay: 0ms; }
+  .mascot-art.is-greeting .mascot-shadow { animation-name: mascot-shadow-again; animation-delay: 0ms; }
+  .mascot-art.is-greeting .mascot-hi { animation-name: mascot-hi-pop-again; animation-delay: 0ms; }
+  .mascot-art.is-greeting .mascot-hand {
+    animation-name: mascot-wave-again, mascot-wave-idle;
+    animation-delay: 0ms, 1100ms;
+  }
+}
+
+/* Same motion under new names, so a tap restarts the animation on the same element. */
+@keyframes mascot-hop-again {
+  0% { transform: none; animation-timing-function: ease-out; }
+  15% { transform: scale(1.05, 0.93); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); }
+  42% { transform: translateY(-7%) scale(0.97, 1.04); animation-timing-function: ease-in; }
+  68% { transform: scale(1.06, 0.93); animation-timing-function: ease-out; }
+  84% { transform: scale(0.99, 1.01); }
+  100% { transform: none; }
+}
+
+@keyframes mascot-shadow-again {
+  0% { transform: none; }
+  15% { transform: scaleX(1.08); }
+  42% { transform: scale(0.72); opacity: 0.3; }
+  68% { transform: scaleX(1.1); opacity: 0.65; }
+  100% { transform: none; }
+}
+
+@keyframes mascot-wave-again {
+  0%, 45% { transform: rotate(0deg); }
+  56% { transform: rotate(18deg); }
+  67% { transform: rotate(-12deg); }
+  78% { transform: rotate(15deg); }
+  89% { transform: rotate(-8deg); }
+  100% { transform: rotate(0deg); }
+}
+
+@keyframes mascot-hi-pop-again {
+  0%, 50% { transform: none; }
+  58% { transform: scale(0.82) rotate(-4deg); }
+  72% { transform: scale(1.16) rotate(6deg); }
+  84% { transform: scale(0.95) rotate(-3deg); }
+  93% { transform: scale(1.03) rotate(1deg); }
+  100% { transform: none; }
+}
+
 @keyframes mascot-hop {
   0% { transform: none; animation-timing-function: ease-out; }
   15% { transform: scale(1.05, 0.93); animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); }
