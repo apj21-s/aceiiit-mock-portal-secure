@@ -63,6 +63,14 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await page.type("#login-password", "Passw0rd!long");
     await page.click("#login-submit-btn");
     await page.waitForFunction(() => location.hash.length > 2 && !/login/.test(location.hash), { timeout: 15000 });
+    // The header's Builder Mode button opens Studio from every page, not only the dashboard.
+    for (const route of ["dashboard", "exams", "progress", "resources", "updates", "account"]) {
+      await page.goto(`${BASE}/#/${route}`, { waitUntil: "networkidle2" });
+      await page.waitForSelector("#admin-link", { visible: true, timeout: 15000 });
+      await page.click("#admin-link");
+      const opened = await page.waitForSelector(".js-studio-tab", { timeout: 10000 }).then(() => true, () => false);
+      check(opened && /admin/.test(await page.evaluate(() => location.hash)), `Builder Mode opens Studio from #/${route}`);
+    }
     await page.goto(`${BASE}/#/admin`, { waitUntil: "networkidle2" });
     await page.waitForSelector(".js-studio-tab", { timeout: 20000 });
 

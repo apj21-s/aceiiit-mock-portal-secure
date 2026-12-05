@@ -595,6 +595,14 @@
     if (navDrawer.open && e.target && e.target.closest && e.target.closest(".mobile-nav-drawer .js-logout-btn")) {
       closeNavDrawer({ restoreFocus: false, restoreScroll: false });
     }
+    // Builder Mode sits in the shared header on every page, so handle it here
+    // instead of binding it only when the dashboard renders.
+    var builderBtn = e.target && e.target.closest ? e.target.closest("#admin-link") : null;
+    if (builderBtn) {
+      e.preventDefault();
+      navigate("admin");
+      return;
+    }
     var logoutBtn = e.target ? e.target.closest("#logout-button, .js-logout-btn") : null;
     if (logoutBtn) {
       e.preventDefault();
@@ -11741,12 +11749,6 @@
 
 
 
-    var adminLink = document.getElementById("admin-link");
-    if (adminLink) {
-      adminLink.addEventListener("click", function () {
-        navigate("admin");
-      });
-    }
 
     var qotdOptions = app.querySelectorAll(".js-qotd-option");
     qotdOptions.forEach(function (button) {
