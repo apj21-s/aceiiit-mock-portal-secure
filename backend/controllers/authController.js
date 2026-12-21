@@ -11,10 +11,14 @@ const { linkPendingPaymentToUser, hasAnyActiveEntitlement } = require("../servic
 const { isInsecureDevAuthAllowed, adminEmailsStrictStatus } = require("../config/env");
 const { logAuditEvent } = require("../services/auditLogService");
 const {
-  setSessionCookie,
+  SESSION_COOKIE,
   clearSessionCookie,
   revokeAllSessions,
   shouldRenew,
+  setSessionCookie,
+  startUserSession,
+  endUserSession,
+  verifySessionToken,
 } = require("../services/sessionService");
 const { setKnownDeviceCookie } = require("../utils/loginDevice");
 
@@ -170,7 +174,7 @@ async function resolveProviderUser({ subjectField, subject, email, emailVerified
   return { user };
 }
 
-async function finalizeLogin(res, user) {
+async function finalizeLogin(req, res, user) {
   const desiredRole = desiredRoleFor(user);
   if (desiredRole !== user.role) {
     await auditRoleChange(user, user.role, desiredRole);
@@ -187,7 +191,7 @@ async function finalizeLogin(res, user) {
   await user.save();
   await linkPendingPaymentToUser(user);
   await syncPaidDisplayFlag(user);
-  setSessionCookie(res, user);
+  await startUserSession(res, user, req);
   // This browser has now signed in to this email: its failed logins are counted on their own.
   setKnownDeviceCookie(res, user.email);
   return res.json({ user: user.toJSON() });
@@ -257,7 +261,7 @@ async function login(req, res, next) {
       return res.status(401).json({ error: INVALID_LOGIN_MESSAGE });
     }
 
-    return finalizeLogin(res, user);
+    return finalizeLogin(req, res, user);
   } catch (err) {
     if (err instanceof z.ZodError) {
       return res.status(400).json({ error: "Please enter a valid email and password." });
@@ -375,7 +379,7 @@ async function completeActivation(req, res, next) {
 
     tokenDoc.usedAt = new Date();
     await tokenDoc.save();
-    return finalizeLogin(res, user);
+    return finalizeLogin(req, res, user);
   } catch (err) {
     if (err instanceof z.ZodError) {
       return res.status(400).json({ error: err.issues[0]?.message || "Invalid inputs." });
@@ -520,7 +524,7 @@ async function googleAuth(req, res, next) {
     if (resolved.error) {
       return res.status(resolved.error.status).json({ error: resolved.error.message });
     }
-    return finalizeLogin(res, resolved.user);
+    return finalizeLogin(req, res, resolved.user);
   } catch (err) {
     if (err instanceof ProviderUnavailableError) {
       return res.status(503).json({ error: "Google sign-in is temporarily unavailable. Please try again." });
@@ -575,7 +579,7 @@ async function appleAuth(req, res, next) {
     if (resolved.error) {
       return res.status(resolved.error.status).json({ error: resolved.error.message });
     }
-    return finalizeLogin(res, resolved.user);
+    return finalizeLogin(req, res, resolved.user);
   } catch (err) {
     if (err instanceof ProviderUnavailableError) {
       return res.status(503).json({ error: "Apple sign-in is temporarily unavailable. Please try again." });
@@ -590,7 +594,16 @@ async function appleAuth(req, res, next) {
 // =============================================================================
 // 6. SESSION & LOGOUT
 // =============================================================================
-async function logout(_req, res) {
+async function logout(req, res) {
+  // Free this device's slot in the device cap. The route has no requireAuth (logging out with an
+  // expired cookie must still work), so the cookie is read best-effort here.
+  try {
+    const token = req.cookies && req.cookies[SESSION_COOKIE];
+    const payload = token ? verifySessionToken(String(token)) : null;
+    if (payload && payload.userId && payload.sid) await endUserSession(payload.userId, payload.sid);
+  } catch (_err) {
+    // Expired or invalid cookie: nothing to free.
+  }
   clearSessionCookie(res);
   return res.json({ ok: true });
 }
@@ -620,10 +633,12 @@ async function me(req, res, next) {
       user.role = desiredRole;
       user.tokenVersion = Number(user.tokenVersion || 0) + 1;
       await user.save();
-      setSessionCookie(res, user);
+      await startUserSession(res, user, req, { replaceAll: true });
     } else if (shouldRenew(req.auth.iat)) {
-      // Sliding renewal: active users keep a fresh session without re-login.
-      setSessionCookie(res, user);
+      // Sliding renewal: active users keep a fresh session without re-login. The device keeps its
+      // sid; a cookie from before device tracking (no sid) is registered as a device now.
+      if (req.auth.sid) setSessionCookie(res, user, req.auth.sid);
+      else await startUserSession(res, user, req);
     }
     await linkPendingPaymentToUser(user);
     await syncPaidDisplayFlag(user);
@@ -656,7 +671,7 @@ async function updatePassword(req, res, next) {
     // Sign out other sessions; keep this device signed in with a fresh cookie.
     user.tokenVersion = Number(user.tokenVersion || 0) + 1;
     await user.save();
-    setSessionCookie(res, user);
+    await startUserSession(res, user, req, { replaceAll: true });
 
     return res.json({ message: "Password updated successfully" });
   } catch (err) {

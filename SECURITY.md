@@ -134,6 +134,15 @@ Integrity means **server enforcement plus telemetry**. It is not proctoring.
     can be restored.
 - A takeover keeps the original deadline and answers, so it can't be used to gain time.
 
+## Paid-content protection (review pages)
+
+Screenshots and phone cameras can't be blocked from a web page. The review and bookmarks pages
+make leaks traceable (per-account watermark and code, options in each student's own exam order),
+make bulk copying slow (no print/copy, small review pages, burst and daily limits, a two-device
+cap per account) and keep evidence for admins (Studio → Content protection). Signals are
+evidence for a person to judge, never an automatic ban. Details, limits and the leak-response
+playbook: [docs/CONTENT_PROTECTION.md](docs/CONTENT_PROTECTION.md).
+
 ## AI (Performance Intelligence)
 
 - **Off by default.** When enabled, Google Gemini receives only aggregate performance

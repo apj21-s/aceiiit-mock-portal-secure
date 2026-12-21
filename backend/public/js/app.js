@@ -2519,6 +2519,149 @@
   var REPORT_REASON_LABELS = { wrong_answer: "Answer key", typo: "Typo / wording", maths: "Maths display", image: "Image", other: "Other" };
   var reportsAdmin = { status: "open", data: null, message: "" };
 
+  // ---- Studio → Content protection (docs/CONTENT_PROTECTION.md) ----
+  var protectionAdmin = { days: 7, data: null, error: "", lookup: null, lookupError: "", code: "" };
+
+  function buildAdminProtectionHtml() {
+    return '<div class="reports-studio cg-admin" id="protection-admin-root">' +
+      '<div class="admin-card">' +
+      '<h3>Find who leaked a screenshot</h3>' +
+      '<p class="helper-text">Type the 8-character ID printed in the watermark (after "ID"), for example K7Q2-M9XD. Spaces and lower case are fine.</p>' +
+      '<form class="cg-admin-lookup" id="cg-lookup-form">' +
+      '<input class="aceiiit-input-field" id="cg-lookup-code" maxlength="12" autocomplete="off" placeholder="K7Q2-M9XD" value="' + escapeAttribute(protectionAdmin.code) + '">' +
+      '<button type="submit" class="button button-primary button-compact">Look up</button>' +
+      '</form>' +
+      '<div id="cg-lookup-result"></div>' +
+      '</div>' +
+      '<div class="admin-card">' +
+      '<div class="cg-admin-head"><h3>Watch list</h3>' +
+      '<label class="helper-text">Last <select id="cg-watch-days">' + [1, 7, 30, 90].map(function (d) {
+        return '<option value="' + d + '"' + (protectionAdmin.days === d ? ' selected' : '') + '>' + d + (d === 1 ? ' day' : ' days') + '</option>';
+      }).join("") + '</select></label></div>' +
+      '<p class="helper-text">Accounts with heavy review volume, many browsers, device-cap sign-outs, or blocked print / screenshot / watermark-removal attempts. These are signals to check, not proof.</p>' +
+      '<div id="cg-watch-list"><p class="helper-text" aria-busy="true">Loading…</p></div>' +
+      '</div>' +
+      '</div>';
+  }
+
+  function cgSignalLabel(type) {
+    return String(type || "").replace(/_/g, " ");
+  }
+
+  function renderProtectionLookup() {
+    var el = document.getElementById("cg-lookup-result");
+    if (!el) return;
+    if (protectionAdmin.lookupError) {
+      el.innerHTML = '<p class="import-message is-error">' + escapeHtml(protectionAdmin.lookupError) + '</p>';
+      return;
+    }
+    var data = protectionAdmin.lookup;
+    if (!data || !data.user) { el.innerHTML = ""; return; }
+    var u = data.user;
+    el.innerHTML = '<div class="cg-admin-user">' +
+      '<p><strong>' + escapeHtml(u.name || "(no name)") + '</strong> · ' + escapeHtml(u.email) + ' · ' + (u.isPaid ? 'Paid' : 'Free') + ' · ' + escapeHtml(u.status || "") + '</p>' +
+      '<p class="helper-text">Code ' + escapeHtml(data.code) + ' · joined ' + escapeHtml(formatDateOnly(u.createdAt)) + (u.lastSeenAt ? ' · last seen ' + escapeHtml(formatDateTime(u.lastSeenAt)) : '') + '</p>' +
+      '<p class="helper-text">Signed-in devices: ' + (u.devices.length ? u.devices.map(function (d) { return escapeHtml(d.label || "Unknown") + ' (' + escapeHtml(formatDateOnly(d.createdAt)) + ')'; }).join(", ") : 'none') + '</p>' +
+      '<button type="button" class="button button-secondary button-compact" data-cg-revoke="' + escapeAttribute(u.id) + '">Sign out all devices</button>' +
+      (data.recent.length
+        ? '<table class="cg-admin-table"><thead><tr><th>Day</th><th>Signal</th><th>Count</th><th>Detail</th></tr></thead><tbody>' +
+          data.recent.map(function (r) {
+            return '<tr><td>' + escapeHtml(r.day) + '</td><td>' + escapeHtml(cgSignalLabel(r.type)) + '</td><td>' + escapeHtml(String(r.count)) + '</td><td>' + escapeHtml(r.detail || "") + '</td></tr>';
+          }).join("") + '</tbody></table>'
+        : '<p class="helper-text">No signals in the last 30 days.</p>') +
+      '</div>';
+  }
+
+  function renderProtectionWatchList() {
+    var el = document.getElementById("cg-watch-list");
+    if (!el) return;
+    if (protectionAdmin.error) {
+      el.innerHTML = '<p class="import-message is-error">Could not load: ' + escapeHtml(protectionAdmin.error) + '</p>';
+      return;
+    }
+    var users = protectionAdmin.data && protectionAdmin.data.users;
+    if (!users) return;
+    if (!users.length) { el.innerHTML = '<p class="helper-text">Nobody stands out in this period.</p>'; return; }
+    el.innerHTML = '<table class="cg-admin-table"><thead><tr><th>Score</th><th>Student</th><th>Why</th><th>Devices</th><th></th></tr></thead><tbody>' +
+      users.map(function (u) {
+        return '<tr><td><strong>' + escapeHtml(String(u.score)) + '</strong></td>' +
+          '<td>' + escapeHtml(u.name || "") + '<br><span class="helper-text">' + escapeHtml(u.email || "") + (u.watermarkCode ? ' · ' + escapeHtml(u.watermarkCode) : '') + '</span></td>' +
+          '<td>' + escapeHtml(u.reasons.join(", ")) + '</td>' +
+          '<td>' + escapeHtml(String(u.activeDevices)) + ' now · ' + escapeHtml(String(u.browsers30d)) + ' in 30d</td>' +
+          '<td><button type="button" class="button button-secondary button-compact" data-cg-revoke="' + escapeAttribute(u.userId) + '">Sign out all</button></td></tr>';
+      }).join("") + '</tbody></table>';
+  }
+
+  function loadProtectionWatchList() {
+    if (!store.adminContentGuardWatchList) return;
+    var days = protectionAdmin.days;
+    Promise.resolve(store.adminContentGuardWatchList(days)).then(function (data) {
+      if (days !== protectionAdmin.days) return;
+      protectionAdmin.data = data || { users: [] };
+      protectionAdmin.error = "";
+      renderProtectionWatchList();
+    }).catch(function (err) {
+      protectionAdmin.error = err && err.message ? err.message : "error";
+      renderProtectionWatchList();
+    });
+  }
+
+  function mountAdminProtection() {
+    var root = document.getElementById("protection-admin-root");
+    if (!root) return;
+    renderProtectionLookup();
+    if (protectionAdmin.data) renderProtectionWatchList();
+    loadProtectionWatchList();
+    var form = document.getElementById("cg-lookup-form");
+    var codeInput = document.getElementById("cg-lookup-code");
+    // The Studio re-renders on its own data loads, replacing this input mid-typing: keep what was
+    // typed, and if the admin was just typing, put focus and the caret back so keys aren't lost.
+    if (codeInput) {
+      if (Date.now() - (protectionAdmin.typedAt || 0) < 3000) {
+        codeInput.focus();
+        var end = codeInput.value.length;
+        try { codeInput.setSelectionRange(end, end); } catch (_e) { }
+      }
+      var noteTyping = function () { protectionAdmin.code = codeInput.value; protectionAdmin.typedAt = Date.now(); };
+      codeInput.addEventListener("input", noteTyping);
+      codeInput.addEventListener("focus", function () { protectionAdmin.typedAt = Date.now(); });
+    }
+    if (form) form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var input = document.getElementById("cg-lookup-code");
+      protectionAdmin.code = input ? input.value.trim() : "";
+      protectionAdmin.lookup = null;
+      protectionAdmin.lookupError = "";
+      Promise.resolve(store.adminContentGuardLookup(protectionAdmin.code)).then(function (data) {
+        protectionAdmin.lookup = data;
+        renderProtectionLookup();
+      }).catch(function (err) {
+        protectionAdmin.lookupError = err && err.message ? err.message : "Lookup failed.";
+        renderProtectionLookup();
+      });
+    });
+    var daysSelect = document.getElementById("cg-watch-days");
+    if (daysSelect) daysSelect.addEventListener("change", function () {
+      protectionAdmin.days = Number(daysSelect.value) || 7;
+      protectionAdmin.data = null;
+      var el = document.getElementById("cg-watch-list");
+      if (el) el.innerHTML = '<p class="helper-text" aria-busy="true">Loading…</p>';
+      loadProtectionWatchList();
+    });
+    root.addEventListener("click", function (event) {
+      var button = event.target.closest && event.target.closest("[data-cg-revoke]");
+      if (!button) return;
+      if (!window.confirm("Sign this student out on every device? They can sign in again with their password.")) return;
+      button.disabled = true;
+      Promise.resolve(store.adminRevokeUserSessions(button.getAttribute("data-cg-revoke"))).then(function () {
+        button.textContent = "Signed out";
+      }).catch(function (err) {
+        button.disabled = false;
+        window.alert(err && err.message ? err.message : "Could not sign out.");
+      });
+    });
+  }
+
   function buildAdminReportsHtml() {
     return '<div class="reports-studio" id="reports-admin-root"><div class="admin-card"><p class="helper-text" aria-busy="true">Loading reports…</p></div></div>';
   }
@@ -5990,6 +6133,14 @@
 
   var typewriterTimerId = null;
 
+  /** Shown once on the login screen when the device cap signed this device out. */
+  function signedOutNoticeHtml() {
+    var reason = store.takeSignedOutReason ? store.takeSignedOutReason() : "";
+    if (!reason) return "";
+    return '<p class="cg-signed-out-notice" role="status">' + escapeHtml(reason) +
+      ' Each account can stay signed in on a limited number of devices. If this wasn\'t you, change your password.</p>';
+  }
+
   function renderLogin(activeMode, routeParams) {
     if (typewriterTimerId) {
       clearTimeout(typewriterTimerId);
@@ -6019,6 +6170,7 @@
       '<div id="auth-header-login" class="auth-header-group">' +
       '<h1 class="aceiiit-form-title">Log in</h1>' +
       '<p class="aceiiit-form-subtitle">Access your ACEIIIT mock portal, tests, and analytics.</p>' +
+      signedOutNoticeHtml() +
       '</div>' +
       '<div id="auth-header-activate" class="auth-header-group u-hidden">' +
       '<h1 class="aceiiit-form-title">Create your account</h1>' +
@@ -6804,7 +6956,7 @@
       });
     }
     if (user && auth.isAdmin(user)) {
-      [["setup", "Test setup"], ["questions", "Questions"], ["review", "Review & publish"], ["tests", "All tests"], ["bank", "Question bank"], ["practicebank", "Practice bank"], ["materials", "Study materials"], ["reports", "Student reports"], ["payments", "Payments"], ["seasons", "Seasons"], ["mentor", "AceIIIT Mentor"], ["whatsnew", "What's new"], ["audit", "Audit logs"]].forEach(function (tab) {
+      [["setup", "Test setup"], ["questions", "Questions"], ["review", "Review & publish"], ["tests", "All tests"], ["bank", "Question bank"], ["practicebank", "Practice bank"], ["materials", "Study materials"], ["reports", "Student reports"], ["payments", "Payments"], ["protection", "Content protection"], ["seasons", "Seasons"], ["mentor", "AceIIIT Mentor"], ["whatsnew", "What's new"], ["audit", "Audit logs"]].forEach(function (tab) {
         items.push({ group: "Studio", label: tab[1], hint: "Studio", keywords: "admin " + tab[0], run: function () { runtime.adminStudioTab = tab[0]; navigate("admin"); if ((routeParts()[0] || "") === "admin") renderRoute(); } });
       });
     }
@@ -8458,6 +8610,8 @@
     document.body.appendChild(overlay);
     document.body.classList.add("bmx-printing");
     renderLatexInElement(overlay.querySelector(".bmx-print-doc"));
+    // Printing bookmarks stays allowed, but every page carries the owner's watermark.
+    if (window.AceIIIT.contentGuard) window.AceIIIT.contentGuard.stampPrintSheet(overlay.querySelector(".bmx-print-doc"), list.length);
     var release = function () { };
     function close() {
       release();
@@ -14330,6 +14484,10 @@
             }
             loadedOnce = true;
             statusEl.textContent = "";
+            // Answers and solutions are on screen now: watermark the page and turn off copy/print.
+            if (items.length && window.AceIIIT.contentGuard) {
+              window.AceIIIT.contentGuard.protect(document.getElementById("analysis-review-root") || listEl, { kind: "review", attemptId: attempt.id });
+            }
             updateButtons(Boolean(pagination.hasMore));
             bindReviewButtons();
             renderLatexInElement(listEl);
@@ -19001,6 +19159,8 @@
         activeTabContent = buildAdminWhatsNewHtml();
       } else if (activeTab === "reports") {
         activeTabContent = buildAdminReportsHtml();
+      } else if (activeTab === "protection") {
+        activeTabContent = buildAdminProtectionHtml();
       } else if (activeTab === "practicebank") {
         activeTabContent = buildAdminPracticeBankHtml();
       }
@@ -19076,7 +19236,8 @@
               item("materials", "Study materials", "")) +
             group('Students',
               item("reports", "Reports", reportBadge) +
-              item("payments", "Payments", "")) +
+              item("payments", "Payments", "") +
+              item("protection", "Content protection", "")) +
             group('Settings',
               item("seasons", "Seasons", "") +
               item("mentor", "AceIIIT Mentor", "") +
@@ -21390,6 +21551,7 @@
       if (runtime.adminStudioTab === "mentor") mountAdminMentor();
       if (runtime.adminStudioTab === "whatsnew") mountAdminWhatsNew();
       if (runtime.adminStudioTab === "practicebank") mountAdminPracticeBank();
+      if (runtime.adminStudioTab === "protection") mountAdminProtection();
       if (runtime.adminStudioTab === "reports") {
         mountAdminReports(function (questionId, testId) {
           runtime.adminSelectedTestId = testId;
@@ -21922,6 +22084,7 @@
       nameEditDraft = null;
     }
     syncMentorWithRoute(view, parts, user);
+    if (window.AceIIIT.contentGuard) window.AceIIIT.contentGuard.onRoute(view, parts, user);
     scheduleWhatsNew(view, user);
     // Pages with the main nav put the phone tab bar back (renderPrimaryNav); others have none.
     document.body.classList.remove("has-tabbar");
@@ -21968,6 +22131,10 @@
 
     if (view === "resources") {
       renderResources(user, parts[1]);
+      // Saved questions include paid answers and solutions: watermark + no copy/print of the page.
+      if (user && (parts[1] || "bookmarks") === "bookmarks" && window.AceIIIT.contentGuard) {
+        window.AceIIIT.contentGuard.protect(app, { kind: "bookmarks" });
+      }
       return;
     }
 

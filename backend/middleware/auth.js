@@ -1,5 +1,5 @@
 const User = require("../models/User");
-const { SESSION_COOKIE, verifySessionToken } = require("../services/sessionService");
+const { SESSION_COOKIE, verifySessionToken, sessionIsActive } = require("../services/sessionService");
 
 const PRESENCE_TOUCH_INTERVAL_MS = 60 * 1000;
 
@@ -28,7 +28,7 @@ function extractToken(req) {
   return fromParser ? String(fromParser) : null;
 }
 
-const SESSION_USER_FIELDS = "name email role isPaid status deletedAt tokenVersion";
+const SESSION_USER_FIELDS = "name email role isPaid status deletedAt tokenVersion activeSessions.sid";
 
 /**
  * Authenticates the session cookie against the *current* user record on every request.
@@ -58,6 +58,13 @@ async function requireAuth(req, res, next) {
     ) {
       return res.status(401).json({ error: "Unauthorized" });
     }
+    if (!sessionIsActive(user, payload.sid)) {
+      // This device was signed out because the account signed in on more devices than allowed.
+      return res.status(401).json({
+        error: "You were signed out because this account signed in on another device.",
+        code: "SESSION_REPLACED",
+      });
+    }
     req.auth = {
       userId: String(user._id),
       role: user.role,
@@ -65,6 +72,7 @@ async function requireAuth(req, res, next) {
       isPaid: Boolean(user.isPaid),
       name: user.name,
       tv: Number(user.tokenVersion || 0),
+      sid: payload.sid ? String(payload.sid) : null,
       iat: payload.iat,
     };
     touchUserPresence(user._id);

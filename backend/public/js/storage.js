@@ -90,6 +90,8 @@
   // a rename (here or in another tab), or a stale tab saving its state, can't bring back the old
   // name.
   function setSessionUser(user, at) {
+    // Signed in again: the "signed out on this device" notice has done its job.
+    if (user) { try { window.sessionStorage.removeItem("aceiiit.signedOutReason"); } catch (_e) {} }
     state.session.user = user || null;
     state.session.userAt = user ? Number(at) || Date.now() : 0;
   }
@@ -278,6 +280,10 @@
       }
       if (response.status === 401) {
         // Session expired or was revoked; force re-login.
+        if (data && data.code === "SESSION_REPLACED") {
+          // Device cap: tell the login screen why this device was signed out.
+          try { window.sessionStorage.setItem(SIGNED_OUT_REASON_KEY, String(data.error || "")); } catch (_e) {}
+        }
         clearSession();
       }
       var message = (data && data.error) || ("Request failed (" + response.status + ")");
@@ -2039,6 +2045,51 @@
     return summary;
   }
 
+  // ---- Paid-content protection (js/contentGuard.js, docs/CONTENT_PROTECTION.md) ----
+  var SIGNED_OUT_REASON_KEY = "aceiiit.signedOutReason";
+
+  /** Why this device was signed out (device cap). Kept until the next sign-in (setSessionUser). */
+  function takeSignedOutReason() {
+    try {
+      return window.sessionStorage.getItem(SIGNED_OUT_REASON_KEY) || "";
+    } catch (_e) {
+      return "";
+    }
+  }
+
+  function adminContentGuardLookup(code) {
+    return api("/api/admin/content-guard/lookup?code=" + encodeURIComponent(String(code || "")), { method: "GET" });
+  }
+
+  function adminContentGuardWatchList(days) {
+    return api("/api/admin/content-guard/watch-list?days=" + encodeURIComponent(String(days || 7)), { method: "GET" });
+  }
+
+  function adminRevokeUserSessions(userId) {
+    return api("/api/admin/users/" + encodeURIComponent(String(userId || "")) + "/revoke-sessions", { method: "POST", body: "{}" });
+  }
+
+  function getContentGuardContext() {
+    return api("/api/content-guard/context", { method: "GET" });
+  }
+
+  /** keepalive: used when the page is being hidden/closed, so the batch still reaches the server. */
+  function postContentGuardEvents(events, keepalive) {
+    if (keepalive) {
+      try {
+        fetch("/api/content-guard/events", {
+          method: "POST",
+          keepalive: true,
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": readCookie(CSRF_COOKIE) },
+          body: JSON.stringify({ events: events }),
+        }).catch(function () {});
+      } catch (_err) {}
+      return Promise.resolve(null);
+    }
+    return api("/api/content-guard/events", { method: "POST", body: JSON.stringify({ events: events }) });
+  }
+
   async function getAttemptQuestionReview(attemptId, page, limit) {
     var query = "?page=" + encodeURIComponent(String(page || 1)) + "&limit=" + encodeURIComponent(String(limit || 20));
     try {
@@ -3613,6 +3664,12 @@
     submitQotdAttempt: submitQotdAttempt,
     getAttemptAnalysis: getAttemptAnalysis,
     getAttemptQuestionReview: getAttemptQuestionReview,
+    getContentGuardContext: getContentGuardContext,
+    adminContentGuardLookup: adminContentGuardLookup,
+    adminContentGuardWatchList: adminContentGuardWatchList,
+    adminRevokeUserSessions: adminRevokeUserSessions,
+    postContentGuardEvents: postContentGuardEvents,
+    takeSignedOutReason: takeSignedOutReason,
     exportData: exportData,
     listAdminQuestions: listAdminQuestions,
     getPracticeBank: getPracticeBank,

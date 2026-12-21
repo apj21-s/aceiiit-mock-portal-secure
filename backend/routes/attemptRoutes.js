@@ -5,7 +5,7 @@ const { idempotent } = require("../middleware/idempotency");
 const { createRequestQueue } = require("../middleware/requestQueue");
 const attempts = require("../controllers/attemptController");
 const ai = require("../controllers/aiController");
-const { readLimiter, submissionLimiter } = require("../middleware/rateLimit");
+const { readLimiter, submissionLimiter, reviewLimiter } = require("../middleware/rateLimit");
 
 const { objectIdParam } = require("../middleware/validate");
 
@@ -30,9 +30,9 @@ router.post("/attempt/session/:id/abandon", requireAuth, submissionLimiter(), at
 router.post("/attempt", requireAuth, submissionLimiter(), idempotent("attempt.submit"), attemptQueue, attempts.submitAttempt);
 
 // Results
-router.get("/result/:id", requireAuth, readLimiter(), attempts.getResult);
+router.get("/result/:id", requireAuth, readLimiter(), reviewLimiter(), attempts.getResult);
 router.get("/analysis/:id", requireAuth, readLimiter(), attempts.getAnalysisSummary);
-router.get("/analysis/:id/questions", requireAuth, readLimiter(), attempts.getAnalysisQuestions);
+router.get("/analysis/:id/questions", requireAuth, readLimiter(), reviewLimiter(), attempts.getAnalysisQuestions);
 router.get("/analysis/:id/interpretation", requireAuth, readLimiter(), ai.getInterpretation);
 router.get("/attempts", requireAuth, readLimiter(), attempts.listAttempts);
 

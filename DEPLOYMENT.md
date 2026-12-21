@@ -44,6 +44,10 @@ dashboard; never commit `backend/.env`.
 | `MATERIAL_MAX_BYTES` | 104857600 (100 MB) | Largest study-material upload from the portal (files go straight to Google Drive) |
 | `GOOGLE_DRIVE_REDIRECT_URI` | `<PORTAL_BASE_URL>/api/materials/drive/callback` | Study materials' Google Drive connection (uses `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and `CALENDAR_TOKEN_KEY` to encrypt the token) |
 | `SESSION_TTL_HOURS` | 24 | Session lifetime (sliding renewal while active) |
+| `MAX_ACTIVE_SESSIONS`, `ADMIN_MAX_ACTIVE_SESSIONS` | 2, 10 | Devices a student / admin can stay signed in on; one more sign-in signs the oldest out. `0` = no cap. See docs/CONTENT_PROTECTION.md |
+| `REVIEW_PAGE_MAX`, `REVIEW_PAGES_PER_MINUTE`, `REVIEW_DAILY_QUESTION_CAP` | 12, 30, 1500 | Question-wise review: questions per request, requests per student per minute, questions per student per IST day (`0` = no daily cap) |
+| `REVIEW_FLAG_QUESTIONS`, `DEVICE_FLAG_COUNT` | 600, 4 | Studio → Content protection watch list: daily review volume and browsers-in-30-days that flag a student |
+| `REVIEW_WATERMARK` | (on) | `off` hides the review watermark (copy/print blocks stay) |
 | `COMMERCE_ACTIVE_SEASON_RESOURCE_CODES` | `PAID_MOCK_SERIES` | Commerce resource codes that map to the active season |
 | `AI_INTERPRETATION_ENABLED`, `GEMINI_API_KEY`, `GEMINI_MODEL` | `false`, (unset), `gemini-3.5-flash-lite` | AI coach on the results page (full mocks only; practice papers never call Gemini). Check Google's current model list and pricing before enabling. If Gemini refuses (quota, a denied project), results show the rule-based plan only |
 | `AI_TIMEOUT_MS`, `AI_BREAKER_TTL_MS`, `AI_BREAKER_MAX_MS`, `AI_MIN_INTERVAL_MS` | 20000, 3600000, 86400000, 4000 | AI reliability tuning |

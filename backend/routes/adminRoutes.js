@@ -16,6 +16,7 @@ const questionImport = require("../controllers/questionImportController");
 const whatsNew = require("../controllers/whatsNewController");
 const questionReports = require("../controllers/questionReportController");
 const practiceBank = require("../controllers/practiceBankController");
+const contentGuard = require("../controllers/contentGuardController");
 
 const router = express.Router();
 
@@ -111,6 +112,9 @@ router.get("/users/:id/site-orders", requireAuth, requireAdmin, readLimiter(), a
 router.get("/users/:id/site-receipts/:paymentId", requireAuth, requireAdmin, readLimiter(), admin.getUserSiteReceipt);
 router.delete("/users/:id", requireAuth, requireAdmin, audit("USER_DELETED", "User"), admin.deleteUser);
 router.post("/users/:id/revoke-sessions", requireAuth, requireAdmin, admin.revokeUserSessions);
+// Paid-content protection (docs/CONTENT_PROTECTION.md): watermark code lookup + watch list.
+router.get("/content-guard/lookup", requireAuth, requireAdmin, readLimiter(), contentGuard.getLookup);
+router.get("/content-guard/watch-list", requireAuth, requireAdmin, readLimiter(), contentGuard.getWatchList);
 router.post("/users/:id/verify-payment", requireAuth, requireAdmin, audit("USER_ACCESS_GRANTED", "User"), admin.verifyUserPayment);
 router.post("/users/:id/revoke-payment", requireAuth, requireAdmin, audit("USER_ACCESS_REVOKED", "User"), admin.revokeUserPayment);
 

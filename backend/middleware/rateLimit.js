@@ -42,6 +42,31 @@ function readLimiter() {
   });
 }
 
+// Question-wise review (answers + solutions). Normal reading is a "Load more" click every few
+// seconds; a script pulling a whole paper fires many pages at once. Per user, like readLimiter.
+// /result/:id is only limited when it asks for the review (?includeReview=1).
+function reviewLimiter() {
+  const limiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: Number(process.env.REVIEW_PAGES_PER_MINUTE || 30),
+    keyGenerator: userOrIpKey,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "You're loading questions very fast. Please wait a minute.", code: "REVIEW_RATE_LIMITED" },
+    handler: (req, res, _next, options) => {
+      if (req.auth && req.auth.userId) {
+        const { recordEvent } = require("../services/contentGuardService");
+        recordEvent(req.auth.userId, "review_limited", { attemptId: req.params && req.params.id, detail: "burst" }).catch(() => {});
+      }
+      res.status(options.statusCode).json(options.message);
+    },
+  });
+  return function reviewOnly(req, res, next) {
+    const isReview = req.path.endsWith("/questions") || String((req.query && req.query.includeReview) || "") === "1";
+    return isReview ? limiter(req, res, next) : next();
+  };
+}
+
 // Bookmark saves/edits/reviews: frequent single clicks, plus bursts when an offline queue flushes.
 function bookmarkWriteLimiter() {
   return rateLimit({
@@ -133,4 +158,4 @@ function loginEmailCeilingLimiter() {
   });
 }
 
-module.exports = { authLimiter, loginAccountLimiter, loginEmailCeilingLimiter, LOGIN_EMAIL_CEILING, submissionLimiter, readLimiter, bookmarkWriteLimiter, activationLimiter, passwordResetLimiter };
+module.exports = { reviewLimiter, authLimiter, loginAccountLimiter, loginEmailCeilingLimiter, LOGIN_EMAIL_CEILING, submissionLimiter, readLimiter, bookmarkWriteLimiter, activationLimiter, passwordResetLimiter };
