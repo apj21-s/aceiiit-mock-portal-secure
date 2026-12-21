@@ -49,9 +49,12 @@ const contentGuardEventSchema = new mongoose.Schema(
 
 contentGuardEventSchema.index({ userId: 1, day: 1, type: 1, attemptId: 1 }, { unique: true });
 contentGuardEventSchema.index({ day: 1, type: 1 });
-// Evidence is kept for 180 days.
-contentGuardEventSchema.index({ lastAt: 1 }, { expireAfterSeconds: 180 * 24 * 60 * 60 });
+// Evidence is kept for 180 days (the privacy page promises this). The TTL index deletes it; the
+// account purger also deletes anything older, in case the index is ever missing.
+const SIGNAL_RETENTION_DAYS = 180;
+contentGuardEventSchema.index({ lastAt: 1 }, { expireAfterSeconds: SIGNAL_RETENTION_DAYS * 24 * 60 * 60 });
 
 module.exports = mongoose.model("ContentGuardEvent", contentGuardEventSchema);
 module.exports.CONTENT_GUARD_EVENT_TYPES = CONTENT_GUARD_EVENT_TYPES;
+module.exports.SIGNAL_RETENTION_DAYS = SIGNAL_RETENTION_DAYS;
 module.exports.CLIENT_EVENT_TYPES = CLIENT_EVENT_TYPES;

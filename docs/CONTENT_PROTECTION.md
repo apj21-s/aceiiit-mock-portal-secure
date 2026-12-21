@@ -157,21 +157,11 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
 
 ### Deploying
 
-Production runs with `autoIndex` off, so the new indexes need one manual step after the first deploy:
+No manual step is needed. Production runs with `autoIndex` off, but:
 
-```bash
-cd backend
-node scripts/migrations/2026-10-sync-indexes.js            # dry run: lists what it will create
-node scripts/migrations/2026-10-sync-indexes.js --apply    # must report no FAILED lines
-```
-
-It creates three indexes:
-
-- `contentguardevents`: the unique daily counter index.
-- `contentguardevents`: the 180-day TTL index. Without it, signals are never deleted, which breaks the privacy page's promise.
-- `users.watermarkCode`: unique.
-
-The server logs a warning at boot while any of them are missing.
+- **At startup**, the server builds the `contentguardevents` indexes itself, as it does for bookmarks. These include the 180-day TTL index that deletes old signals.
+- **As a backstop**, the account purger (every 6 hours) also deletes signals older than 180 days. The privacy page's promise holds even if the TTL index is missing, for example after a database restore.
+- **Other new indexes** (such as `users.watermarkCode`) still come from `node scripts/migrations/2026-10-sync-indexes.js --apply`. That was run on production on 21 December 2026.
 
 ## 5. Leak response playbook
 

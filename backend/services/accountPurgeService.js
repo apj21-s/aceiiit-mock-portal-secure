@@ -65,6 +65,17 @@ async function purgeUserCascade(user, actorUserId, { automatic = false } = {}) {
 }
 
 /** Purge every account deleted more than RETENTION_DAYS ago. Returns the purged user ids. */
+/**
+ * Content-protection signals older than the promised 180 days. The TTL index normally removes
+ * them; this backstop keeps the promise if that index is missing (production has autoIndex off,
+ * and a restored or new database starts without it).
+ */
+async function purgeOldContentGuardEvents({ now = new Date() } = {}) {
+  const cutoff = new Date(now.getTime() - ContentGuardEvent.SIGNAL_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const res = await ContentGuardEvent.deleteMany({ lastAt: { $lt: cutoff } });
+  return res.deletedCount || 0;
+}
+
 async function purgeExpiredAccounts({ now = new Date(), retentionDays = RETENTION_DAYS } = {}) {
   const cutoff = new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
   const due = await User.find({ deletedAt: { $ne: null, $lte: cutoff } })
@@ -101,6 +112,8 @@ class AccountPurger {
     try {
       const purged = await purgeExpiredAccounts();
       if (purged.length) logger.info({ count: purged.length }, "purged accounts past the deletion grace period");
+      const oldSignals = await purgeOldContentGuardEvents();
+      if (oldSignals) logger.info({ count: oldSignals }, "deleted content-protection signals past 180 days");
       this.lastRunAt = new Date();
     } catch (err) {
       logger.error({ err: errorSummary(err) }, "account purger failed");
@@ -117,4 +130,4 @@ class AccountPurger {
 
 const accountPurger = new AccountPurger();
 
-module.exports = { accountPurger, purgeExpiredAccounts, purgeUserCascade, removeGoogleCalendarData, RETENTION_DAYS };
+module.exports = { accountPurger, purgeExpiredAccounts, purgeOldContentGuardEvents, purgeUserCascade, removeGoogleCalendarData, RETENTION_DAYS };
