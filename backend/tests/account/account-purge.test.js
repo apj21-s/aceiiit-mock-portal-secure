@@ -79,3 +79,24 @@ test("a calendar token that no longer decrypts does not block the purge", async 
   expect(await User.countDocuments({ _id: expired._id })).toBe(0);
   expect(await GoogleCalendarConnection.countDocuments({ userId: expired._id })).toBe(0);
 });
+
+// The privacy page promises protection signals are kept for 180 days. Production has autoIndex
+// off, so the purger deletes old ones itself rather than relying only on the TTL index.
+test("content-protection signals older than 180 days are deleted even without the TTL index", async () => {
+  const ContentGuardEvent = require("../../models/ContentGuardEvent");
+  const { purgeOldContentGuardEvents } = require("../../services/accountPurgeService");
+  expect(ContentGuardEvent.SIGNAL_RETENTION_DAYS).toBe(180);
+  const ttl = ContentGuardEvent.schema.indexes().find(([key]) => key.lastAt === 1);
+  expect(ttl[1].expireAfterSeconds).toBe(180 * 24 * 60 * 60);
+
+  const user = await createUser({ email: "signals@test.local" });
+  const now = new Date("2026-12-21T00:00:00Z");
+  const daysAgo = (d) => new Date(now.getTime() - d * 24 * 60 * 60 * 1000);
+  await ContentGuardEvent.create([
+    { userId: user._id, day: "2026-06-20", type: "print_attempt", count: 1, lastAt: daysAgo(181) },
+    { userId: user._id, day: "2026-06-24", type: "print_attempt", count: 1, lastAt: daysAgo(179) },
+  ]);
+  expect(await purgeOldContentGuardEvents({ now })).toBe(1);
+  const left = await ContentGuardEvent.find({}).lean();
+  expect(left.map((e) => e.day)).toEqual(["2026-06-24"]);
+});

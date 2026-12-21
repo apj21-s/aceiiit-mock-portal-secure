@@ -155,6 +155,14 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
 - If students complain about being signed out, raise `MAX_ACTIVE_SESSIONS` to 3 before turning the cap off.
 - A full UGEE mock is about 90 questions. 1500 a day is about 16 complete reviews, far above normal study.
 
+### Deploying
+
+No manual step is needed. Production runs with `autoIndex` off, but:
+
+- **At startup**, the server builds the `contentguardevents` indexes itself, as it does for bookmarks. These include the 180-day TTL index that deletes old signals.
+- **As a backstop**, the account purger (every 6 hours) also deletes signals older than 180 days. The privacy page's promise holds even if the TTL index is missing, for example after a database restore.
+- **Other new indexes** (such as `users.watermarkCode`) still come from `node scripts/migrations/2026-10-sync-indexes.js --apply`. That was run on production on 21 December 2026.
+
 ## 5. Leak response playbook
 
 1. **Collect the leak.** Save the screenshot, PDF or link, and note where it was found (group name, date).
