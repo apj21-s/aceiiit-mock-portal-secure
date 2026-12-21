@@ -217,6 +217,17 @@ const PASSWORD = "Passw0rd!long";
     const after = await page.evaluate(() => ({ mark: Boolean(document.getElementById("cg-watermark")), guarded: document.body.classList.contains("content-guard-active") }));
     check(!after.mark && !after.guarded, "leaving the results page removes the watermark and the blocks");
 
+    // ---- Clicking "Review answers" the moment the page opens: the page's own re-render while its
+    // data arrives must not throw the loaded questions away ----
+    await page.goto(`${BASE}/#/results/${attemptId}`, { waitUntil: "domcontentloaded" });
+    await page.waitForSelector("#load-question-review", { timeout: 15000 });
+    await page.evaluate(() => document.getElementById("load-question-review").click());
+    await sleep(5000);
+    const early = await page.evaluate(() => ({ cards: document.querySelectorAll(".analysis-review-card").length, mark: Boolean(document.getElementById("cg-watermark")) }));
+    check(early.cards > 0 && early.mark, `an early click keeps the review open through the page's re-render (${JSON.stringify(early)})`);
+    await page.goto(`${BASE}/#/dashboard`, { waitUntil: "networkidle2" });
+    await sleep(500);
+
     // Signals reach the server (flushed on leaving the page).
     await sleep(4500);
     await mongoose.connect(uri);

@@ -14465,15 +14465,21 @@
         loadButton.style.display = loadedOnce ? "none" : "inline-flex";
       }
 
+      // Returns a promise of "has more pages". The results page re-renders while its own data
+      // arrives (and on later store refreshes), which rebuilds this list; runtime.openReview
+      // remembers how far the student had loaded so the review comes straight back.
       function loadPage(reset) {
-        if (loading) return;
+        if (loading) return Promise.resolve(false);
         loading = true;
+        // Remembered before the request: a re-render can land while this page is still loading.
+        var already = runtime.openReview && runtime.openReview.attemptId === String(attempt.id) ? runtime.openReview.pages : 0;
+        runtime.openReview = { attemptId: String(attempt.id), pages: Math.max(already, reset ? 1 : page) };
         statusEl.textContent = "Loading questions…";
         if (reset) {
           page = 1;
           listEl.innerHTML = "";
         }
-        store.getAttemptQuestionReview(attempt.id, page, limit)
+        return store.getAttemptQuestionReview(attempt.id, page, limit)
           .then(function (payload) {
             var items = payload && payload.questions ? payload.questions : [];
             var pagination = payload && payload.pagination ? payload.pagination : { hasMore: false };
@@ -14493,9 +14499,11 @@
             renderLatexInElement(listEl);
             activateAnalysisAnimations(listEl);
             page += 1;
+            return Boolean(pagination.hasMore);
           })
           .catch(function (error) {
             statusEl.textContent = error && error.message ? error.message : "Couldn't load the questions. Try again.";
+            return false;
           })
           .finally(function () {
             loading = false;
@@ -14510,6 +14518,16 @@
         moreButton.addEventListener("click", function () {
           loadPage(false);
         });
+      }
+
+      // The page was re-rendered with the review open: load the same pages again.
+      var reopenPages = runtime.openReview && runtime.openReview.attemptId === String(attempt.id) ? runtime.openReview.pages : 0;
+      if (reopenPages) {
+        (function reopen(n) {
+          loadPage(n === 1).then(function (hasMore) {
+            if (hasMore && n < reopenPages) reopen(n + 1);
+          });
+        })(1);
       }
     }
 
@@ -22085,6 +22103,7 @@
     }
     syncMentorWithRoute(view, parts, user);
     if (window.AceIIIT.contentGuard) window.AceIIIT.contentGuard.onRoute(view, parts, user);
+    if (view !== "results") runtime.openReview = null;
     scheduleWhatsNew(view, user);
     // Pages with the main nav put the phone tab bar back (renderPrimaryNav); others have none.
     document.body.classList.remove("has-tabbar");
