@@ -445,6 +445,15 @@ async function revokeAccess({ adminId, userId, reason }) {
     Entitlement.find({ normalizedEmail: email, status: "active" }).select("_id").lean(),
     PaymentRecord.find({ normalizedEmail: email, status: "verified" }).select("_id").lean(),
   ]);
+  if (!ents.length && !pays.length) {
+    // Nothing to switch off (e.g. already revoked from Payments): recording an empty revocation
+    // would show "Access revoked" while Restore could bring nothing back.
+    throw new AccessActionError(
+      409,
+      "This student has no active paid access to revoke. If it was removed from Payments, restore it there.",
+      "NOTHING_TO_REVOKE"
+    );
+  }
   const now = new Date();
   const entitlementIds = ents.map((e) => e._id);
   const paymentIds = pays.map((p) => p._id);

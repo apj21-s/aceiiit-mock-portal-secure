@@ -290,6 +290,16 @@ describe("revoke and restore paid access", () => {
     expect(await AuditLog.countDocuments({ entityId: String(student._id), action: { $in: ["USER_ACCESS_REVOKED", "USER_ACCESS_GRANTED"] } })).toBe(2);
   });
 
+  test("a student with no active paid access can't be revoked (nothing to restore later)", async () => {
+    const free = await createUser({ email: "free2@test.local" });
+    await createUser({ email: "admin@test.local", role: "admin" });
+    const admin = await loginClient(app, "admin@test.local");
+    const res = await admin.post(`/api/admin/content-guard/users/${free._id}/revoke-access`, { reason: "test" });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("NOTHING_TO_REVOKE");
+    expect((await User.findById(free._id).lean()).accessRevocation).toBeNull();
+  });
+
   test("admin accounts can't be revoked here", async () => {
     const other = await createUser({ email: "admin2@test.local", role: "admin" });
     await createUser({ email: "admin@test.local", role: "admin" });

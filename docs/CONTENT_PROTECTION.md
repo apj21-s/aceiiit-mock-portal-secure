@@ -117,6 +117,7 @@ Bookmarks are unaffected: they rebuild their snapshot from server data in the or
     - Paid mocks, paid practice and question review answer `402`.
     - No email is sent.
     - The row then shows an **Access revoked** badge; hover it to see the reason.
+    - A student with no active paid access (for example, already revoked from Payments) can't be revoked here (`409 NOTHING_TO_REVOKE`). Otherwise Restore would have nothing to bring back.
   - **Restore access** switches back on exactly those records, and nothing that was revoked another way (for example, a refund).
   - Both actions are recorded as `USER_ACCESS_REVOKED` / `USER_ACCESS_GRANTED`.
   - API: `POST /api/admin/content-guard/users/:id/revoke-access` with body `{ reason }`, and `POST …/restore-access`. Admin accounts can't be revoked.
