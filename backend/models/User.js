@@ -22,6 +22,38 @@ const userSchema = new mongoose.Schema(
     // Incremented on any security event (password change, role change, revoke, delete) to
     // invalidate every outstanding session JWT for this user.
     tokenVersion: { type: Number, default: 0 },
+    // Signed-in devices (services/sessionService.js). Each session JWT carries a `sid`; a sid
+    // missing from this list is signed out. Capped at MAX_ACTIVE_SESSIONS (oldest dropped) so
+    // one paid account can't be shared by a whole group. ipHash/uaHash are one-way hashes.
+    activeSessions: {
+      type: [
+        {
+          _id: false,
+          sid: { type: String, required: true },
+          createdAt: { type: Date, default: Date.now },
+          ipHash: { type: String, default: "" },
+          uaHash: { type: String, default: "" },
+          label: { type: String, default: "", maxlength: 80 },
+        },
+      ],
+      default: [],
+    },
+    // Short code printed in the review-page watermark (services/contentGuardService.js).
+    // Admins paste a code read off a leaked screenshot to find the account.
+    watermarkCode: { type: String, default: undefined, unique: true, sparse: true },
+    // Paid access revoked from Studio → Content protection. Holds exactly what was switched off
+    // so "Restore access" can switch the same records back on (and nothing else).
+    accessRevocation: {
+      type: {
+        _id: false,
+        at: Date,
+        by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        reason: { type: String, maxlength: 300 },
+        entitlementIds: [mongoose.Schema.Types.ObjectId],
+        paymentIds: [mongoose.Schema.Types.ObjectId],
+      },
+      default: null,
+    },
     failedLoginCount: { type: Number, default: 0 },
     lockedUntil: { type: Date, default: null },
     // Self-service display-name changes (limits in utils/nameChange.js). nameHistory is kept
@@ -70,6 +102,11 @@ userSchema.set("toJSON", {
     delete ret.googleSubject;
     delete ret.appleSubject;
     delete ret.nameHistory;
+    delete ret.activeSessions;
+    delete ret.watermarkCode;
+    // Only the fact that access is paused reaches the student; the reason and records stay here.
+    ret.accessPaused = Boolean(ret.accessRevocation && ret.accessRevocation.at);
+    delete ret.accessRevocation;
     Object.assign(ret, nameChangeState(ret));
     return ret;
   },

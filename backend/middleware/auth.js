@@ -1,5 +1,5 @@
 const User = require("../models/User");
-const { SESSION_COOKIE, verifySessionToken } = require("../services/sessionService");
+const { SESSION_COOKIE, verifySessionToken, sessionIsActive } = require("../services/sessionService");
 
 const PRESENCE_TOUCH_INTERVAL_MS = 60 * 1000;
 
@@ -28,7 +28,21 @@ function extractToken(req) {
   return fromParser ? String(fromParser) : null;
 }
 
-const SESSION_USER_FIELDS = "name email role isPaid status deletedAt tokenVersion";
+const SESSION_USER_FIELDS = "name email role isPaid status deletedAt tokenVersion activeSessions.sid accessRevocation.at";
+
+/** Paid access was paused from Content protection: say so, instead of "buy Test Series". */
+const ACCESS_PAUSED_MESSAGE =
+  "Your paid access is paused after a content review. Your scores and free tests stay available. To appeal, reply to our email or write to support@aceiiit.in.";
+
+function explainPausedAccess(res) {
+  const json = res.json.bind(res);
+  res.json = function (body) {
+    if (res.statusCode === 402 && body && body.code === "PAYMENT_REQUIRED") {
+      body = { ...body, error: ACCESS_PAUSED_MESSAGE, accessPaused: true };
+    }
+    return json(body);
+  };
+}
 
 /**
  * Authenticates the session cookie against the *current* user record on every request.
@@ -58,6 +72,13 @@ async function requireAuth(req, res, next) {
     ) {
       return res.status(401).json({ error: "Unauthorized" });
     }
+    if (!sessionIsActive(user, payload.sid)) {
+      // This device was signed out because the account signed in on more devices than allowed.
+      return res.status(401).json({
+        error: "You were signed out because this account signed in on another device.",
+        code: "SESSION_REPLACED",
+      });
+    }
     req.auth = {
       userId: String(user._id),
       role: user.role,
@@ -65,8 +86,11 @@ async function requireAuth(req, res, next) {
       isPaid: Boolean(user.isPaid),
       name: user.name,
       tv: Number(user.tokenVersion || 0),
+      sid: payload.sid ? String(payload.sid) : null,
       iat: payload.iat,
+      accessPaused: Boolean(user.accessRevocation && user.accessRevocation.at),
     };
+    if (req.auth.accessPaused) explainPausedAccess(res);
     touchUserPresence(user._id);
     return next();
   } catch (err) {

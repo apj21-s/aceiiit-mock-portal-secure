@@ -1,6 +1,7 @@
 const Attempt = require("../models/Attempt");
 const AttemptSession = require("../models/AttemptSession");
 const Bookmark = require("../models/Bookmark");
+const ContentGuardEvent = require("../models/ContentGuardEvent");
 const Entitlement = require("../models/Entitlement");
 const GoogleCalendarConnection = require("../models/GoogleCalendarConnection");
 const GoogleCalendarEvent = require("../models/GoogleCalendarEvent");
@@ -51,6 +52,7 @@ async function purgeUserCascade(user, actorUserId, { automatic = false } = {}) {
     MentorConversation.deleteMany({ userId }),
     MentorUsage.deleteMany({ userId }),
     QuestionReport.deleteMany({ userId }),
+    ContentGuardEvent.deleteMany({ userId }),
   ]);
   await User.deleteOne({ _id: userId });
   await logAuditEvent({

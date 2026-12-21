@@ -755,6 +755,7 @@ async function recordIntegrityEvents({ auth, sessionId, examToken, payload }) {
 }
 
 module.exports = {
+  optionPermutation,
   recordIntegrityEvents,
   MAX_STORED_EVENTS_PER_SESSION,
   sessionOptionCounts,

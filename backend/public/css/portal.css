@@ -11466,7 +11466,8 @@ body.exam-integrity-active textarea {
 }
 
 @media print {
-  body.exam-integrity-active * {
+  body.exam-integrity-active *,
+  body.exam-integrity-active #app {
     display: none !important;
   }
 
@@ -22901,3 +22902,125 @@ body[data-theme="dark"] .studio-to-top { background: #262321; border-color: rgba
 @media (prefers-reduced-motion: reduce) {
   .studio-to-top { transition: none; transform: none; }
 }
+
+/* =====================================================================
+   Paid-content protection (js/contentGuard.js, docs/CONTENT_PROTECTION.md)
+   Question-wise review and bookmarks: owner watermark, no select/copy,
+   no printing of the page (bookmark print sheets stay, stamped).
+   ===================================================================== */
+.cg-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  pointer-events: none;
+  opacity: 0;
+}
+.cg-watermark.is-visible { opacity: 1; }
+.cg-watermark-layer {
+  position: absolute;
+  inset: 0;
+  background-repeat: repeat;
+  pointer-events: none;
+}
+.cg-watermark-big { opacity: 0.11; background-size: 460px 260px; }
+.cg-watermark-micro { opacity: 0.028; background-size: 120px 44px; }
+body[data-theme="dark"] .cg-watermark-big { opacity: 0.16; filter: invert(1); }
+body[data-theme="dark"] .cg-watermark-micro { opacity: 0.05; filter: invert(1); }
+
+.cg-protected:not(.cg-exempt),
+.cg-protected:not(.cg-exempt) * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.cg-protected:not(.cg-exempt) img { -webkit-user-drag: none; }
+.cg-protected input,
+.cg-protected textarea,
+.cg-protected select,
+.cg-protected [contenteditable="true"],
+.cg-protected [data-cg-allow],
+.cg-protected [data-cg-allow] * {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cg-print-stamp {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.14;
+  z-index: 2;
+  overflow: hidden;
+}
+.cg-print-stamp svg { display: block; width: 100%; height: 100%; }
+.bmx-print-doc { position: relative; }
+.cg-print-footer {
+  margin: 18px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.15);
+  font-size: 9pt;
+  color: #555;
+}
+
+.cg-signed-out-notice {
+  margin: -14px 0 22px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+  color: var(--ink, #1f1a16);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+@media print {
+  /* #app is listed on its own: a global "#app { display: flex !important }" outranks "> *". */
+  body.content-guard-active:not(.bmx-printing) > *,
+  body.content-guard-active:not(.bmx-printing) #app { display: none !important; }
+  body.content-guard-active:not(.bmx-printing)::after {
+    content: "Printing is turned off for AceIIIT paid solutions. Use the review page in the portal, or save questions to Bookmarks to print a personal revision sheet.";
+    display: block;
+    padding: 40mm 20mm;
+    font: 600 14pt/1.5 Arial, Helvetica, sans-serif;
+    color: #000 !important;
+    text-align: center;
+  }
+  /* Bookmark print sheets: the stamp repeats on every printed page. */
+  body.bmx-printing .cg-print-stamp {
+    display: block !important;
+    position: fixed;
+    inset: 0;
+    opacity: 0.12;
+  }
+}
+
+/* Studio → Content protection */
+.cg-admin h3 { margin: 0 0 6px; }
+.cg-admin-lookup { display: flex; gap: 8px; align-items: center; margin: 10px 0; max-width: 420px; }
+.cg-admin-lookup input { text-transform: uppercase; letter-spacing: 0.08em; }
+.cg-admin-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.cg-admin-user p { margin: 4px 0; }
+.cg-admin-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.86rem; }
+.cg-admin-table th,
+.cg-admin-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.08)); vertical-align: top; }
+.cg-admin-lookup .button { white-space: nowrap; }
+.cg-admin-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cg-admin-actions .button { white-space: nowrap; }
+.cg-danger { color: #b42318 !important; border-color: rgba(180, 35, 24, 0.35) !important; }
+.cg-revoked-badge { font-size: 0.75rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(180, 35, 24, 0.1); color: #b42318; white-space: nowrap; }
+
+/* Content protection: paid access paused from Studio (shown to the student on every page). */
+.access-paused-banner {
+  margin: 12px auto 0;
+  max-width: 1100px;
+  padding: 12px 16px;
+  border: 1px solid rgba(180, 35, 24, 0.35);
+  border-left: 4px solid #b42318;
+  border-radius: 8px;
+  background: rgba(180, 35, 24, 0.07);
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.access-paused-banner a { color: #b42318; font-weight: 600; }
+@media print { .access-paused-banner { display: none !important; } }

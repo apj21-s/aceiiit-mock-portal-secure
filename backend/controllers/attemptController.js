@@ -7,6 +7,7 @@ const { canAccessPaperContent } = require("../services/entitlementService");
 const { getRankFor, getRanksForAttempts } = require("../services/rankService");
 const { getTestRuntimeSnapshot } = require("../services/testDataService");
 const { heldResults } = require("../services/liveEventService");
+const { guardConfig, shapeReviewItems, meterReviewPage, ReviewLimitError } = require("../services/contentGuardService");
 const {
   sessionView,
   startSession,
@@ -24,8 +25,28 @@ const EXAM_TOKEN_HEADER = "X-Exam-Token";
 
 const analysisQuestionsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  limit: z.coerce.number().int().min(1).max(50).default(12),
 });
+
+/**
+ * Review paging. Larger `limit` values are clamped (not rejected) to REVIEW_PAGE_MAX so old
+ * clients keep working while one request can't pull a whole paper with solutions.
+ */
+function reviewPaging(query) {
+  const { page, limit } = analysisQuestionsQuerySchema.parse(query || {});
+  return { page, limit: Math.min(limit, guardConfig().reviewPageMax) };
+}
+
+/** One page of question-wise review, shaped for this student and counted toward the daily cap. */
+async function reviewPage(req, attempt, page, limit) {
+  const { items, pagination } = paginate(Array.isArray(attempt.questionReview) ? attempt.questionReview : [], page, limit);
+  await meterReviewPage(req.auth, attempt, items.length);
+  return { items: await shapeReviewItems(attempt, items), pagination };
+}
+
+function reviewLimitResponse(res, err) {
+  return res.status(429).json({ error: err.message, code: err.code });
+}
 
 const ATTEMPT_SUMMARY_FIELDS =
   "testId sessionId attemptNumber score accuracy correctCount wrongCount skippedCount unattemptedCount timeTakenSeconds totalTime submittedAt sectionScores analysis userRole isPractice invalidatedAt submittedReason";
@@ -338,7 +359,7 @@ async function getResult(req, res, next) {
       return res.status(400).json({ error: "Invalid result id" });
     }
     const includeReview = String(req.query.includeReview || "").trim() === "1";
-    const { page, limit } = analysisQuestionsQuerySchema.parse(req.query || {});
+    const { page, limit } = reviewPaging(req.query);
     const attempt = await Attempt.findOne(ownedQuery(req))
       .select(includeReview ? `${ATTEMPT_SUMMARY_FIELDS} questionReview` : ATTEMPT_SUMMARY_FIELDS)
       .lean();
@@ -350,12 +371,13 @@ async function getResult(req, res, next) {
     payload.attempt.maxScore = await maxScoreFor(attempt);
     if (includeReview) {
       if (!(await reviewAllowed(req, attempt))) return res.status(402).json(REVIEW_LOCKED);
-      const { items, pagination } = paginate(Array.isArray(attempt.questionReview) ? attempt.questionReview : [], page, limit);
+      const { items, pagination } = await reviewPage(req, attempt, page, limit);
       payload.questions = items;
       payload.pagination = pagination;
     }
     res.json(payload);
   } catch (err) {
+    if (err instanceof ReviewLimitError) return reviewLimitResponse(res, err);
     next(err);
   }
 }
@@ -447,17 +469,18 @@ async function getAnalysisQuestions(req, res, next) {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ error: "Invalid analysis id" });
     }
-    const { page, limit } = analysisQuestionsQuerySchema.parse(req.query || {});
-    const attempt = await Attempt.findOne(ownedQuery(req)).select("questionReview testId").lean();
+    const { page, limit } = reviewPaging(req.query);
+    const attempt = await Attempt.findOne(ownedQuery(req)).select("questionReview testId sessionId").lean();
     if (!attempt) {
       return res.status(404).json({ error: "Analysis not found" });
     }
     const held = await heldFor(req, attempt);
     if (held) return res.status(403).json(RESULTS_HELD(held));
     if (!(await reviewAllowed(req, attempt))) return res.status(402).json(REVIEW_LOCKED);
-    const { items, pagination } = paginate(Array.isArray(attempt.questionReview) ? attempt.questionReview : [], page, limit);
+    const { items, pagination } = await reviewPage(req, attempt, page, limit);
     return res.json({ questions: items, pagination });
   } catch (err) {
+    if (err instanceof ReviewLimitError) return reviewLimitResponse(res, err);
     next(err);
   }
 }
