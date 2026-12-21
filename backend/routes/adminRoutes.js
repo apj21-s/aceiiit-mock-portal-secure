@@ -115,6 +115,8 @@ router.post("/users/:id/revoke-sessions", requireAuth, requireAdmin, admin.revok
 // Paid-content protection (docs/CONTENT_PROTECTION.md): watermark code lookup + watch list.
 router.get("/content-guard/lookup", requireAuth, requireAdmin, readLimiter(), contentGuard.getLookup);
 router.get("/content-guard/watch-list", requireAuth, requireAdmin, readLimiter(), contentGuard.getWatchList);
+router.post("/content-guard/users/:id/revoke-access", requireAuth, requireAdmin, contentGuard.postRevoke);
+router.post("/content-guard/users/:id/restore-access", requireAuth, requireAdmin, contentGuard.postRestore);
 router.post("/users/:id/verify-payment", requireAuth, requireAdmin, audit("USER_ACCESS_GRANTED", "User"), admin.verifyUserPayment);
 router.post("/users/:id/revoke-payment", requireAuth, requireAdmin, audit("USER_ACCESS_REVOKED", "User"), admin.revokeUserPayment);
 

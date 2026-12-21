@@ -23004,3 +23004,7 @@ body[data-theme="dark"] .cg-watermark-micro { opacity: 0.05; filter: invert(1); 
 .cg-admin-table th,
 .cg-admin-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line, rgba(0, 0, 0, 0.08)); vertical-align: top; }
 .cg-admin-lookup .button { white-space: nowrap; }
+.cg-admin-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cg-admin-actions .button { white-space: nowrap; }
+.cg-danger { color: #b42318 !important; border-color: rgba(180, 35, 24, 0.35) !important; }
+.cg-revoked-badge { font-size: 0.75rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(180, 35, 24, 0.1); color: #b42318; white-space: nowrap; }

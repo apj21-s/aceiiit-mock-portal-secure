@@ -242,3 +242,58 @@ describe("watermark context, code lookup, signals, watch list", () => {
     expect(row.reasons.join(" ")).toMatch(/print attempt/);
   });
 });
+
+describe("revoke and restore paid access", () => {
+  const Season = require("../../models/Season");
+  const Entitlement = require("../../models/Entitlement");
+  const PaymentRecord = require("../../models/PaymentRecord");
+  const AuditLog = require("../../models/AuditLog");
+  const { grantEntitlementFor } = require("../helpers/fixtures");
+
+  test("revoke locks paid review; restore brings back exactly what was revoked", async () => {
+    const student = await createUser({ email: "paid@test.local" });
+    await createUser({ email: "admin@test.local", role: "admin" });
+    const test = await createTest({ isFree: false, questions: await createQuestions() });
+    const old = await Season.create({ name: "UGEE 2025", year: 2025, status: "archived" });
+    await grantEntitlementFor(student, test.seasonId);
+    await grantEntitlementFor(student, old._id);
+    // Revoked earlier for an unrelated reason (e.g. a refund): restore must not bring it back.
+    const refunded = await Season.create({ name: "UGEE 2024", year: 2024, status: "archived" });
+    await grantEntitlementFor(student, refunded._id, "revoked");
+    await PaymentRecord.create({ email: student.email, normalizedEmail: student.email, status: "verified", source: "admin", seasonId: test.seasonId });
+
+    const client = await loginClient(app, "paid@test.local");
+    const attemptId = await takeTest(client, test, "guard-revoke-0001");
+    expect((await client.get(`/api/result/${attemptId}?includeReview=1`)).status).toBe(200);
+
+    const admin = await loginClient(app, "admin@test.local");
+    expect((await client.post(`/api/admin/content-guard/users/${student._id}/revoke-access`, { reason: "leak" })).status).toBe(403);
+    expect((await admin.post(`/api/admin/content-guard/users/${student._id}/revoke-access`, { reason: "" })).status).toBe(400);
+    const revoked = await admin.post(`/api/admin/content-guard/users/${student._id}/revoke-access`, { reason: "Telegram leak 21 Dec" });
+    expect(revoked.status).toBe(200);
+    expect(revoked.body.revoked).toEqual({ entitlements: 2, payments: 1 });
+
+    // Still signed in, score visible, review locked.
+    expect((await client.get(`/api/result/${attemptId}`)).status).toBe(200);
+    expect((await client.get(`/api/result/${attemptId}?includeReview=1`)).status).toBe(402);
+    const look = await admin.get(`/api/admin/content-guard/lookup?code=${(await client.get("/api/content-guard/context")).body.code}`);
+    expect(look.body.user.accessRevoked.reason).toBe("Telegram leak 21 Dec");
+
+    const restored = await admin.post(`/api/admin/content-guard/users/${student._id}/restore-access`);
+    expect(restored.status).toBe(200);
+    expect(restored.body.restored).toEqual({ entitlements: 2, payments: 1 });
+    expect((await client.get(`/api/result/${attemptId}?includeReview=1`)).status).toBe(200);
+    expect(await Entitlement.countDocuments({ userId: student._id, status: "active" })).toBe(2);
+    expect((await Entitlement.findOne({ seasonId: refunded._id }).lean()).status).toBe("revoked");
+    expect((await PaymentRecord.findOne({}).lean()).status).toBe("verified");
+    expect((await admin.post(`/api/admin/content-guard/users/${student._id}/restore-access`)).status).toBe(409);
+    expect(await AuditLog.countDocuments({ entityId: String(student._id), action: { $in: ["USER_ACCESS_REVOKED", "USER_ACCESS_GRANTED"] } })).toBe(2);
+  });
+
+  test("admin accounts can't be revoked here", async () => {
+    const other = await createUser({ email: "admin2@test.local", role: "admin" });
+    await createUser({ email: "admin@test.local", role: "admin" });
+    const admin = await loginClient(app, "admin@test.local");
+    expect((await admin.post(`/api/admin/content-guard/users/${other._id}/revoke-access`, { reason: "test" })).status).toBe(409);
+  });
+});

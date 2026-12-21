@@ -2544,6 +2544,15 @@
       '</div>';
   }
 
+  /** Revoke / restore controls for one student (watch list row or lookup card). */
+  function cgAccessControlsHtml(userId, revoked) {
+    if (revoked) {
+      return '<span class="cg-revoked-badge" title="' + escapeAttribute(revoked.reason || "") + '">Access revoked ' + escapeHtml(formatDateOnly(revoked.at)) + '</span>' +
+        '<button type="button" class="button button-secondary button-compact" data-cg-restore="' + escapeAttribute(userId) + '">Restore access</button>';
+    }
+    return '<button type="button" class="button button-secondary button-compact cg-danger" data-cg-revoke-access="' + escapeAttribute(userId) + '">Revoke access</button>';
+  }
+
   function cgSignalLabel(type) {
     return String(type || "").replace(/_/g, " ");
   }
@@ -2562,7 +2571,11 @@
       '<p><strong>' + escapeHtml(u.name || "(no name)") + '</strong> · ' + escapeHtml(u.email) + ' · ' + (u.isPaid ? 'Paid' : 'Free') + ' · ' + escapeHtml(u.status || "") + '</p>' +
       '<p class="helper-text">Code ' + escapeHtml(data.code) + ' · joined ' + escapeHtml(formatDateOnly(u.createdAt)) + (u.lastSeenAt ? ' · last seen ' + escapeHtml(formatDateTime(u.lastSeenAt)) : '') + '</p>' +
       '<p class="helper-text">Signed-in devices: ' + (u.devices.length ? u.devices.map(function (d) { return escapeHtml(d.label || "Unknown") + ' (' + escapeHtml(formatDateOnly(d.createdAt)) + ')'; }).join(", ") : 'none') + '</p>' +
+      (u.accessRevoked && u.accessRevoked.reason ? '<p class="helper-text">Revoked because: ' + escapeHtml(u.accessRevoked.reason) + '</p>' : '') +
+      '<div class="cg-admin-actions">' +
       '<button type="button" class="button button-secondary button-compact" data-cg-revoke="' + escapeAttribute(u.id) + '">Sign out all devices</button>' +
+      (u.role === "admin" ? '' : cgAccessControlsHtml(u.id, u.accessRevoked)) +
+      '</div>' +
       (data.recent.length
         ? '<table class="cg-admin-table"><thead><tr><th>Day</th><th>Signal</th><th>Count</th><th>Detail</th></tr></thead><tbody>' +
           data.recent.map(function (r) {
@@ -2588,7 +2601,10 @@
           '<td>' + escapeHtml(u.name || "") + '<br><span class="helper-text">' + escapeHtml(u.email || "") + (u.watermarkCode ? ' · ' + escapeHtml(u.watermarkCode) : '') + '</span></td>' +
           '<td>' + escapeHtml(u.reasons.join(", ")) + '</td>' +
           '<td>' + escapeHtml(String(u.activeDevices)) + ' now · ' + escapeHtml(String(u.browsers30d)) + ' in 30d</td>' +
-          '<td><button type="button" class="button button-secondary button-compact" data-cg-revoke="' + escapeAttribute(u.userId) + '">Sign out all</button></td></tr>';
+          '<td><div class="cg-admin-actions">' +
+          '<button type="button" class="button button-secondary button-compact" data-cg-revoke="' + escapeAttribute(u.userId) + '">Sign out all</button>' +
+          cgAccessControlsHtml(u.userId, u.accessRevoked) +
+          '</div></td></tr>';
       }).join("") + '</tbody></table>';
   }
 
@@ -2648,16 +2664,59 @@
       if (el) el.innerHTML = '<p class="helper-text" aria-busy="true">Loading…</p>';
       loadProtectionWatchList();
     });
+    function refreshAfterAccessChange() {
+      loadProtectionWatchList();
+      if (protectionAdmin.lookup && protectionAdmin.code) {
+        Promise.resolve(store.adminContentGuardLookup(protectionAdmin.code)).then(function (data) {
+          protectionAdmin.lookup = data;
+          renderProtectionLookup();
+        }).catch(function () { });
+      }
+    }
     root.addEventListener("click", function (event) {
+      var revokeAccessBtn = event.target.closest && event.target.closest("[data-cg-revoke-access]");
+      if (revokeAccessBtn) {
+        var revokeId = revokeAccessBtn.getAttribute("data-cg-revoke-access");
+        uiPrompt("They can still sign in and see their scores and free tests. Paid mocks, paid practice and question review stay locked until you restore access. No email is sent.", {
+          title: "Revoke paid access?",
+          inputLabel: "Reason (kept in the audit log)",
+          placeholder: "e.g. Review screenshots shared on Telegram, 21 Dec",
+          confirmLabel: "Revoke access",
+          destructive: true,
+        }).then(function (reason) {
+          if (reason === null || reason === undefined) return;
+          revokeAccessBtn.disabled = true;
+          return Promise.resolve(store.adminRevokeContentAccess(revokeId, String(reason).trim())).then(refreshAfterAccessChange);
+        }).catch(function (err) {
+          revokeAccessBtn.disabled = false;
+          uiAlert(err && err.message ? err.message : "Could not revoke access.", { tone: "error" });
+        });
+        return;
+      }
+      var restoreBtn = event.target.closest && event.target.closest("[data-cg-restore]");
+      if (restoreBtn) {
+        var restoreId = restoreBtn.getAttribute("data-cg-restore");
+        uiConfirm("Exactly the access that was revoked here comes back. No email is sent.", { title: "Restore paid access?", confirmLabel: "Restore access" }).then(function (ok) {
+          if (!ok) return;
+          restoreBtn.disabled = true;
+          return Promise.resolve(store.adminRestoreContentAccess(restoreId)).then(refreshAfterAccessChange);
+        }).catch(function (err) {
+          restoreBtn.disabled = false;
+          uiAlert(err && err.message ? err.message : "Could not restore access.", { tone: "error" });
+        });
+        return;
+      }
       var button = event.target.closest && event.target.closest("[data-cg-revoke]");
       if (!button) return;
-      if (!window.confirm("Sign this student out on every device? They can sign in again with their password.")) return;
-      button.disabled = true;
-      Promise.resolve(store.adminRevokeUserSessions(button.getAttribute("data-cg-revoke"))).then(function () {
-        button.textContent = "Signed out";
+      uiConfirm("They can sign in again with their password.", { title: "Sign this student out on every device?", confirmLabel: "Sign out" }).then(function (ok) {
+        if (!ok) return;
+        button.disabled = true;
+        return Promise.resolve(store.adminRevokeUserSessions(button.getAttribute("data-cg-revoke"))).then(function () {
+          button.textContent = "Signed out";
+        });
       }).catch(function (err) {
         button.disabled = false;
-        window.alert(err && err.message ? err.message : "Could not sign out.");
+        uiAlert(err && err.message ? err.message : "Could not sign out.", { tone: "error" });
       });
     });
   }
@@ -12345,6 +12404,14 @@
     }, 400);
   }
 
+  /**
+   * True while the student reads the question-wise review of this attempt. Returning to the tab
+   * then leaves the page alone: a refresh would rebuild it and lose their place.
+   */
+  function reviewOpenOn(attemptId) {
+    return Boolean(runtime.openReview && attemptId && runtime.openReview.attemptId === decodeURIComponent(String(attemptId)));
+  }
+
   function syncAndRenderCurrentRoute(options) {
     var currentView = routeParts()[0] || "";
     var settings = options || {};
@@ -14523,9 +14590,12 @@
       // The page was re-rendered with the review open: load the same pages again.
       var reopenPages = runtime.openReview && runtime.openReview.attemptId === String(attempt.id) ? runtime.openReview.pages : 0;
       if (reopenPages) {
+        var returnTo = Number(runtime.openReview.scrollY) || 0;
         (function reopen(n) {
           loadPage(n === 1).then(function (hasMore) {
-            if (hasMore && n < reopenPages) reopen(n + 1);
+            if (hasMore && n < reopenPages) return reopen(n + 1);
+            // Back to where the student was reading (after the pages and maths have laid out).
+            if (returnTo) window.requestAnimationFrame(function () { window.scrollTo(0, returnTo); });
           });
         })(1);
       }
@@ -22104,6 +22174,7 @@
     syncMentorWithRoute(view, parts, user);
     if (window.AceIIIT.contentGuard) window.AceIIIT.contentGuard.onRoute(view, parts, user);
     if (view !== "results") runtime.openReview = null;
+    else if (runtime.openReview && reviewOpenOn(parts[1])) runtime.openReview.scrollY = window.scrollY;
     scheduleWhatsNew(view, user);
     // Pages with the main nav put the phone tab bar back (renderPrimaryNav); others have none.
     document.body.classList.remove("has-tabbar");
@@ -22263,6 +22334,7 @@
     if (view === "admin" && hasPendingQuestionUploadState()) {
       return;
     }
+    if (view === "results" && reviewOpenOn(parts[1])) return;
     if (view === "dashboard" || view === "results" || view === "") {
       syncAndRenderCurrentRoute({ silent: true });
     }
@@ -22286,6 +22358,7 @@
       if (view === "admin" && hasPendingQuestionUploadState()) {
         return;
       }
+      if (view === "results" && reviewOpenOn(parts[1])) return;
       if (view === "dashboard" || view === "results" || view === "") {
         syncAndRenderCurrentRoute({ silent: true });
       }

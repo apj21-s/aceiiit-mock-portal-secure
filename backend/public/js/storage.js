@@ -2065,6 +2065,14 @@
     return api("/api/admin/content-guard/watch-list?days=" + encodeURIComponent(String(days || 7)), { method: "GET" });
   }
 
+  function adminRevokeContentAccess(userId, reason) {
+    return api("/api/admin/content-guard/users/" + encodeURIComponent(String(userId || "")) + "/revoke-access", { method: "POST", body: JSON.stringify({ reason: reason }) });
+  }
+
+  function adminRestoreContentAccess(userId) {
+    return api("/api/admin/content-guard/users/" + encodeURIComponent(String(userId || "")) + "/restore-access", { method: "POST", body: "{}" });
+  }
+
   function adminRevokeUserSessions(userId) {
     return api("/api/admin/users/" + encodeURIComponent(String(userId || "")) + "/revoke-sessions", { method: "POST", body: "{}" });
   }
@@ -3668,6 +3676,8 @@
     adminContentGuardLookup: adminContentGuardLookup,
     adminContentGuardWatchList: adminContentGuardWatchList,
     adminRevokeUserSessions: adminRevokeUserSessions,
+    adminRevokeContentAccess: adminRevokeContentAccess,
+    adminRestoreContentAccess: adminRestoreContentAccess,
     postContentGuardEvents: postContentGuardEvents,
     takeSignedOutReason: takeSignedOutReason,
     exportData: exportData,

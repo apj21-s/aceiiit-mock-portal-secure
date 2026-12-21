@@ -225,6 +225,21 @@ const PASSWORD = "Passw0rd!long";
     await sleep(5000);
     const early = await page.evaluate(() => ({ cards: document.querySelectorAll(".analysis-review-card").length, mark: Boolean(document.getElementById("cg-watermark")) }));
     check(early.cards > 0 && early.mark, `an early click keeps the review open through the page's re-render (${JSON.stringify(early)})`);
+    // ---- Coming back to the tab keeps the student's place in the review ----
+    await sleep(1500);
+    await page.evaluate(() => document.querySelectorAll(".analysis-review-card")[3].scrollIntoView());
+    await sleep(400);
+    const before = await page.evaluate(() => { window.__appChild = document.getElementById("app").firstElementChild; return Math.round(window.scrollY); });
+    await page.evaluate(() => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("visibilitychange")); });
+    await sleep(2500);
+    const back = await page.evaluate(() => ({ y: Math.round(window.scrollY), same: document.getElementById("app").firstElementChild === window.__appChild, cards: document.querySelectorAll(".analysis-review-card").length }));
+    check(back.same && back.cards > 0 && Math.abs(back.y - before) < 5, `returning to the tab doesn't redraw the review or move the page (${before} -> ${JSON.stringify(back)})`);
+    // Any other redraw (e.g. the name changed in another tab) reopens the review at the same place.
+    await page.evaluate(() => window.dispatchEvent(new Event("aceiiit:session-user")));
+    await sleep(3000);
+    const redrawn = await page.evaluate(() => ({ y: Math.round(window.scrollY), cards: document.querySelectorAll(".analysis-review-card").length, mark: Boolean(document.getElementById("cg-watermark")) }));
+    check(redrawn.cards > 0 && redrawn.mark && Math.abs(redrawn.y - before) < 60, `a redraw reopens the review where the student was (${before} -> ${JSON.stringify(redrawn)})`);
+
     await page.goto(`${BASE}/#/dashboard`, { waitUntil: "networkidle2" });
     await sleep(500);
 
@@ -266,7 +281,8 @@ const PASSWORD = "Passw0rd!long";
     const admin = await newHermeticPage(adminCtx);
     await admin.setViewport({ width: 1366, height: 900 });
     admin.on("pageerror", (e) => pageErrors.push(e.stack || e.message));
-    answerDialogs(admin, null, () => {});
+    let adminDecide = null;
+    answerDialogs(admin, (info) => (adminDecide ? adminDecide(info) : "accept"), () => {});
     await login(admin, "admin@test.local");
     await admin.goto(`${BASE}/#/admin`, { waitUntil: "networkidle2" });
     await admin.waitForSelector(".js-studio-tab[data-tab='protection']", { timeout: 15000 });
@@ -274,7 +290,8 @@ const PASSWORD = "Passw0rd!long";
     await admin.waitForSelector("#cg-lookup-code", { timeout: 10000 });
     await admin.type("#cg-lookup-code", (code || "").toLowerCase().replace("-", " "));
     await sleep(1500); // let any Studio re-render land: the typed code must survive it
-    check((await admin.$eval("#cg-lookup-code", (el) => el.value)).replace(/\s/g, "").length === 8, "the typed code survives Studio re-renders");
+    const typedValue = await admin.$eval("#cg-lookup-code", (el) => el.value);
+    check(typedValue.replace(/\s/g, "").length === 8, `the typed code survives Studio re-renders ("${typedValue}" from "${code}")`);
     await admin.evaluate(() => document.querySelector("#cg-lookup-form button[type='submit']").click());
     await admin.waitForFunction(() => /riya@test\.local/.test((document.getElementById("cg-lookup-result") || {}).textContent || ""), { timeout: 8000 }).catch(() => null);
     const found = await admin.evaluate(() => (document.getElementById("cg-lookup-result") || {}).textContent || "");
@@ -282,6 +299,19 @@ const PASSWORD = "Passw0rd!long";
     await admin.waitForFunction(() => /riya@test\.local/.test((document.getElementById("cg-watch-list") || {}).textContent || ""), { timeout: 8000 }).catch(() => null);
     check(/riya@test\.local/.test(await admin.evaluate(() => document.getElementById("cg-watch-list").textContent)), "the student is on the watch list");
     await admin.screenshot({ path: path.join(SHOTS, "studio-protection.png") });
+
+    // ---- Revoke paid access from the lookup card, then restore it ----
+    adminDecide = (info) => (info.kind === "prompt" ? "Shared review screenshots (e2e)" : "accept");
+    await admin.evaluate(() => document.querySelector("#cg-lookup-result [data-cg-revoke-access]").click());
+    await admin.waitForSelector("#cg-lookup-result [data-cg-restore]", { timeout: 8000 }).catch(() => null);
+    const revokedCard = await admin.evaluate(() => (document.getElementById("cg-lookup-result") || {}).textContent || "");
+    check(/Access revoked/.test(revokedCard) && /Shared review screenshots/.test(revokedCard), "Revoke access asks for a reason and the card shows the student as revoked");
+    const locked = await page.evaluate(async (id) => (await fetch(`/api/result/${id}?includeReview=1`)).status, attemptId);
+    check(locked === 402, `the revoked student's question review is locked (${locked})`);
+    await admin.evaluate(() => document.querySelector("#cg-lookup-result [data-cg-restore]").click());
+    await admin.waitForSelector("#cg-lookup-result [data-cg-revoke-access]", { timeout: 8000 }).catch(() => null);
+    const unlocked = await page.evaluate(async (id) => (await fetch(`/api/result/${id}?includeReview=1`)).status, attemptId);
+    check(Boolean(await admin.$("#cg-lookup-result [data-cg-revoke-access]")) && unlocked === 200, `Restore access brings the review back (${unlocked})`);
 
     // ---- Device cap: a third sign-in signs the first browser out ----
     for (let i = 0; i < 2; i += 1) {

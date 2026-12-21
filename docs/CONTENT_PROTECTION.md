@@ -109,7 +109,17 @@ Bookmarks are unaffected: they rebuild their snapshot from server data in the or
 
 - **Find who leaked a screenshot:**
   1. Type the code from after "ID" in the watermark. Case and spaces don't matter.
-  2. You get the account, its signed-in devices, 30 days of signals, and a **Sign out all devices** button.
+  2. You get the account, its signed-in devices, 30 days of signals, and the actions below.
+- **Actions** (lookup card and each watch-list row):
+  - **Sign out all devices.**
+  - **Revoke access** (asks for a reason, kept in the audit log). It switches off every active paid entitlement and verified payment for the student, across all seasons. That's the same reach as Payments → Revoke, but it remembers exactly which records it switched off.
+    - The student can still sign in and see scores and free tests.
+    - Paid mocks, paid practice and question review answer `402`.
+    - No email is sent.
+    - The row then shows an **Access revoked** badge; hover it to see the reason.
+  - **Restore access** switches back on exactly those records, and nothing that was revoked another way (for example, a refund).
+  - Both actions are recorded as `USER_ACCESS_REVOKED` / `USER_ACCESS_GRANTED`.
+  - API: `POST /api/admin/content-guard/users/:id/revoke-access` with body `{ reason }`, and `POST …/restore-access`. Admin accounts can't be revoked.
 - **Watch list** (1, 7, 30 or 90 days): accounts scored by:
   - print, screenshot-key and tamper attempts
   - device-cap sign-outs
@@ -151,11 +161,18 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
    2. Failing that, match the option order of 3 or 4 questions against the attempts of that paper (shuffled papers only).
 3. **Look it up.** Go to Studio → Content protection, find the account and check its signals (print or screenshot attempts, many browsers, evictions).
 4. **Act, proportionally.**
-   1. **First case:** Sign out all devices, then email the student quoting the terms.
-   2. **Repeat or commercial resale:** suspend the account and revoke access (Studio → Payments / Users), as the terms allow.
-   3. Record the decision; admin actions are audited.
+   1. **First case:** Sign out all devices, then email the student quoting the terms. Give them a chance to respond.
+   2. **Confirmed sharing, or a repeat:** use **Revoke access** with a clear reason. **Restore access** undoes it exactly, for example after an appeal or a fixed-term penalty.
+   3. **Commercial resale:** revoke, and consider disabling the account. Get legal advice before any refund decision.
+   4. Record the decision; revoke and restore are audit-logged with the reason.
 5. **Take it down.** Report the post to the platform (Telegram, Drive and YouTube all have copyright reporting). Keep a copy of the evidence.
 6. **Reduce the damage.** For a widely leaked paper, swap questions from the bank before the next cohort takes it.
+
+### Reading experience safeguards
+
+- **Tab return:** the results page used to redraw itself whenever the tab regained focus. While the question review is open it now leaves the page alone, so the student keeps their place.
+- **Other redraws** (such as an early click while the page loads, or a name change in another tab): the review reopens the same pages and scrolls back to where the student was.
+- Both are covered by the e2e test.
 
 ## 6. Data and privacy
 

@@ -1,6 +1,15 @@
 const { z } = require("zod");
 
-const { guardContext, recordClientEvents, watchList, lookupCode, MAX_CLIENT_EVENTS } = require("../services/contentGuardService");
+const {
+  guardContext,
+  recordClientEvents,
+  watchList,
+  lookupCode,
+  revokeAccess,
+  restoreAccess,
+  AccessActionError,
+  MAX_CLIENT_EVENTS,
+} = require("../services/contentGuardService");
 const { fingerprintHash, clientIpOf } = require("../services/sessionService");
 const { CLIENT_EVENT_TYPES } = require("../models/ContentGuardEvent");
 
@@ -69,4 +78,28 @@ async function getLookup(req, res, next) {
   }
 }
 
-module.exports = { getContext, postEvents, getWatchList, getLookup };
+const revokeSchema = z.object({ reason: z.string().trim().min(3, "Give a short reason (it goes in the audit log).").max(300) });
+
+/** Admin: revoke a student's paid access (remembers what was switched off for Restore). */
+async function postRevoke(req, res, next) {
+  try {
+    const parsed = revokeSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message, code: "VALIDATION_FAILED" });
+    return res.json(await revokeAccess({ adminId: req.auth.userId, userId: req.params.id, reason: parsed.data.reason }));
+  } catch (err) {
+    if (err instanceof AccessActionError) return res.status(err.status).json({ error: err.message, code: err.code });
+    return next(err);
+  }
+}
+
+/** Admin: undo postRevoke exactly. */
+async function postRestore(req, res, next) {
+  try {
+    return res.json(await restoreAccess({ adminId: req.auth.userId, userId: req.params.id }));
+  } catch (err) {
+    if (err instanceof AccessActionError) return res.status(err.status).json({ error: err.message, code: err.code });
+    return next(err);
+  }
+}
+
+module.exports = { getContext, postEvents, getWatchList, getLookup, postRevoke, postRestore };

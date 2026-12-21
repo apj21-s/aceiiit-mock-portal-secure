@@ -2,6 +2,9 @@ const crypto = require("crypto");
 const mongoose = require("mongoose");
 
 const User = require("../models/User");
+const Entitlement = require("../models/Entitlement");
+const PaymentRecord = require("../models/PaymentRecord");
+const { logAuditEvent } = require("./auditLogService");
 const AttemptSession = require("../models/AttemptSession");
 const ContentGuardEvent = require("../models/ContentGuardEvent");
 const { CLIENT_EVENT_TYPES } = require("../models/ContentGuardEvent");
@@ -356,7 +359,7 @@ async function watchList({ days = 7, limit = 50 } = {}) {
   flagged.sort((a, b) => b.score - a.score);
   const top = flagged.slice(0, Math.max(1, Math.min(200, limit)));
   const users = await User.find({ _id: { $in: top.map((e) => e.userId) } })
-    .select("name email isPaid status watermarkCode activeSessions")
+    .select("name email isPaid status watermarkCode activeSessions accessRevocation")
     .lean();
   const userById = new Map(users.map((u) => [String(u._id), u]));
   return top.map((e) => {
@@ -368,6 +371,7 @@ async function watchList({ days = 7, limit = 50 } = {}) {
       status: u.status || "",
       watermarkCode: u.watermarkCode || "",
       activeDevices: Array.isArray(u.activeSessions) ? u.activeSessions.length : 0,
+      accessRevoked: revocationView(u.accessRevocation),
     });
   });
 }
@@ -377,7 +381,7 @@ async function lookupCode(code) {
   const normalized = normalizeCode(code);
   if (!normalized) return null;
   const user = await User.findOne({ watermarkCode: normalized })
-    .select("name email role isPaid status createdAt lastSeenAt watermarkCode activeSessions")
+    .select("name email role isPaid status createdAt lastSeenAt watermarkCode activeSessions accessRevocation")
     .lean();
   if (!user) return { code: normalized, user: null, recent: [] };
   const recent = await ContentGuardEvent.find({ userId: user._id, day: { $gte: istDaysAgo(29) } })
@@ -397,6 +401,7 @@ async function lookupCode(code) {
       createdAt: user.createdAt,
       lastSeenAt: user.lastSeenAt,
       devices: (user.activeSessions || []).map((s) => ({ label: s.label, createdAt: s.createdAt })),
+      accessRevoked: revocationView(user.accessRevocation),
     },
     recent: recent.map((r) => ({
       day: r.day,
@@ -410,7 +415,99 @@ async function lookupCode(code) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Revoke / restore paid access (Studio → Content protection)
+// ---------------------------------------------------------------------------
+class AccessActionError extends Error {
+  constructor(status, message, code) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function revocationView(rev) {
+  if (!rev || !rev.at) return null;
+  return { at: rev.at, reason: rev.reason || "" };
+}
+
+/**
+ * Revokes every active paid entitlement and verified payment for the student (all seasons), the
+ * same reach as Payments → Revoke, and remembers which records it switched off. The student can
+ * still sign in, see scores and free content; paid papers and question review answer 402.
+ */
+async function revokeAccess({ adminId, userId, reason }) {
+  const user = await User.findById(userId).select("email normalizedEmail role deletedAt accessRevocation");
+  if (!user || user.deletedAt) throw new AccessActionError(404, "User not found", "NOT_FOUND");
+  if (user.role === "admin") throw new AccessActionError(409, "Admin accounts can't be revoked here.", "ADMIN");
+  const email = user.normalizedEmail || String(user.email || "").toLowerCase();
+  const [ents, pays] = await Promise.all([
+    Entitlement.find({ normalizedEmail: email, status: "active" }).select("_id").lean(),
+    PaymentRecord.find({ normalizedEmail: email, status: "verified" }).select("_id").lean(),
+  ]);
+  const now = new Date();
+  const entitlementIds = ents.map((e) => e._id);
+  const paymentIds = pays.map((p) => p._id);
+  if (entitlementIds.length) await Entitlement.updateMany({ _id: { $in: entitlementIds } }, { $set: { status: "revoked", revokedAt: now } });
+  if (paymentIds.length) await PaymentRecord.updateMany({ _id: { $in: paymentIds } }, { $set: { status: "revoked", revokedAt: now } });
+  const previous = user.accessRevocation || {};
+  await User.updateOne(
+    { _id: user._id },
+    {
+      $set: {
+        isPaid: false,
+        accessRevocation: {
+          at: now,
+          by: adminId || null,
+          reason: String(reason || "").slice(0, 300),
+          // A second revoke (e.g. after a new purchase) adds to what the first one switched off.
+          entitlementIds: (previous.entitlementIds || []).concat(entitlementIds),
+          paymentIds: (previous.paymentIds || []).concat(paymentIds),
+        },
+      },
+    }
+  );
+  await logAuditEvent({
+    actorUserId: adminId || null,
+    action: "USER_ACCESS_REVOKED",
+    entityType: "User",
+    entityId: String(user._id),
+    metadata: { via: "content-protection", reason: String(reason || "").slice(0, 300), entitlements: entitlementIds.length, payments: paymentIds.length },
+  });
+  return { revoked: { entitlements: entitlementIds.length, payments: paymentIds.length }, accessRevocation: { at: now, reason: String(reason || "").slice(0, 300) } };
+}
+
+/** Switches back on exactly the records revokeAccess switched off. No emails are sent. */
+async function restoreAccess({ adminId, userId }) {
+  const user = await User.findById(userId).select("email normalizedEmail deletedAt accessRevocation");
+  if (!user || user.deletedAt) throw new AccessActionError(404, "User not found", "NOT_FOUND");
+  const rev = user.accessRevocation;
+  if (!rev || !rev.at) throw new AccessActionError(409, "This account's access wasn't revoked from Content protection.", "NOT_REVOKED");
+  const [ents, pays] = await Promise.all([
+    rev.entitlementIds && rev.entitlementIds.length
+      ? Entitlement.updateMany({ _id: { $in: rev.entitlementIds }, status: "revoked" }, { $set: { status: "active", revokedAt: null } })
+      : { modifiedCount: 0 },
+    rev.paymentIds && rev.paymentIds.length
+      ? PaymentRecord.updateMany({ _id: { $in: rev.paymentIds }, status: "revoked" }, { $set: { status: "verified", revokedAt: null } })
+      : { modifiedCount: 0 },
+  ]);
+  const { hasAnyActiveEntitlement } = require("./entitlementService");
+  const paid = await hasAnyActiveEntitlement(user.email);
+  await User.updateOne({ _id: user._id }, { $set: { isPaid: paid, accessRevocation: null } });
+  await logAuditEvent({
+    actorUserId: adminId || null,
+    action: "USER_ACCESS_GRANTED",
+    entityType: "User",
+    entityId: String(user._id),
+    metadata: { via: "content-protection restore", entitlements: ents.modifiedCount || 0, payments: pays.modifiedCount || 0 },
+  });
+  return { restored: { entitlements: ents.modifiedCount || 0, payments: pays.modifiedCount || 0 }, isPaid: paid };
+}
+
 module.exports = {
+  revokeAccess,
+  restoreAccess,
+  AccessActionError,
   guardConfig,
   istDay,
   normalizeCode,

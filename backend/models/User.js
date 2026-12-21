@@ -41,6 +41,19 @@ const userSchema = new mongoose.Schema(
     // Short code printed in the review-page watermark (services/contentGuardService.js).
     // Admins paste a code read off a leaked screenshot to find the account.
     watermarkCode: { type: String, default: undefined, unique: true, sparse: true },
+    // Paid access revoked from Studio → Content protection. Holds exactly what was switched off
+    // so "Restore access" can switch the same records back on (and nothing else).
+    accessRevocation: {
+      type: {
+        _id: false,
+        at: Date,
+        by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        reason: { type: String, maxlength: 300 },
+        entitlementIds: [mongoose.Schema.Types.ObjectId],
+        paymentIds: [mongoose.Schema.Types.ObjectId],
+      },
+      default: null,
+    },
     failedLoginCount: { type: Number, default: 0 },
     lockedUntil: { type: Date, default: null },
     // Self-service display-name changes (limits in utils/nameChange.js). nameHistory is kept
@@ -91,6 +104,7 @@ userSchema.set("toJSON", {
     delete ret.nameHistory;
     delete ret.activeSessions;
     delete ret.watermarkCode;
+    delete ret.accessRevocation;
     Object.assign(ret, nameChangeState(ret));
     return ret;
   },
