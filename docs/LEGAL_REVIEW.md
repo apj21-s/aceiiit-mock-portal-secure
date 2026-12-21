@@ -13,6 +13,9 @@ No `.js`, `.css` or backend code was changed. Every unknown fact is a highlighte
 
 ---
 
+
+> **Status (21 December 2026):** the owner chose short, plain pages for now. The live `terms.html` and `privacy.html` are the short versions: operator "AceIIIT, Hyderabad", contact support@aceiiit.in, not affiliated with IIIT Hyderabad, sharing paid content can remove access with an email appeal, Indian law with Hyderabad courts. The fuller drafts this review describes are in commit `acd8603`. Use them when the business grows or a lawyer reviews it. The under-18 items (section 3) apply from 13 May 2027.
+
 ## 1. Where the law stands on 21 December 2026
 
 | Law | Status today | What it means for us |
