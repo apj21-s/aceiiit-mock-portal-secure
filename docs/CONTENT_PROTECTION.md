@@ -155,6 +155,24 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
 - If students complain about being signed out, raise `MAX_ACTIVE_SESSIONS` to 3 before turning the cap off.
 - A full UGEE mock is about 90 questions. 1500 a day is about 16 complete reviews, far above normal study.
 
+### Deploying
+
+Production runs with `autoIndex` off, so the new indexes need one manual step after the first deploy:
+
+```bash
+cd backend
+node scripts/migrations/2026-10-sync-indexes.js            # dry run: lists what it will create
+node scripts/migrations/2026-10-sync-indexes.js --apply    # must report no FAILED lines
+```
+
+It creates three indexes:
+
+- `contentguardevents`: the unique daily counter index.
+- `contentguardevents`: the 180-day TTL index. Without it, signals are never deleted, which breaks the privacy page's promise.
+- `users.watermarkCode`: unique.
+
+The server logs a warning at boot while any of them are missing.
+
 ## 5. Leak response playbook
 
 1. **Collect the leak.** Save the screenshot, PDF or link, and note where it was found (group name, date).
