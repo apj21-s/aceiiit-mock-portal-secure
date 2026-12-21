@@ -1,5 +1,11 @@
 // Paid-content protection (docs/CONTENT_PROTECTION.md): device cap, review paging, daily
 // review cap, options in the student's exam order, watermark code lookup, browser signals.
+jest.mock("../../utils/mailService", () => ({
+  ...jest.requireActual("../../utils/mailService"),
+  sendAccessPausedEmail: jest.fn(async () => ({ provider: "test" })),
+  sendAccessRestoredEmail: jest.fn(async () => ({ provider: "test" })),
+}));
+const mailService = require("../../utils/mailService");
 const { createApp } = require("../../app");
 const Question = require("../../models/Question");
 const Test = require("../../models/Test");
@@ -272,16 +278,27 @@ describe("revoke and restore paid access", () => {
     const revoked = await admin.post(`/api/admin/content-guard/users/${student._id}/revoke-access`, { reason: "Telegram leak 21 Dec" });
     expect(revoked.status).toBe(200);
     expect(revoked.body.revoked).toEqual({ entitlements: 2, payments: 1 });
+    expect(revoked.body.emailed).toBe(true);
+    expect(mailService.sendAccessPausedEmail).toHaveBeenCalledWith("paid@test.local", expect.anything(), "Telegram leak 21 Dec");
 
     // Still signed in, score visible, review locked.
     expect((await client.get(`/api/result/${attemptId}`)).status).toBe(200);
-    expect((await client.get(`/api/result/${attemptId}?includeReview=1`)).status).toBe(402);
+    const locked = await client.get(`/api/result/${attemptId}?includeReview=1`);
+    expect(locked.status).toBe(402);
+    expect(locked.body.accessPaused).toBe(true);
+    expect(locked.body.error).toMatch(/paused after a content review.*support@aceiiit\.in/);
+    const me = await client.get("/api/auth/me");
+    expect(me.body.user.accessPaused).toBe(true);
+    expect(me.body.user.accessRevocation).toBeUndefined();
     const look = await admin.get(`/api/admin/content-guard/lookup?code=${(await client.get("/api/content-guard/context")).body.code}`);
     expect(look.body.user.accessRevoked.reason).toBe("Telegram leak 21 Dec");
 
     const restored = await admin.post(`/api/admin/content-guard/users/${student._id}/restore-access`);
     expect(restored.status).toBe(200);
     expect(restored.body.restored).toEqual({ entitlements: 2, payments: 1 });
+    expect(restored.body.emailed).toBe(true);
+    expect((await client.get("/api/auth/me")).body.user.accessPaused).toBe(false);
+    expect(mailService.sendAccessRestoredEmail).toHaveBeenCalledWith("paid@test.local", expect.anything());
     expect((await client.get(`/api/result/${attemptId}?includeReview=1`)).status).toBe(200);
     expect(await Entitlement.countDocuments({ userId: student._id, status: "active" })).toBe(2);
     expect((await Entitlement.findOne({ seasonId: refunded._id }).lean()).status).toBe("revoked");
@@ -298,6 +315,19 @@ describe("revoke and restore paid access", () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("NOTHING_TO_REVOKE");
     expect((await User.findById(free._id).lean()).accessRevocation).toBeNull();
+  });
+
+  test("a failed email never undoes the revoke; the admin is told", async () => {
+    mailService.sendAccessPausedEmail.mockRejectedValueOnce(new Error("provider down"));
+    const student = await createUser({ email: "paid3@test.local" });
+    await createUser({ email: "admin@test.local", role: "admin" });
+    const test = await createTest({ isFree: false, questions: await createQuestions() });
+    await grantEntitlementFor(student, test.seasonId);
+    const admin = await loginClient(app, "admin@test.local");
+    const res = await admin.post(`/api/admin/content-guard/users/${student._id}/revoke-access`, { reason: "leak" });
+    expect(res.status).toBe(200);
+    expect(res.body.emailed).toBe(false);
+    expect((await User.findById(student._id).lean()).accessRevocation.reason).toBe("leak");
   });
 
   test("admin accounts can't be revoked here", async () => {

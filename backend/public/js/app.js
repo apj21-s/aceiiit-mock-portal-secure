@@ -2664,7 +2664,10 @@
       if (el) el.innerHTML = '<p class="helper-text" aria-busy="true">Loading…</p>';
       loadProtectionWatchList();
     });
-    function refreshAfterAccessChange() {
+    function refreshAfterAccessChange(result) {
+      if (result && result.emailed === false) {
+        uiAlert("The change is saved, but the email to the student couldn't be sent. Please write to them from support@aceiiit.in.", { title: "Email not sent", tone: "warning" });
+      }
       loadProtectionWatchList();
       if (protectionAdmin.lookup && protectionAdmin.code) {
         Promise.resolve(store.adminContentGuardLookup(protectionAdmin.code)).then(function (data) {
@@ -2677,7 +2680,7 @@
       var revokeAccessBtn = event.target.closest && event.target.closest("[data-cg-revoke-access]");
       if (revokeAccessBtn) {
         var revokeId = revokeAccessBtn.getAttribute("data-cg-revoke-access");
-        uiPrompt("They can still sign in and see their scores and free tests. Paid mocks, paid practice and question review stay locked until you restore access. No email is sent.", {
+        uiPrompt("They can still sign in and see their scores and free tests. Paid mocks, paid practice and question review stay locked until you restore access. The student is emailed this reason and told they can appeal by replying.", {
           title: "Revoke paid access?",
           inputLabel: "Reason (kept in the audit log)",
           placeholder: "e.g. Review screenshots shared on Telegram, 21 Dec",
@@ -2696,7 +2699,7 @@
       var restoreBtn = event.target.closest && event.target.closest("[data-cg-restore]");
       if (restoreBtn) {
         var restoreId = restoreBtn.getAttribute("data-cg-restore");
-        uiConfirm("Exactly the access that was revoked here comes back. No email is sent.", { title: "Restore paid access?", confirmLabel: "Restore access" }).then(function (ok) {
+        uiConfirm("Exactly the access that was revoked here comes back, and the student is emailed that it's back.", { title: "Restore paid access?", confirmLabel: "Restore access" }).then(function (ok) {
           if (!ok) return;
           restoreBtn.disabled = true;
           return Promise.resolve(store.adminRestoreContentAccess(restoreId)).then(refreshAfterAccessChange);
@@ -5899,8 +5902,12 @@
     if (options.fluid) {
       shellClass += " is-fluid";
     }
+    var pausedHtml = shellUser && shellUser.accessPaused && shellUser.role !== "admin"
+      ? '<div class="access-paused-banner" role="status"><strong>Your paid access is paused</strong> after a content review. Scores and free tests stay open. To appeal, reply to our email or write to <a href="mailto:support@aceiiit.in">support@aceiiit.in</a>.</div>'
+      : "";
     return (
       '<main class="' + shellClass + '">' +
+      pausedHtml +
       content +
       footerHtml +
       supportChatHtml +
@@ -12534,11 +12541,15 @@
         '<div class="report-body">' +
         '<div class="report-card">' +
         '<p class="section-label">Paid test</p>' +
-        '<h1>Buy Test Series to unlock 🔒</h1>' +
-        '<p>This mock is part of the paid test series. Access unlocks automatically once your payment is verified. Use the same email address for checkout and for this portal.</p>' +
-        '<div class="button-row">' +
-        '<button class="button button-secondary" id="buy-series">Buy Test Series</button>' +
-        '</div>' +
+        (user && user.accessPaused
+          ? '<h1>Paid access paused</h1>' +
+            '<p>Your paid access is paused after a content review, so this mock is locked. To appeal, reply to our email or write to <a href="mailto:support@aceiiit.in">support@aceiiit.in</a>.</p>' +
+            '<div class="button-row"></div>'
+          : '<h1>Buy Test Series to unlock 🔒</h1>' +
+            '<p>This mock is part of the paid test series. Access unlocks automatically once your payment is verified. Use the same email address for checkout and for this portal.</p>' +
+            '<div class="button-row">' +
+            '<button class="button button-secondary" id="buy-series">Buy Test Series</button>' +
+            '</div>') +
         '</div>' +
         '</div>' +
         '</section>'
@@ -12546,7 +12557,8 @@
       document.getElementById("back-dashboard").addEventListener("click", function () {
         navigate("dashboard");
       });
-      document.getElementById("buy-series").addEventListener("click", function () {
+      var buySeriesBtn = document.getElementById("buy-series");
+      if (buySeriesBtn) buySeriesBtn.addEventListener("click", function () {
         openBuySeries();
       });
       return;

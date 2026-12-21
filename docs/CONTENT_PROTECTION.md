@@ -114,11 +114,12 @@ Bookmarks are unaffected: they rebuild their snapshot from server data in the or
   - **Sign out all devices.**
   - **Revoke access** (asks for a reason, kept in the audit log). It switches off every active paid entitlement and verified payment for the student, across all seasons. That's the same reach as Payments → Revoke, but it remembers exactly which records it switched off.
     - The student can still sign in and see scores and free tests.
-    - Paid mocks, paid practice and question review answer `402`.
-    - No email is sent.
+    - Paid mocks, paid practice and question review answer `402`, with the message "Your paid access is paused after a content review … write to support@aceiiit.in" (`accessPaused: true`) instead of "buy Test Series".
+    - Every page shows the student a red "paid access paused" banner, and locked mocks say "Paid access paused" with no Buy button.
+    - The student is emailed the reason and told to appeal by replying or writing to support@aceiiit.in. If the email fails, the action still stands and Studio says "Email not sent", so write to them by hand.
     - The row then shows an **Access revoked** badge; hover it to see the reason.
     - A student with no active paid access (for example, already revoked from Payments) can't be revoked here (`409 NOTHING_TO_REVOKE`). Otherwise Restore would have nothing to bring back.
-  - **Restore access** switches back on exactly those records, and nothing that was revoked another way (for example, a refund).
+  - **Restore access** switches back on exactly those records, and nothing that was revoked another way (for example, a refund). The student is emailed that access is back.
   - Both actions are recorded as `USER_ACCESS_REVOKED` / `USER_ACCESS_GRANTED`.
   - API: `POST /api/admin/content-guard/users/:id/revoke-access` with body `{ reason }`, and `POST …/restore-access`. Admin accounts can't be revoked.
 - **Watch list** (1, 7, 30 or 90 days): accounts scored by:
@@ -163,7 +164,7 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
 3. **Look it up.** Go to Studio → Content protection, find the account and check its signals (print or screenshot attempts, many browsers, evictions).
 4. **Act, proportionally.**
    1. **First case:** Sign out all devices, then email the student quoting the terms. Give them a chance to respond.
-   2. **Confirmed sharing, or a repeat:** use **Revoke access** with a clear reason. **Restore access** undoes it exactly, for example after an appeal or a fixed-term penalty.
+   2. **Confirmed sharing, or a repeat:** use **Revoke access** with a clear reason. The student sees the reason in the email, so write it for them. **Restore access** undoes it exactly, for example after an appeal (they reply to that email) or a fixed-term penalty.
    3. **Commercial resale:** revoke, and consider disabling the account. Get legal advice before any refund decision.
    4. Record the decision; revoke and restore are audit-logged with the reason.
 5. **Take it down.** Report the post to the platform (Telegram, Drive and YouTube all have copyright reporting). Keep a copy of the evidence.

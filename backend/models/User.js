@@ -104,6 +104,8 @@ userSchema.set("toJSON", {
     delete ret.nameHistory;
     delete ret.activeSessions;
     delete ret.watermarkCode;
+    // Only the fact that access is paused reaches the student; the reason and records stay here.
+    ret.accessPaused = Boolean(ret.accessRevocation && ret.accessRevocation.at);
     delete ret.accessRevocation;
     Object.assign(ret, nameChangeState(ret));
     return ret;

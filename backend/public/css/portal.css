@@ -23008,3 +23008,19 @@ body[data-theme="dark"] .cg-watermark-micro { opacity: 0.05; filter: invert(1); 
 .cg-admin-actions .button { white-space: nowrap; }
 .cg-danger { color: #b42318 !important; border-color: rgba(180, 35, 24, 0.35) !important; }
 .cg-revoked-badge { font-size: 0.75rem; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(180, 35, 24, 0.1); color: #b42318; white-space: nowrap; }
+
+/* Content protection: paid access paused from Studio (shown to the student on every page). */
+.access-paused-banner {
+  margin: 12px auto 0;
+  max-width: 1100px;
+  padding: 12px 16px;
+  border: 1px solid rgba(180, 35, 24, 0.35);
+  border-left: 4px solid #b42318;
+  border-radius: 8px;
+  background: rgba(180, 35, 24, 0.07);
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.access-paused-banner a { color: #b42318; font-weight: 600; }
+@media print { .access-paused-banner { display: none !important; } }

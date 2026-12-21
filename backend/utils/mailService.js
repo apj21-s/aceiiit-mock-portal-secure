@@ -218,6 +218,37 @@ async function sendPaymentConfirmationEmail(email, name) {
   });
 }
 
+/** Content protection: paid access removed after a review. `reason` is admin-written and escaped. */
+async function sendAccessPausedEmail(email, name, reason) {
+  return sendEmailThroughProviders({
+    to: [email],
+    subject: "Your ACE IIIT paid access has been paused",
+    html: layout(`
+      <p style="font-size: 16px; line-height: 1.5;">Dear ${escapeHtml(name || "Student")},</p>
+      <p style="font-size: 15px; line-height: 1.6;">We have paused the paid access on your ACE IIIT Mock Portal account. Our terms don't allow paid questions and solutions to be shared, and we found paid content from your account shared outside the portal.</p>
+      <div style="background: #fff4f4; border-left: 4px solid #b42318; padding: 16px; border-radius: 6px; margin: 20px 0;">
+        <strong style="color: #b42318;">Reason</strong>
+        <p style="margin: 8px 0 0 0; font-size: 14px;">${escapeHtml(reason || "Paid content shared outside the portal.")}</p>
+      </div>
+      <p style="font-size: 15px; line-height: 1.6;">You can still sign in and see your scores and the free tests. Paid mocks, paid practice and question review are locked.</p>
+      <p style="font-size: 15px; line-height: 1.6;"><strong>Think we got it wrong?</strong> Reply to this email or write to <a href="mailto:support@aceiiit.in">support@aceiiit.in</a>, and we'll review the decision.</p>
+      <p style="font-size: 12px; color: #888;">See the Terms of Service: ${escapeHtml(portalBaseUrl())}/terms.html</p>`),
+  });
+}
+
+/** Content protection: paid access given back (after an appeal or a review). */
+async function sendAccessRestoredEmail(email, name) {
+  return sendEmailThroughProviders({
+    to: [email],
+    subject: "Your ACE IIIT paid access is back",
+    html: layout(`
+      <p style="font-size: 16px; line-height: 1.5;">Dear ${escapeHtml(name || "Student")},</p>
+      <p style="font-size: 15px; line-height: 1.6;">We have restored the paid access on your ACE IIIT Mock Portal account. Paid mocks, practice and question review are open again.</p>
+      <p style="font-size: 15px; line-height: 1.6;">Please keep paid questions and solutions to yourself. Sharing them again may end your access.</p>
+      ${buttonHtml(portalBaseUrl(), "Open the portal", "#157347")}`),
+  });
+}
+
 /** Planned-mock reminder email. `details` are user-provided and are escaped here. */
 async function sendReminderEmail({ to, title, leadText, whenText, subjectFocus, notes, testLink, gCalUrl }) {
   return sendEmailThroughProviders({
@@ -317,4 +348,6 @@ module.exports = {
   sendActivationEmail,
   sendPasswordResetEmail,
   sendPaymentConfirmationEmail,
+  sendAccessPausedEmail,
+  sendAccessRestoredEmail,
 };
