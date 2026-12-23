@@ -25,18 +25,25 @@ function sendError(res, err, next) {
 }
 
 /** Who is reading. The course check runs only if the item turns out to be course content. */
+// These carry on by themselves after a short answer, so they only ever get one chunk. Apple's
+// player (also inside Chrome and Firefox on iPhone) rejects an answer shorter than it asked for.
+const TAKES_SHORT_ANSWERS = /\b(?:Chrome|Chromium|Firefox)\//;
+
 function viewerOf(req) {
   let answer = null;
   return {
+    exactRanges: !TAKES_SHORT_ANSWERS.test(req.get("user-agent") || ""),
     admin: req.auth.role === "admin",
     hasCourseAccess: () => (answer = answer || hasCourseAccess(req.auth)),
-    onRecording: async ({ id, bytes, size, durationMs }) => {
+    /** Before each chunk. `more`: a later chunk of an answer that's already being sent. */
+    onRecording: async ({ id, bytes, size, durationMs, signal, more }) => {
       // Browsers say what a request is for; a recording opened in a tab or fetched by a script
       // or a download extension doesn't say "video". Older browsers send nothing.
       const dest = req.get("sec-fetch-dest");
       if (dest && dest !== "video") throw new drive.DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
+      if (more && !(await hasCourseAccess(req.auth))) throw new drive.DriveError(403, "COURSE_ONLY", "Class recordings are for Class + Notes students.");
       await checkPlay(req.auth, id, String(req.query.play || ""));
-      return pace(req.auth, bytes, { size, durationMs });
+      return pace(req.auth, bytes, { size, durationMs, signal, patient: more });
     },
   };
 }
@@ -190,13 +197,19 @@ function contentDisposition(kind, name) {
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name || "file")}`;
 }
 
+const STREAM_IDLE_MS = 2 * 60 * 1000;
+
 /** Streams a file (Range-aware, so PDFs scroll); Google Docs/Sheets/Slides come as PDF. */
 async function fileContent(req, res, next) {
+  const gone = new AbortController();
+  res.on("close", () => gone.abort());
+  // A video player stops reading while it has enough buffered; the usual 15 s idle limit cut it off.
+  res.setTimeout(STREAM_IDLE_MS);
   try {
     const id = idSchema.parse(req.params.id);
     const download = String(req.query.download || "") === "1";
     const range = typeof req.headers.range === "string" && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
-    const file = await drive.openFile(id, { range, download, viewer: viewerOf(req) });
+    const file = await drive.openFile(id, { range, download, viewer: viewerOf(req), signal: gone.signal });
     if (file.stamp) {
       const pdf = await stampForStudent(file.stream, req.auth);
       res.setHeader("Content-Type", "application/pdf");
@@ -215,18 +228,18 @@ async function fileContent(req, res, next) {
     if (file.length) res.setHeader("Content-Length", String(file.length));
     if (file.contentRange) res.setHeader("Content-Range", file.contentRange);
     file.stream.on("error", (err) => {
-      logger.warn({ err: errorSummary(err) }, "drive stream failed");
+      // A student who lost access mid-answer is expected, like any refused request.
+      if (!gone.signal.aborted && !err.expose) logger.warn({ err: errorSummary(err) }, "drive stream failed");
       res.destroy(err);
     });
-    let sent = 0;
-    if (file.refund) file.stream.on("data", (chunk) => { sent += chunk.length; });
     // A seek cancels the old request; stop pulling that part of the file from Drive too.
     res.on("close", () => {
-      if (file.refund) file.refund(Number(file.length || 0) - sent);
-      if (!res.writableFinished && typeof file.stream.destroy === "function") file.stream.destroy();
+      if (res.writableFinished) return;
+      for (const stream of [file.stream, file.source]) if (typeof stream.destroy === "function") stream.destroy();
     });
     return file.stream.pipe(res);
   } catch (err) {
+    if (gone.signal.aborted) return undefined; // nobody is there to answer
     return sendError(res, err, next);
   }
 }

@@ -200,7 +200,7 @@ describe("watching", () => {
     expect(first.status).toBe(206);
     expect(first.headers["content-range"]).toBe(`bytes 0-${8 * MB - 1}/${20 * MB}`);
     expect(first.headers["cache-control"]).toBe("private, no-store");
-    const greedy = await range(buyer, `${content(lib.video.id, id)}&download=1`, `bytes=0-${20 * MB - 1}`);
+    const greedy = await range(buyer, `${content(lib.video.id, id)}&download=1`, `bytes=0-${20 * MB - 1}`).set("User-Agent", "Mozilla/5.0 Chrome/140.0.0.0 Safari/537.36");
     expect(greedy.headers["content-length"]).toBe(String(8 * MB));
     expect(greedy.headers["content-disposition"]).toMatch(/^inline/);
     const seek = await range(buyer, content(lib.video.id, id), `bytes=${19 * MB}-`);
@@ -246,6 +246,90 @@ describe("watching", () => {
     expect((await range(buyer, content(lib.video.id, await startPlay(buyer, lib.video.id)))).status).toBe(429);
     const signal = await ContentGuardEvent.findOne({ type: "recording_limited" }).lean();
     expect(signal).toMatchObject({ count: 2, detail: "faster than watching" });
+  }, 20000);
+
+  test("iPhones get exactly the range they ask for, still checked every chunk", async () => {
+    const lib = await library();
+    const buyer = await login("buyer@test.local");
+    const id = await startPlay(buyer, lib.video.id);
+    const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1";
+    const ask = (bytes) => range(buyer, content(lib.video.id, id), bytes).set("User-Agent", iphone);
+    const probe = await ask("bytes=0-1");
+    expect([probe.status, probe.headers["content-range"], probe.headers["content-length"]]).toEqual([206, `bytes 0-1/${20 * MB}`, "2"]);
+    const all = await ask(`bytes=0-${20 * MB - 1}`);
+    expect([all.status, all.headers["content-range"], all.headers["content-length"]]).toEqual([206, `bytes 0-${20 * MB - 1}/${20 * MB}`, String(20 * MB)]);
+    expect(all.body.length).toBe(20 * MB);
+    expect((await ask("bytes=0-")).headers["content-length"]).toBe(String(8 * MB)); // no exact length asked for
+
+    // Losing access part-way ends the answer at the next check. (Network buffers can take the first
+    // chunk before the change is saved, so that may be the check after the second one.)
+    const server = app.listen(0);
+    const cookie = buyer.agent.jar.getCookies({ domain: "127.0.0.1", path: "/", secure: true, script: false }).toValueString();
+    for (const [what, change] of [
+      ["access removed", { "courseAccess.manual": "blocked" }],
+      ["signed out", { tokenVersion: 9 }],
+      ["playing elsewhere", { "courseAccess.play.id": "someone-elses-play-id" }],
+    ]) {
+      const before = await User.findOne({ email: "buyer@test.local" }).lean();
+      const res = await realFetch(`http://127.0.0.1:${server.address().port}${content(lib.video.id, id)}`, { headers: { cookie, range: `bytes=0-${20 * MB - 1}`, "user-agent": iphone } });
+      await User.updateOne({ _id: before._id }, { $set: change });
+      let got = 0;
+      let cut = false;
+      try {
+        for await (const data of res.body) got += data.length;
+      } catch (_err) {
+        cut = true;
+      }
+      expect([what, res.status, cut, got > 0 && got <= 16 * MB]).toEqual([what, 206, true, true]);
+      await User.replaceOne({ _id: before._id }, before);
+    }
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    expect((await ask("bytes=0-1")).status).toBe(206);
+  }, 30000);
+
+  test("skipping around doesn't use up the allowance or leave Drive downloads open", async () => {
+    const lib = await library();
+    // The real Drive takes about a second to answer; a skip cancels the request before that.
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    let open = 0;
+    let started = 0;
+    drive.setDriveImplementation({
+      ...fake.impl,
+      files: (token) => {
+        const real = fake.impl.files(token);
+        return {
+          ...real,
+          get: async (args, opts) => {
+            if (args.alt !== "media") return real.get(args, opts);
+            started += 1;
+            await pause(60);
+            const res = await real.get(args, opts);
+            open += 1;
+            res.data.once("close", () => { open -= 1; });
+            return res;
+          },
+        };
+      },
+    });
+    // One listening server: supertest's own per-request servers stay open when a request is aborted.
+    const server = app.listen(0);
+    await createUser({ email: "buyer@test.local", name: "Student" });
+    const buyer = await loginClient(server, "buyer@test.local");
+    const id = await startPlay(buyer, lib.video.id);
+    for (let i = 0; i < 12; i += 1) {
+      const skipped = range(buyer, content(lib.video.id, id));
+      skipped.end(() => {});
+      const before = started;
+      for (let n = 0; n < 100 && started === before; n += 1) await pause(5);
+      skipped.abort();
+    }
+    await pause(300);
+    expect([started, open]).toEqual([12, 0]);
+    expect((await range(buyer, content(lib.video.id, id))).status).toBe(206);
+    expect(await ContentGuardEvent.countDocuments({ type: "recording_limited" })).toBe(0);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
   }, 20000);
 
   test("a daily limit on different recordings; ones already opened keep playing", async () => {

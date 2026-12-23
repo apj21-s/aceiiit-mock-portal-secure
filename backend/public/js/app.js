@@ -10917,6 +10917,7 @@
       protect();
       window.AceIIIT.recordingPlayer.mount(root, {
         id: decode(parts[3]),
+        userId: String((auth.getCurrentUser() || {}).id || ""),
         backHref: "#resources/class",
         onInfo: function (info) {
           var back = root.querySelector(".rp-back");
@@ -17359,6 +17360,15 @@
     return '<button type="button" class="drive-more" data-drive-menu="' + escapeAttribute(item.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + escapeAttribute("More actions for " + item.name) + '">' + DRIVE_ICON_MORE + '</button>';
   }
 
+  /** "42 min left" with a bar, or "Watched", for a class started on this browser. */
+  function buildWatchedHtml(file) {
+    var seen = window.AceIIIT.recordingPlayer.progress(String((auth.getCurrentUser() || {}).id || ""), file.id);
+    if (!seen || !seen.d || (!seen.done && !seen.t)) return "";
+    var percent = seen.done ? 100 : Math.max(2, Math.min(100, Math.round(seen.t / seen.d * 100)));
+    return '<span class="drive-watch"><span class="drive-watch-bar"><span style="width:' + percent + '%"></span></span>' +
+      (seen.done ? 'Watched' : Math.max(1, Math.ceil((seen.d - seen.t) / 60)) + ' min left') + '</span>';
+  }
+
   function buildDriveFileRow(file, admin, path) {
     var size = file.size ? formatBytes(file.size) : (file.googleType ? "Google " + file.googleType : "");
     var thumb = driveUi.view === "grid"
@@ -17376,6 +17386,7 @@
       (file.studentsCanOpen === false ? '<span class="drive-file-path is-warn">Students can\'t open this type. Upload it as MP4 or PDF.</span>' : '') +
       (file.publicLink ? '<span class="drive-file-path is-warn">Anyone with its Drive link can open this.</span>' : '') +
       (path ? '<span class="drive-file-path">' + escapeHtml(path.join(" › ")) + '</span>' : '') +
+      (course ? buildWatchedHtml(file) : '') +
       '</a>' +
       '<span class="drive-file-size">' + escapeHtml(size) + '</span>' +
       '<span class="drive-file-date">' + escapeHtml(driveDate(file.modifiedTime)) + '</span>' +

@@ -1,3 +1,4 @@
+const { Readable } = require("stream");
 const { google } = require("googleapis");
 
 const AppConfig = require("../models/AppConfig");
@@ -57,6 +58,18 @@ function oauthClient() {
   return new google.auth.OAuth2(clientId, clientSecret, redirectUri());
 }
 
+// One client per connected account. It keeps its access token (about an hour) and renews it by
+// itself; a new client per call asked Google for a token before every piece of a video.
+let signedInClient = null;
+function signedIn(refreshToken) {
+  if (!signedInClient || signedInClient.refreshToken !== refreshToken) {
+    const auth = oauthClient();
+    auth.setCredentials({ refresh_token: refreshToken });
+    signedInClient = { refreshToken, auth };
+  }
+  return signedInClient.auth;
+}
+
 /** The real Google calls. Every method takes the decrypted refresh token first. */
 const realImplementation = {
   authUrl(state) {
@@ -77,17 +90,16 @@ const realImplementation = {
     return { refreshToken: tokens.refresh_token || "", email };
   },
   async revoke(refreshToken) {
+    signedInClient = null;
     await oauthClient().revokeToken(refreshToken);
   },
   files(refreshToken) {
-    const auth = oauthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
+    const auth = signedIn(refreshToken);
     return google.drive({ version: "v3", auth }).files;
   },
   /** Opens a resumable upload; the browser then PUTs the bytes straight to the returned URL. */
   async createUploadSession(refreshToken, { name, parentId, mimeType, size, origin }) {
-    const auth = oauthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
+    const auth = signedIn(refreshToken);
     const { token } = await auth.getAccessToken();
     const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=" + encodeURIComponent(ITEM_FIELDS), {
       method: "POST",
@@ -105,8 +117,7 @@ const realImplementation = {
     return res.headers.get("location");
   },
   async thumbnail(refreshToken, link) {
-    const auth = oauthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
+    const auth = signedIn(refreshToken);
     const { token } = await auth.getAccessToken();
     return fetch(link, { headers: { Authorization: `Bearer ${token}` } });
   },
@@ -459,12 +470,17 @@ function videoRange(range, contentType, size) {
   return start >= size ? range : `bytes=${start}-${Math.min(start + VIDEO_CHUNK_BYTES, size) - 1}`;
 }
 
-/** One chunk of a class recording. Whole-file and long requests are cut to a chunk too. */
-function recordingRange(range, size) {
+/**
+ * One chunk of a class recording. Whole-file and long requests are cut to a chunk too, except for
+ * players that need exactly the range they asked for (`exact`: iPhone, iPad and Mac Safari). Those
+ * are checked and paced again after every VIDEO_CHUNK_BYTES while sending.
+ */
+function recordingRange(range, size, exact) {
   const m = /^bytes=(\d+)-(\d*)$/.exec(range || "");
   if (!m || !size || Number(m[1]) >= size) throw new DriveError(416, "RECORDING_RANGE", "Open this recording from Class recordings.");
   const start = Number(m[1]);
-  const end = Math.min(m[2] ? Number(m[2]) : size - 1, start + VIDEO_CHUNK_BYTES - 1, size - 1);
+  const cap = exact && m[2] ? size : VIDEO_CHUNK_BYTES;
+  const end = Math.min(m[2] ? Number(m[2]) : size - 1, start + cap - 1, size - 1);
   if (end < start) throw new DriveError(416, "RECORDING_RANGE", "Open this recording from Class recordings.");
   return { header: `bytes=${start}-${end}`, bytes: end - start + 1 };
 }
@@ -490,7 +506,41 @@ async function recordingInfo(id, viewer = NO_COURSE_VIEWER) {
  * viewer.onRecording allows it, PDFs come back with stamp: true (the caller must stamp them
  * before sending), nothing is an attachment, and other types aren't sent at all.
  */
-async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER } = {}) {
+/**
+ * `signal` aborts when the browser has gone, which is what every seek does to the request before
+ * it. Drive takes a second to answer, so that's usually before there is a stream to close.
+ */
+/**
+ * Passes a recording's bytes on. After every VIDEO_CHUNK_BYTES the student is checked and paced
+ * again, so a long answer gives no more than the same bytes asked for a chunk at a time.
+ * What a cancelled request didn't send is given back.
+ */
+async function* admitted(source, { bytes, first, refund, admit }) {
+  let giveBack = refund;
+  let paid = first;
+  let left = bytes;
+  try {
+    for await (const data of source) {
+      for (let at = 0; at < data.length;) {
+        if (paid <= 0) {
+          const next = Math.min(VIDEO_CHUNK_BYTES, left);
+          if (next <= 0) return; // more than was asked for
+          giveBack = await admit(next, true);
+          paid = next;
+        }
+        const part = data.subarray(at, at + paid);
+        at += part.length;
+        paid -= part.length;
+        left -= part.length;
+        yield part;
+      }
+    }
+  } finally {
+    giveBack(paid);
+  }
+}
+
+async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER, signal } = {}) {
   return call(async (token, connection) => {
     const files = impl.files(token);
     const chain = await pathTo(files, connection, id);
@@ -508,28 +558,46 @@ async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER } = {})
     if (kind === "refused") throw new DriveError(415, "COURSE_TYPE", "This file can't be opened here. Ask your instructor to upload it as a PDF or MP4.");
     let asked = kind === "pdf" ? null : videoRange(range, contentType, size);
     let refund = null;
+    let unsent = 0;
+    let admit = null;
     if (kind === "video") {
       if (!viewer.onRecording) throw new DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
-      const chunk = recordingRange(range, size);
+      const chunk = recordingRange(range, size, viewer.exactRanges);
       asked = chunk.header;
-      refund = await viewer.onRecording({ id, bytes: chunk.bytes, size, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0 });
+      const durationMs = Number((item.videoMediaMetadata || {}).durationMillis) || 0;
+      admit = (bytes, more) => viewer.onRecording({ id, bytes, size, durationMs, signal, more });
+      unsent = Math.min(chunk.bytes, VIDEO_CHUNK_BYTES);
+      refund = await admit(unsent, false);
     }
-    const res = exported
-      ? await files.export({ fileId: id, mimeType: exported.mime }, { responseType: "stream" })
-      : await files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", headers: asked ? { Range: asked } : {} });
+    const gone = () => Boolean(signal && signal.aborted);
+    let res;
+    try {
+      if (gone()) throw new DriveError(499, "CLIENT_GONE", "The browser closed the request.");
+      res = exported
+        ? await files.export({ fileId: id, mimeType: exported.mime }, { responseType: "stream", signal })
+        : await files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", headers: asked ? { Range: asked } : {}, signal });
+      if (gone()) {
+        res.data.on("error", () => {});
+        res.data.destroy();
+        throw new DriveError(499, "CLIENT_GONE", "The browser closed the request.");
+      }
+    } catch (err) {
+      if (refund) refund(unsent); // nothing was sent, so nothing counts
+      throw gone() ? new DriveError(499, "CLIENT_GONE", "The browser closed the request.") : err;
+    }
     // gaxios 7 gives a fetch Headers object, where headers["content-range"] is always undefined:
     // seeks were answered 206 with the whole file's length and no Content-Range, which stops
     // the browser's video player.
     const rawHeaders = res.headers || {};
     const header = (key) => (typeof rawHeaders.get === "function" ? rawHeaders.get(key) : rawHeaders[key]) || null;
     return {
-      stream: res.data,
+      stream: admit ? Readable.from(admitted(res.data, { bytes: Number(header("content-length")) || unsent, first: unsent, refund, admit })) : res.data,
+      source: res.data,
       status: res.status === 206 ? 206 : 200,
       contentType,
       name,
       course,
       stamp: kind === "pdf",
-      refund,
       inline: Boolean(kind) || (!download && INLINE_TYPES.test(contentType)),
       length: header("content-length") || (exported ? null : item.size) || null,
       contentRange: header("content-range"),

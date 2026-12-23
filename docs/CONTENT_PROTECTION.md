@@ -141,9 +141,9 @@ Bookmarks are unaffected: they rebuild their snapshot from server data in the or
 | Leak | What covers it |
 |---|---|
 | Opening them without paying | `courseAccessService` is asked on every listing, search, thumbnail and byte. Paused access (3.4) closes them too. |
-| Copying the video file | A play id is needed for every byte, only the newest one works, and only in the player. Files come 8 MB at a time, paced to about 4 times watching speed, with `COURSE_VIDEOS_PER_DAY` different recordings a day (`recordingPlayService`). |
+| Copying the video file | A play id is needed for every byte, only the newest one works, and only in the player. Files come 8 MB at a time (iPhone, iPad and Mac Safari need longer answers; those check the sign-in, access and play id again every 8 MB while sending), paced to about 4 times watching speed (never below 0.8 MB/s, so skipping around stays smooth), with `COURSE_VIDEOS_PER_DAY` different recordings a day (`recordingPlayService`). |
 | Sharing a login | One recording plays on one device at a time, on top of the device cap. |
-| Screen recording | The name, masked email and ID code move over the video, in fullscreen too (`public/js/recordingPlayer.js`). Removing them pauses the video, and the third time stops it. |
+| Screen recording | The name, masked email and ID code move over the video every 20 seconds, on top of the page watermark (the full tile shows in fullscreen, where the page watermark can't) (`public/js/recordingPlayer.js`). Removing them pauses the video, and the third time stops it. |
 | Forwarding notes | The server writes the name, masked email and ID code into every PDF page before sending it (`pdfStampService`). A PDF that can't be stamped isn't sent. |
 | A public Google Drive link | Studio warns about it. The portal can't block it. |
 
