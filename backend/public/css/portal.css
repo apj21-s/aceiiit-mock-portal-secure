@@ -23040,12 +23040,14 @@ body[data-theme="dark"] .cg-watermark-micro { opacity: 0.05; filter: invert(1); 
 .drive-folder .drive-lock { white-space: normal; max-width: 84px; border-radius: 8px; line-height: 1.2; }
 .drive-file-path.is-warn { color: var(--red); white-space: normal; }
 
-.rp { display: grid; gap: 10px; max-width: 1080px; }
+/* A class gets the page: no section header or tabs, and the whole picture fits the window. */
+body:has(.rp) .section-page-header { display: none; }
+.rp { display: grid; gap: 10px; width: 100%; max-width: clamp(480px, calc((100vh - 230px) * 16 / 9), 1400px); margin: 0 auto; }
 /* The mentor button floats over the player's own buttons, so it steps aside while watching. */
 body:has(.rp) .support-chat-button { display: none; }
 .rp-back { justify-self: start; padding: 10px 0; color: var(--ink-soft); font-weight: 700; text-decoration: none; }
 .rp-back:hover, .rp-back:focus-visible { color: var(--ink); }
-.rp-title { margin: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+.rp-title { margin: 4px 0 0; font-size: 1.25rem; overflow-wrap: anywhere; }
 .rp-note { margin: 0; font-family: var(--font-body); font-size: 0.86rem; color: var(--ink-soft); }
 .rp-stage {
   position: relative;
@@ -23053,43 +23055,104 @@ body:has(.rp) .support-chat-button { display: none; }
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: 12px;
+  outline: none;
   background: #0e0d0c;
   color: #fff;
 }
 .rp-stage:fullscreen { width: 100vw; height: 100vh; border-radius: 0; aspect-ratio: auto; }
 .rp-stage.is-filled { position: fixed; inset: 0; z-index: 2147482000; border-radius: 0; aspect-ratio: auto; }
-.rp-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.rp-stage.is-playing.is-idle { cursor: none; }
+.rp-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; touch-action: manipulation; }
 .rp-message { place-self: center; display: grid; justify-items: center; gap: 14px; padding: 20px; max-width: 460px; text-align: center; }
 .rp-message p { margin: 0; font-family: var(--font-body); color: #fff; }
-.rp-status { position: absolute; top: 12px; left: 12px; z-index: 2; padding: 4px 10px; border-radius: 6px; background: rgba(0, 0, 0, 0.65); font-size: 0.82rem; }
-.rp-status:empty { display: none; }
 
 .rp-mark { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
-.rp-mark-tile { position: absolute; inset: 0; background-size: 460px 260px; opacity: 0.16; }
+/* Only in fullscreen: anywhere else the page's own watermark already covers the video. */
+.rp-mark-tile { position: absolute; inset: 0; display: none; background-size: 460px 260px; opacity: 0.16; }
+.rp-stage.is-full .rp-mark-tile { display: block; }
 .rp-mark-tag {
   position: absolute;
   display: grid;
   max-width: 48%;
   color: #fff;
-  font: 600 clamp(11px, 1.5vw, 18px) / 1.35 Arial, Helvetica, sans-serif;
+  font: 600 clamp(11px, 1.3vw, 16px) / 1.35 Arial, Helvetica, sans-serif;
   text-shadow: 0 0 3px #000, 0 1px 2px #000;
-  opacity: 0.5;
+  opacity: 0.42;
 }
+
+/* Over the picture: spinner, the big play button, "+10 s", short messages. */
+.rp-over { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.rp-spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  border: 4px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #fff;
+  border-radius: 50%;
+  opacity: 0;
+}
+.rp-stage.is-busy .rp-spinner { opacity: 1; animation: rp-turn 0.9s linear infinite; }
+@keyframes rp-turn { to { transform: rotate(360deg); } }
+.rp-big {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: none;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.rp-big svg { width: 38px; height: 38px; }
+.rp-big:hover { background: rgba(0, 0, 0, 0.8); }
+.rp-stage.is-paused:not(.is-busy) .rp-big { display: grid; }
+@media (pointer: coarse) { .rp-stage.is-playing:not(.is-idle):not(.is-busy) .rp-big { display: grid; } }
+.rp-bubble {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 9px 15px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  font: 700 1rem var(--font-body);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+.rp-bubble.is-left { left: 17%; }
+.rp-bubble.is-right { left: 83%; }
+.rp-bubble.is-shown { animation: rp-flash 900ms ease-out; }
+@keyframes rp-flash { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.rp-status { position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; max-width: calc(100% - 24px); padding: 7px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.72); font: 600 0.86rem var(--font-body); }
+.rp-status:empty { display: none; }
+.rp-status button { min-height: 32px; padding: 0 4px; border: 0; background: none; color: #f0cf6b; font: inherit; font-weight: 700; cursor: pointer; pointer-events: auto; }
+.rp-status button:hover { text-decoration: underline; }
 
 .rp-controls {
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 2;
+  z-index: 3;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  padding: 24px 8px 6px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+  gap: 0 4px;
+  padding: 28px 12px 6px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.82));
   transition: opacity 200ms ease;
 }
-.rp-stage.is-playing:not(:hover):not(:focus-within) .rp-controls { opacity: 0; }
+.rp-stage.is-playing.is-idle .rp-controls { opacity: 0; pointer-events: none; }
 .rp-btn {
   display: inline-grid;
   flex: 0 0 auto;
@@ -23103,27 +23166,51 @@ body:has(.rp) .support-chat-button { display: none; }
   font: 700 0.82rem var(--font-body);
   cursor: pointer;
 }
+.rp-btn svg { width: 24px; height: 24px; }
 .rp-btn:hover { background: rgba(255, 255, 255, 0.16); }
-.rp-btn:focus-visible, .rp-seek:focus-visible, .rp-speed:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
-.rp-seek { flex: 1 1 60px; min-width: 60px; height: 44px; margin: 0; accent-color: var(--gold); cursor: pointer; }
-.rp-time { flex: 0 0 auto; font: 600 0.8rem var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rp-speed { flex: 0 0 auto; height: 36px; padding: 0 4px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.16); color: #fff; font: 600 0.82rem var(--font-body); }
+.rp-btn:focus-visible, .rp-speed:focus-visible, .rp-volume:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+/* The time bar: played, loaded and the rest, under a transparent range input that does the work. */
+.rp-bar { position: relative; flex: 1 0 100%; height: 26px; --played: 0; --loaded: 0; }
+.rp-track { position: absolute; top: 50%; right: 7px; left: 7px; height: 4px; margin-top: -2px; border-radius: 2px; background: rgba(255, 255, 255, 0.28); transition: height 120ms ease, margin 120ms ease; }
+.rp-buffered, .rp-played { position: absolute; inset: 0 auto 0 0; border-radius: inherit; }
+.rp-buffered { width: calc(var(--loaded) * 100%); background: rgba(255, 255, 255, 0.42); }
+.rp-played { width: calc(var(--played) * 100%); background: var(--gold); }
+.rp-bar:hover .rp-track, .rp-bar:focus-within .rp-track { height: 6px; margin-top: -3px; }
+.rp-seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; cursor: pointer; -webkit-appearance: none; appearance: none; touch-action: none; }
+.rp-seek:focus { outline: none; }
+.rp-seek::-webkit-slider-runnable-track { height: 14px; background: none; }
+.rp-seek::-moz-range-track { height: 14px; background: none; }
+.rp-seek::-webkit-slider-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--gold); -webkit-appearance: none; }
+.rp-seek::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--gold); }
+.rp-seek:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px #fff; }
+.rp-seek:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px #fff; }
+.rp-tip { position: absolute; bottom: 26px; left: clamp(28px, calc(7px + var(--at, 0) * (100% - 14px)), calc(100% - 28px)); display: none; padding: 3px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.82); font: 700 0.8rem var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); pointer-events: none; }
+.rp-tip.is-shown { display: block; }
+.rp-volume { flex: 0 0 auto; width: 76px; height: 44px; margin: 0 6px 0 0; accent-color: #fff; cursor: pointer; }
+@media (pointer: coarse) { .rp-volume { display: none; } }
+.rp-time { flex: 0 0 auto; margin: 0 6px; font: 600 0.86rem var(--font-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rp-speed { flex: 0 0 auto; height: 36px; margin-left: auto; padding: 0 4px; border: 0; border-radius: 6px; background: rgba(255, 255, 255, 0.16); color: #fff; font: 600 0.86rem var(--font-body); }
 .rp-speed option { color: #14110f; background: #fff; }
 
+/* In the class list: how far this student got. */
+.drive-watch { display: flex; align-items: center; gap: 8px; margin-top: 4px; font: 600 0.78rem var(--font-body); color: var(--ink-soft); }
+.drive-watch-bar { flex: 0 0 90px; height: 4px; overflow: hidden; border-radius: 2px; background: rgba(128, 118, 104, 0.35); }
+.drive-watch-bar span { display: block; height: 100%; background: var(--gold); }
+
 @media (max-width: 640px) {
-  .section-sub-tabs { overflow-x: auto; scrollbar-width: none; }
-  .section-sub-tabs .sub-tab-btn { white-space: nowrap; }
-  .sub-tab-extra { display: none; }
   /* Controls sit under the picture on phones, where they'd cover most of it. */
+  .rp { max-width: none; }
   .rp-stage:not(:fullscreen):not(.is-filled) { display: block; aspect-ratio: auto; }
   .rp-stage:not(:fullscreen):not(.is-filled) .rp-video { position: relative; display: block; height: auto; aspect-ratio: 16 / 9; }
-  .rp-stage:not(:fullscreen):not(.is-filled) .rp-mark { bottom: auto; aspect-ratio: 16 / 9; }
+  .rp-stage:not(:fullscreen):not(.is-filled) :is(.rp-mark, .rp-over) { bottom: auto; aspect-ratio: 16 / 9; }
   .rp-stage:not(:fullscreen):not(.is-filled) .rp-message { min-height: 56vw; align-content: center; margin: 0 auto; }
-  .rp-stage.rp-stage.rp-stage:not(:fullscreen):not(.is-filled) .rp-controls { position: static; padding: 4px 8px 6px; background: none; opacity: 1; }
-  .rp-controls { flex-wrap: wrap; }
-  .rp-seek { order: -1; flex: 1 1 60%; }
-  .rp-time { order: -1; }
-  .rp-speed { margin-left: auto; }
+  .rp-stage.rp-stage.rp-stage:not(:fullscreen):not(.is-filled) .rp-controls { position: relative; padding: 2px 8px 6px; background: none; opacity: 1; pointer-events: auto; }
+  /* First row: bar and time (room for "1:02:33 / 1:45:00"). Second row: the buttons. */
+  .rp-bar { flex: 1 1 calc(100% - 125px); order: -2; height: 40px; }
+  .rp-time { order: -1; min-width: 100px; margin: 0 2px; font-size: 0.78rem; text-align: right; }
+  .rp-btn[data-rp="mute"] { display: none; } /* phones have volume keys */
+  .rp-controls { gap: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .rp-controls { transition: none; }

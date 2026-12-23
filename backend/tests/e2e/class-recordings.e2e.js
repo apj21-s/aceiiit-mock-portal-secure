@@ -3,16 +3,17 @@
 // - a course student browses, watches (play, seek, speed, fullscreen) with their name on the
 //   video, has no download, and can't open the video's address on its own;
 // - removing the watermark pauses and reports; a second device takes over; leaving stops it;
+// - comfort: starts by itself, skips add up, controls step aside, keys, double-tap, resume;
 // - admins: the course-only mark, sharing warnings, and giving or removing access.
-// Usage: node tests/e2e/class-recordings.e2e.js [locked|student|admin]
-// The three parts are independent (own server, database and port), so they can run side by side.
+// Usage: node tests/e2e/class-recordings.e2e.js [locked|student|comfort|admin]
+// The parts are independent (own server, database and port), so they can run side by side.
 const path = require("path");
 const fs = require("fs");
 const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
 const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
-const PARTS = ["locked", "student", "admin"];
+const PARTS = ["locked", "student", "comfort", "admin"];
 const ONLY = process.argv[2] || "";
 if (ONLY && !PARTS.includes(ONLY)) throw new Error(`Unknown part "${ONLY}". Use one of: ${PARTS.join(", ")}`);
 const runs = (part) => !ONLY || ONLY === part;
@@ -123,8 +124,7 @@ const VIDEO = "recordingVideo01";
 
     await page.evaluate(() => Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click());
     check(await until(page, () => { const v = document.querySelector(".rp-video"); return v && v.readyState >= 1 && v.duration > 80; }), "the player loads the recording");
-    await page.click('[data-rp="play"]');
-    check(await playing(page, 0.5), "it plays");
+    check(await playing(page, 0.5), "it starts by itself");
     const mark = await page.evaluate(() => (document.querySelector(".rp-mark-tag") || {}).textContent || "");
     check(/Riya Sharma/.test(mark) && /ri\*\*\*@test\.local/.test(mark) && /ID [0-9A-Z]{4}-[0-9A-Z]{4}/.test(mark), `the student's name and ID are on the video (${mark})`);
     await sleep(400);
@@ -181,9 +181,8 @@ const VIDEO = "recordingVideo01";
     await shot(phone, "list-390");
     await phone.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
     await until(phone, () => { const v = document.querySelector(".rp-video"); return v && v.readyState >= 1; });
-    await phone.evaluate(() => document.querySelector('[data-rp="play"]').click());
     check(await playing(phone, 0.5), "a second device can take over");
-    const fit = await phone.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth + 1, tap: Math.min(...Array.from(document.querySelectorAll(".rp-btn")).map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))), cut: Array.from(document.querySelectorAll(".rp-controls > *")).some((c) => c.getBoundingClientRect().right > innerWidth), opacity: getComputedStyle(document.querySelector(".rp-controls")).opacity }));
+    const fit = await phone.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth + 1, tap: Math.min(...Array.from(document.querySelectorAll(".rp-btn")).filter((b) => b.offsetParent).map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))), cut: Array.from(document.querySelectorAll(".rp-controls > *")).some((c) => c.getBoundingClientRect().right > innerWidth), opacity: getComputedStyle(document.querySelector(".rp-controls")).opacity }));
     check(!fit.overflow && !fit.cut && fit.tap >= 44 && fit.opacity === "1", `phones: no sideways scroll, every control visible, 44px targets (${JSON.stringify(fit)})`);
     await sleep(300);
     await shot(phone, "player-390");
@@ -201,6 +200,107 @@ const VIDEO = "recordingVideo01";
     check(await until(page, (v) => v.paused && !v.getAttribute("src"), kept), "leaving the page stops the sound");
     await phone.close();
     await page.close();
+    }
+
+    // ---------------- Comfort: what students expect from YouTube ----------------
+    if (runs("comfort")) {
+    const page = await open("riya@test.local");
+    const asked = [];
+    page.on("request", (r) => { if (/content\?play=/.test(r.url())) asked.push(r.headers().range); });
+    const at = () => page.$eval(".rp-video", (v) => v.currentTime);
+    const near = (t, room = 4) => until(page, ([want, within]) => { const v = document.querySelector(".rp-video"); return v && !v.seeking && Math.abs(v.currentTime - want) <= within; }, [t, room]);
+    const has = (name) => page.$eval(".rp-stage", (n, c) => n.classList.contains(c), name);
+    await page.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
+    check(await playing(page, 0.3), "a class starts by itself");
+    const fits = await page.evaluate(() => { const b = document.querySelector(".rp-stage").getBoundingClientRect(); return { bottom: Math.round(b.bottom), width: Math.round(b.width), window: innerHeight, header: getComputedStyle(document.querySelector(".section-page-header")).display }; });
+    check(fits.bottom <= fits.window && fits.width > 900 && fits.header === "none", `the whole picture and its controls fit the window (${JSON.stringify(fits)})`);
+
+    const stage = await (await page.$(".rp-stage")).boundingBox();
+    const middle = [stage.x + stage.width / 2, stage.y + stage.height / 3];
+    await page.mouse.move(...middle);
+    await page.mouse.move(middle[0] + 5, middle[1]);
+    check(!(await has("is-idle")), "moving the mouse shows the controls");
+    check(await until(page, () => document.querySelector(".rp-stage").classList.contains("is-idle") && getComputedStyle(document.querySelector(".rp-controls")).opacity === "0"), "they step aside after a few seconds, even with the mouse resting on the video");
+    await shot(page, "comfort-idle");
+
+    await page.mouse.click(...middle);
+    check(await until(page, () => document.querySelector(".rp-video").paused && getComputedStyle(document.querySelector(".rp-big")).display === "grid"), "a click pauses and shows the big play button");
+    await shot(page, "comfort-paused");
+    await page.keyboard.press("k");
+    check(await playing(page, 0), "k plays again");
+
+    const bar = await (await page.$('[data-rp="bar"]')).boundingBox();
+    await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
+    const tip = await page.$eval('[data-rp="tip"]', (n) => ({ shown: getComputedStyle(n).display, text: n.textContent }));
+    check(tip.shown === "block" && /^0:4[3-7]$/.test(tip.text), `pointing at the bar shows the time there (${tip.text})`);
+    await page.mouse.click(bar.x + bar.width * 0.3, bar.y + bar.height / 2);
+    check(await near(27, 5), "clicking the bar goes there");
+
+    await page.keyboard.press("0");
+    await near(0);
+    const from = await at();
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press("l");
+    const bubble = await page.$eval('[data-rp="bubble"]', (n) => n.textContent);
+    check(bubble === "+30 s" && (await near(from + 30)), `three quick skips add up (${bubble})`);
+    await page.keyboard.press("ArrowLeft");
+    check(await near(from + 25), "the left arrow goes back 5 seconds");
+    await page.keyboard.press("5");
+    check(await near(45), "5 goes to the middle");
+    await page.keyboard.down("Shift");
+    await page.keyboard.press(">");
+    await page.keyboard.up("Shift");
+    await page.focus(".rp-stage");
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press("ArrowDown");
+    const taste = await page.$eval(".rp-video", (v) => [v.playbackRate, Math.round(v.volume * 100)]);
+    check(taste[0] === 1.25 && taste[1] === 80, `speed and volume keys work (${taste})`);
+
+    // Leave at about 0:50 and come back.
+    await page.evaluate(() => { const s = document.querySelector('[data-rp="seek"]'); s.value = "50"; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await playing(page, 50.2);
+    await page.click(".rp-back");
+    check(await until(page, () => /1 min left/.test((document.querySelector(".drive-watch") || {}).textContent || "")), "the list shows how much of a class is left");
+    await shot(page, "comfort-list");
+    await page.evaluate(() => Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click());
+    check(await until(page, () => /Continuing from 0:5\d/.test((document.querySelector(".rp-status") || {}).textContent || "")) && (await playing(page, 49)), "a class carries on from where it was left");
+    await shot(page, "comfort-resume");
+    const kept = await page.$eval(".rp-video", (v) => [v.playbackRate, Math.round(v.volume * 100)]);
+    check(kept[0] === 1.25 && kept[1] === 80, "speed and volume are remembered");
+    await page.click(".rp-status button");
+    check(await near(0), "Start over goes to the beginning");
+    asked.length = 0;
+    await page.evaluate(() => { const v = document.querySelector(".rp-video"); v.currentTime = v.duration - 0.6; });
+    check(await until(page, () => document.querySelector(".rp-video").ended && /Watch again/.test(document.querySelector('[data-rp="play"]').title)), "at the end it offers to watch again");
+    await page.click(".rp-big");
+    check(await playing(page, 0.1) && (await at()) < 10, "and does");
+    await page.close();
+
+    const phone = await open("riya@test.local");
+    await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await phone.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
+    await phone.reload({ waitUntil: "networkidle2" });
+    await playing(phone, 0.2);
+    const video = await (await phone.$(".rp-video")).boundingBox();
+    const right = [video.x + video.width * 0.85, video.y + video.height / 2];
+    await phone.touchscreen.tap(...right);
+    await sleep(450);
+    check(await phone.$eval(".rp-video", (v) => !v.paused), "one tap doesn't pause by accident");
+    const start = await phone.$eval(".rp-video", (v) => v.currentTime);
+    await phone.touchscreen.tap(...right);
+    await phone.touchscreen.tap(...right);
+    await phone.touchscreen.tap(...right);
+    const skipped = await phone.$eval('[data-rp="bubble"]', (n) => n.textContent);
+    check(skipped === "+20 s" && (await until(phone, (t) => document.querySelector(".rp-video").currentTime > t, start + 18)), `double-tap skips 10 seconds and another tap adds 10 (${skipped})`);
+    await phone.screenshot({ path: path.join(SHOTS, "comfort-390.png") });
+    await phone.setViewport({ width: 360, height: 740, isMobile: true, hasTouch: true });
+    const rows = await phone.evaluate(() => {
+      document.querySelector(".rp-video").pause();
+      document.querySelector('[data-rp="time"]').textContent = "1:02:33 / 1:45:00";
+      const top = (n) => Math.round(document.querySelector(`[data-rp="${n}"]`).getBoundingClientRect().top / 20);
+      return { buttons: new Set(["play", "back", "ahead", "speed", "full"].map(top)).size, bar: Math.round(document.querySelector('[data-rp="bar"]').getBoundingClientRect().width), sideways: document.documentElement.scrollWidth > innerWidth + 1 };
+    });
+    check(rows.buttons === 1 && rows.bar > 180 && !rows.sideways, `a long class's controls fit a small phone (${JSON.stringify(rows)})`);
+    await phone.screenshot({ path: path.join(SHOTS, "comfort-360.png") });
+    await phone.close();
     }
 
     // ---------------- Admin ----------------

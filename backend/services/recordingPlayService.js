@@ -18,7 +18,7 @@ const PLAY_TTL_MS = 6 * 60 * 60 * 1000;
 const BURST_BYTES = 64 * 1024 * 1024;
 const PACE_TIMES_REALTIME = 4;
 const FALLBACK_BYTES_PER_MS = 1000; // ~1 MB/s while Drive hasn't worked out the duration yet
-const MIN_BYTES_PER_MS = 256;
+const MIN_BYTES_PER_MS = 800; // small files: room to skip around a class without being held back
 const MAX_WAIT_MS = 8000; // under the request timeout; owing more than this means it isn't a player
 
 class PlayError extends Error {
@@ -79,7 +79,7 @@ const buckets = new MemoryCache(5000);
  * Accounts for `bytes` about to be sent, waiting if the student is ahead of the allowed speed.
  * Returns refund(unsentBytes), for a seek that cancels the rest of a chunk.
  */
-async function pace(auth, bytes, { size, durationMs }) {
+async function pace(auth, bytes, { size, durationMs, signal }) {
   const speed = Math.max(MIN_BYTES_PER_MS, durationMs > 0 ? (size / durationMs) * PACE_TIMES_REALTIME : FALLBACK_BYTES_PER_MS);
   const now = Date.now();
   const bucket = buckets.get(auth.userId) || { level: 0, at: now };
@@ -93,7 +93,12 @@ async function pace(auth, bytes, { size, durationMs }) {
   }
   bucket.level += bytes;
   buckets.set(auth.userId, bucket, PLAY_TTL_MS);
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  if (wait > 0 && !(signal && signal.aborted)) {
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, wait);
+      if (signal) signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+  }
   return (unsent) => {
     bucket.level = Math.max(0, bucket.level - Math.max(0, unsent));
   };

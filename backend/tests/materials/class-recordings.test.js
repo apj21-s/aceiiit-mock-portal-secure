@@ -248,6 +248,50 @@ describe("watching", () => {
     expect(signal).toMatchObject({ count: 2, detail: "faster than watching" });
   }, 20000);
 
+  test("skipping around doesn't use up the allowance or leave Drive downloads open", async () => {
+    const lib = await library();
+    // The real Drive takes about a second to answer; a skip cancels the request before that.
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    let open = 0;
+    let started = 0;
+    drive.setDriveImplementation({
+      ...fake.impl,
+      files: (token) => {
+        const real = fake.impl.files(token);
+        return {
+          ...real,
+          get: async (args, opts) => {
+            if (args.alt !== "media") return real.get(args, opts);
+            started += 1;
+            await pause(60);
+            const res = await real.get(args, opts);
+            open += 1;
+            res.data.once("close", () => { open -= 1; });
+            return res;
+          },
+        };
+      },
+    });
+    // One listening server: supertest's own per-request servers stay open when a request is aborted.
+    const server = app.listen(0);
+    await createUser({ email: "buyer@test.local", name: "Student" });
+    const buyer = await loginClient(server, "buyer@test.local");
+    const id = await startPlay(buyer, lib.video.id);
+    for (let i = 0; i < 12; i += 1) {
+      const skipped = range(buyer, content(lib.video.id, id));
+      skipped.end(() => {});
+      const before = started;
+      for (let n = 0; n < 100 && started === before; n += 1) await pause(5);
+      skipped.abort();
+    }
+    await pause(300);
+    expect([started, open]).toEqual([12, 0]);
+    expect((await range(buyer, content(lib.video.id, id))).status).toBe(206);
+    expect(await ContentGuardEvent.countDocuments({ type: "recording_limited" })).toBe(0);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }, 20000);
+
   test("a daily limit on different recordings; ones already opened keep playing", async () => {
     process.env.COURSE_VIDEOS_PER_DAY = "1";
     const lib = await library();

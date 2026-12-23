@@ -30,13 +30,13 @@ function viewerOf(req) {
   return {
     admin: req.auth.role === "admin",
     hasCourseAccess: () => (answer = answer || hasCourseAccess(req.auth)),
-    onRecording: async ({ id, bytes, size, durationMs }) => {
+    onRecording: async ({ id, bytes, size, durationMs, signal }) => {
       // Browsers say what a request is for; a recording opened in a tab or fetched by a script
       // or a download extension doesn't say "video". Older browsers send nothing.
       const dest = req.get("sec-fetch-dest");
       if (dest && dest !== "video") throw new drive.DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
       await checkPlay(req.auth, id, String(req.query.play || ""));
-      return pace(req.auth, bytes, { size, durationMs });
+      return pace(req.auth, bytes, { size, durationMs, signal });
     },
   };
 }
@@ -190,13 +190,19 @@ function contentDisposition(kind, name) {
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name || "file")}`;
 }
 
+const STREAM_IDLE_MS = 2 * 60 * 1000;
+
 /** Streams a file (Range-aware, so PDFs scroll); Google Docs/Sheets/Slides come as PDF. */
 async function fileContent(req, res, next) {
+  const gone = new AbortController();
+  res.on("close", () => gone.abort());
+  // A video player stops reading while it has enough buffered; the usual 15 s idle limit cut it off.
+  res.setTimeout(STREAM_IDLE_MS);
   try {
     const id = idSchema.parse(req.params.id);
     const download = String(req.query.download || "") === "1";
     const range = typeof req.headers.range === "string" && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
-    const file = await drive.openFile(id, { range, download, viewer: viewerOf(req) });
+    const file = await drive.openFile(id, { range, download, viewer: viewerOf(req), signal: gone.signal });
     if (file.stamp) {
       const pdf = await stampForStudent(file.stream, req.auth);
       res.setHeader("Content-Type", "application/pdf");
@@ -215,7 +221,7 @@ async function fileContent(req, res, next) {
     if (file.length) res.setHeader("Content-Length", String(file.length));
     if (file.contentRange) res.setHeader("Content-Range", file.contentRange);
     file.stream.on("error", (err) => {
-      logger.warn({ err: errorSummary(err) }, "drive stream failed");
+      if (!gone.signal.aborted) logger.warn({ err: errorSummary(err) }, "drive stream failed");
       res.destroy(err);
     });
     let sent = 0;
@@ -227,6 +233,7 @@ async function fileContent(req, res, next) {
     });
     return file.stream.pipe(res);
   } catch (err) {
+    if (gone.signal.aborted) return undefined; // nobody is there to answer
     return sendError(res, err, next);
   }
 }

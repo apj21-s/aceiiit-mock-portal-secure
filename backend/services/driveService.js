@@ -57,6 +57,18 @@ function oauthClient() {
   return new google.auth.OAuth2(clientId, clientSecret, redirectUri());
 }
 
+// One client per connected account. It keeps its access token (about an hour) and renews it by
+// itself; a new client per call asked Google for a token before every piece of a video.
+let signedInClient = null;
+function signedIn(refreshToken) {
+  if (!signedInClient || signedInClient.refreshToken !== refreshToken) {
+    const auth = oauthClient();
+    auth.setCredentials({ refresh_token: refreshToken });
+    signedInClient = { refreshToken, auth };
+  }
+  return signedInClient.auth;
+}
+
 /** The real Google calls. Every method takes the decrypted refresh token first. */
 const realImplementation = {
   authUrl(state) {
@@ -77,17 +89,16 @@ const realImplementation = {
     return { refreshToken: tokens.refresh_token || "", email };
   },
   async revoke(refreshToken) {
+    signedInClient = null;
     await oauthClient().revokeToken(refreshToken);
   },
   files(refreshToken) {
-    const auth = oauthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
+    const auth = signedIn(refreshToken);
     return google.drive({ version: "v3", auth }).files;
   },
   /** Opens a resumable upload; the browser then PUTs the bytes straight to the returned URL. */
   async createUploadSession(refreshToken, { name, parentId, mimeType, size, origin }) {
-    const auth = oauthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
+    const auth = signedIn(refreshToken);
     const { token } = await auth.getAccessToken();
     const res = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=" + encodeURIComponent(ITEM_FIELDS), {
       method: "POST",
@@ -105,8 +116,7 @@ const realImplementation = {
     return res.headers.get("location");
   },
   async thumbnail(refreshToken, link) {
-    const auth = oauthClient();
-    auth.setCredentials({ refresh_token: refreshToken });
+    const auth = signedIn(refreshToken);
     const { token } = await auth.getAccessToken();
     return fetch(link, { headers: { Authorization: `Bearer ${token}` } });
   },
@@ -490,7 +500,11 @@ async function recordingInfo(id, viewer = NO_COURSE_VIEWER) {
  * viewer.onRecording allows it, PDFs come back with stamp: true (the caller must stamp them
  * before sending), nothing is an attachment, and other types aren't sent at all.
  */
-async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER } = {}) {
+/**
+ * `signal` aborts when the browser has gone, which is what every seek does to the request before
+ * it. Drive takes a second to answer, so that's usually before there is a stream to close.
+ */
+async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER, signal } = {}) {
   return call(async (token, connection) => {
     const files = impl.files(token);
     const chain = await pathTo(files, connection, id);
@@ -508,15 +522,30 @@ async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER } = {})
     if (kind === "refused") throw new DriveError(415, "COURSE_TYPE", "This file can't be opened here. Ask your instructor to upload it as a PDF or MP4.");
     let asked = kind === "pdf" ? null : videoRange(range, contentType, size);
     let refund = null;
+    let unsent = 0;
     if (kind === "video") {
       if (!viewer.onRecording) throw new DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
       const chunk = recordingRange(range, size);
       asked = chunk.header;
-      refund = await viewer.onRecording({ id, bytes: chunk.bytes, size, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0 });
+      refund = await viewer.onRecording({ id, bytes: chunk.bytes, size, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0, signal });
+      unsent = chunk.bytes;
     }
-    const res = exported
-      ? await files.export({ fileId: id, mimeType: exported.mime }, { responseType: "stream" })
-      : await files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", headers: asked ? { Range: asked } : {} });
+    const gone = () => Boolean(signal && signal.aborted);
+    let res;
+    try {
+      if (gone()) throw new DriveError(499, "CLIENT_GONE", "The browser closed the request.");
+      res = exported
+        ? await files.export({ fileId: id, mimeType: exported.mime }, { responseType: "stream", signal })
+        : await files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", headers: asked ? { Range: asked } : {}, signal });
+      if (gone()) {
+        res.data.on("error", () => {});
+        res.data.destroy();
+        throw new DriveError(499, "CLIENT_GONE", "The browser closed the request.");
+      }
+    } catch (err) {
+      if (refund) refund(unsent); // nothing was sent, so nothing counts
+      throw gone() ? new DriveError(499, "CLIENT_GONE", "The browser closed the request.") : err;
+    }
     // gaxios 7 gives a fetch Headers object, where headers["content-range"] is always undefined:
     // seeks were answered 206 with the whole file's length and no Content-Range, which stops
     // the browser's video player.
