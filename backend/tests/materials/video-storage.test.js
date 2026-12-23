@@ -203,7 +203,7 @@ describe("copying", () => {
     expect(parts.map((p) => [p.partNumber, p.start, p.end, p.driveToken])).toEqual([
       [1, 0, 64 * MB - 1, DRIVE_TOKEN], [2, 64 * MB, 128 * MB - 1, DRIVE_TOKEN], [3, 128 * MB, 150 * MB - 1, DRIVE_TOKEN],
     ]);
-    expect(worker.calls.find((c) => c.path === "/copy/start" && c.body.key === key).body).toEqual({ key, contentType: "video/mp4" });
+    expect(worker.calls.find((c) => c.path === "/copy/start" && c.body.key === key).body).toEqual({ key, contentType: "video/mp4", size: 150 * MB });
     expect(worker.calls.find((c) => c.path === "/copy/finish" && c.body.key === key).body).toEqual({ key, uploadId: expect.any(String), size: 150 * MB, parts: [1, 2, 3].map((n) => ({ partNumber: n, etag: `etag-${n}` })) });
     // No md5 from Drive: a hash of its date and size.
     expect([...worker.objects.keys()].find((k) => k.startsWith(top.id))).toMatch(/\/[a-f0-9]{32}$/);
@@ -418,6 +418,19 @@ describe("copying", () => {
     expect((await row(second)).state).toBe("ready");
   });
 
+  test("the Worker's own limit holds when the portal's is set too high, and is shown as no space", async () => {
+    configure({ ...SETTINGS, VIDEO_STORAGE_GB: "95" });
+    const lib = await library();
+    const video = addVideo(lib, { size: "200000000" });
+    worker.answer = ({ path }) => (path === "/copy/start" ? new Response(JSON.stringify({ error: "x", code: "STORAGE_FULL" }), { status: 409 }) : null);
+    await copies.sync();
+    expect(await row(video)).toMatchObject({ state: "full", error: "", uploadId: "" });
+    expect(worker.calls.filter((c) => c.path === "/copy/start").map((c) => c.body.size)).toEqual([200000000]); // asked once, with the size
+    worker.answer = null;
+    await copies.sync();
+    expect((await row(video)).state).toBe("ready");
+  });
+
   test("an unclear answer about the space used copies nothing", async () => {
     const lib = await library();
     const video = addVideo(lib);
@@ -608,6 +621,30 @@ describe("the Worker asking before each piece", () => {
     const elsewhere = await pressPlay(lib.admin, video);
     expect((await lib.admin.get(`/api/materials/files/${video.id}/play?play=${admin.piece.play}`)).body.code).toBe("PLAY_REPLACED");
     expect((await lib.admin.get(`/api/materials/files/${video.id}/play?play=${elsewhere.piece.play}`)).body).toEqual({ ok: true });
+  });
+
+  test("all students together get 50,000 pieces a day, so R2 stays within its free reads", async () => {
+    const { lib, buyer, video, piece } = await watching();
+    const set = (day, count) => AppConfig.updateOne({ key: "global" }, { $set: { "course.pieces": { day, count } } });
+    const counted = async () => (await AppConfig.findOne({ key: "global" }).lean()).course.pieces;
+    const today = new Date().toISOString().slice(0, 10);
+    expect((await admit(piece)).ok).toBe(true);
+    expect(await counted()).toEqual({ day: today, count: 1 });
+
+    await set(today, 49997);
+    const answers = await Promise.all(Array.from({ length: 8 }, (_, i) => admit({ ...piece, start: i * 9 * MB })));
+    expect(answers.filter((answer) => answer.ok)).toHaveLength(3); // also when asked at once
+    expect(answers.filter((answer) => !answer.ok)).toEqual(Array(5).fill([429, "RECORDING_BUSY_DAY"]));
+    expect((await counted()).count).toBe(50000);
+    const again = await buyer.post(`/api/materials/files/${video.id}/play`);
+    expect([again.status, again.body.code, again.body.error]).toEqual([429, "RECORDING_BUSY_DAY", expect.stringContaining("5:30 AM")]);
+    expect((await lib.admin.post(`/api/materials/files/${video.id}/play`)).body.code).toBe("RECORDING_BUSY_DAY");
+
+    await set("2020-01-01", 50000); // a new day
+    const fresh = await pressPlay(buyer, video);
+    expect((await admit(fresh.piece)).ok).toBe(true);
+    expect(await counted()).toEqual({ day: today, count: 1 });
+    expect((await AppConfig.findOne({ key: "global" }).lean()).course.folderId).toBe(lib.course.id); // nothing else touched
   });
 
   test("a cancelled piece is given back once, and never more than was charged", async () => {

@@ -11,6 +11,7 @@ const SMALL_PIECES = 4; // 1, 2, 4 and 8 MB: someone skipping around soon leaves
 const MAX_ASKS = 48; // the free plan allows 50 outside requests per visit; one more is the refund
 const MIN_READ = 1 * MB;
 const MAX_PART = 64 * MB;
+const MAX_STORED = 9.5e9; // bytes; R2 is free up to 10 GB and bills for the most stored each day
 const PORTAL_TIMEOUT_MS = 10 * 1000;
 const MAX_JSON_BYTES = 64 * 1024;
 const DRIVE_BASE = "https://www.googleapis.com";
@@ -153,8 +154,9 @@ function pieceSize(asks, left) {
  * the answer off. A `short` answer is one piece, as long as the portal allows: little after a jump,
  * more for someone who keeps watching. The browser asks for the rest by itself.
  *
- * How far a piece got is only known per read, and each read costs CPU. So a piece is read in steps
- * of 1, 1, 2 and 4 MB, which is fine enough for someone skipping around, and later on in halves.
+ * How far a piece got is only known per read, but each read costs CPU and counts towards the 10
+ * million that R2 gives for free each month. So a piece takes at most two: 1 MB and the rest, and
+ * later on two halves. The portal's PIECES_PER_DAY relies on this.
  */
 async function send({ env, key, size, start, total, short, signal, ask }, begin) {
   let stream;
@@ -165,7 +167,7 @@ async function send({ env, key, size, start, total, short, signal, ask }, begin)
     let pieceEnd = sent + piece;
     const firstRead = asks < SMALL_PIECES ? MIN_READ : Math.ceil(piece / 2);
     const nextRead = () => {
-      const length = Math.min(pieceEnd - sent, Math.max(firstRead, sent - pieceStart));
+      const length = sent === pieceStart ? Math.min(piece, firstRead) : pieceEnd - sent;
       const object = env.BUCKET.get(key, { range: { offset: start + sent, length } });
       object.catch(() => {}); // looked at below, or dropped
       return { length, object };
@@ -313,9 +315,17 @@ function storageRefused(err) {
   return new Refusal(502, "STORAGE_FAILED", "R2 didn't accept that.");
 }
 
-async function copyStart({ key, contentType }, env) {
+/** The portal looks at the space first, too. This holds even if its limit is set wrong. */
+async function requireRoom(env, size) {
+  const { bytes } = await stored(env);
+  if (bytes + size > MAX_STORED) throw new Refusal(409, "STORAGE_FULL", "There is no room left for this video.");
+}
+
+async function copyStart({ key, contentType, size }, env) {
   check(matches(KEY, key), "key");
   check(typeof contentType === "string", "contentType");
+  check(isCount(size, 1), "size");
+  await requireRoom(env, size);
   const upload = await env.BUCKET.createMultipartUpload(key, { httpMetadata: { contentType: VIDEO_TYPE.test(contentType) ? contentType : "video/mp4" } });
   return reply({ uploadId: upload.uploadId });
 }
@@ -327,6 +337,7 @@ async function copyPart(body, env) {
   check(isCount(start, 0), "start");
   check(isCount(end, start, start + MAX_PART - 1), "end");
   check(matches(PRINTABLE, driveToken), "driveToken");
+  await requireRoom(env, end + 1); // unfinished uploads take up space, too
 
   const fileId = KEY.exec(key)[1];
   const drive = await fetch(`${env.DRIVE_BASE || DRIVE_BASE}/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
@@ -354,6 +365,10 @@ async function copyFinish(body, env) {
   check(Array.isArray(parts) && parts.length > 0 && parts.length <= 10000, "parts");
   check(parts.every((part, i) => part && isCount(part.partNumber, i ? parts[i - 1].partNumber + 1 : 1, 10000) && matches(PRINTABLE, part.etag)), "parts");
   check(isCount(size, 1), "size");
+  await requireRoom(env, size).catch(async (err) => {
+    await upload.abort();
+    throw err;
+  });
   let object;
   try {
     object = await upload.complete(parts.map(({ partNumber, etag }) => ({ partNumber, etag })));
@@ -384,7 +399,7 @@ async function copyDelete({ key }, env) {
   return done();
 }
 
-async function copyUsage(_body, env) {
+async function stored(env) {
   const objects = [];
   let bytes = 0;
   let cursor;
@@ -396,5 +411,9 @@ async function copyUsage(_body, env) {
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return reply({ bytes, objects });
+  return { bytes, objects };
+}
+
+async function copyUsage(_body, env) {
+  return reply(await stored(env));
 }

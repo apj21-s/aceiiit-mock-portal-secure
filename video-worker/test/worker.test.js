@@ -24,7 +24,7 @@ const usage = async () => (await call("/copy/usage", { headers: AUTH })).data;
 /** Copies `size` bytes from the fake Drive in parts, like the portal does. */
 async function copyFile(key, size, { partSize = 64 * MB, contentType = "video/mp4", finishSize = size } = {}) {
   drive.files.set(key.split("/")[0], size);
-  const { data: { uploadId } } = await copy("start", { key, contentType });
+  const { data: { uploadId } } = await copy("start", { key, contentType, size });
   const parts = [];
   for (let start = 0; start < size; start += partSize) {
     const part = await copy("part", { key, uploadId, partNumber: parts.length + 1, start, end: Math.min(start + partSize, size) - 1, driveToken: TOKEN });
@@ -167,8 +167,8 @@ test("waits waitMs before the first piece and between pieces", async () => {
 });
 
 test("a cancelled answer gives back what wasn't sent", async () => {
-  const left = await watch(`bytes=0-${100 * MB}`, { leaveAfter: 10 * MB });
-  assert.ok(left.bytes >= 10 * MB);
+  const left = await watch(`bytes=0-${100 * MB}`, { leaveAfter: 20 * MB }); // in the first half of a 24 MB piece
+  assert.ok(left.bytes >= 20 * MB);
   await until(() => portal.refunds.length);
   const paid = portal.asked.reduce((sum, { bytes }) => sum + bytes, 0);
   const [{ receipt, unsent }] = portal.refunds;
@@ -278,6 +278,22 @@ test("anything stored with another type is still sent as video/mp4", async () =>
   assert.equal(answer.headers["content-type"], "video/mp4");
 });
 
+test("never stores more than 9.5 GB, whatever the portal asks for", async () => {
+  const room = 9.5e9 - (await usage()).bytes;
+  const key = "too_big_0123456789/v1";
+  drive.files.set("too_big_0123456789", 20e9);
+  const full = async (path, body) => noBytes(await copy(path, { key, ...body }), 409, "STORAGE_FULL");
+  await full("start", { contentType: "video/mp4", size: room + 1 });
+  const { status, data: { uploadId } } = await copy("start", { key, contentType: "video/mp4", size: room }); // just fits
+  assert.equal(status, 200);
+  await full("part", { uploadId, partNumber: 2, start: room - 10, end: room, driveToken: TOKEN });
+  assert.deepEqual(drive.requests, []); // refused before anything is fetched
+  const part = await copy("part", { key, uploadId, partNumber: 1, start: 0, end: 999, driveToken: TOKEN });
+  await full("finish", { uploadId, parts: [part.data], size: room + 1 });
+  assert.equal((await copy("finish", { key, uploadId, parts: [part.data], size: 1000 })).data.code, "NO_SUCH_UPLOAD"); // its parts are gone
+  assert.equal((await usage()).bytes, 9.5e9 - room);
+});
+
 test("a deleted copy can't be played, and a piece already allowed is given back", async () => {
   const key = "deleted_file_01234567/v1";
   const url = `/v/${key}?play=${PLAY}`;
@@ -303,7 +319,7 @@ test("a deleted copy can't be played, and a piece already allowed is given back"
 test("a wrong answer from Drive never becomes a part", async () => {
   const key = "drive_trouble_0123456/v1";
   drive.files.set("drive_trouble_0123456", 6 * MB);
-  const { data: { uploadId } } = await copy("start", { key, contentType: "video/mp4" });
+  const { data: { uploadId } } = await copy("start", { key, contentType: "video/mp4", size: SIZE });
   const part = () => copy("part", { key, uploadId, partNumber: 1, start: 0, end: 6 * MB - 1, driveToken: TOKEN });
   for (const [change, code] of [
     [{ length: 6 * MB - 1 }, "DRIVE_LENGTH"],
@@ -345,8 +361,9 @@ test("copying needs the secret", async () => {
 test("copy requests are checked strictly", async () => {
   const good = { key: KEY, uploadId: "upload", partNumber: 1, start: 0, end: 99, driveToken: TOKEN };
   const bad = [
-    ["start", { key: KEY }],
-    ...["", "x", "../secret_0123456789/v1", `${FILE}/`, `${FILE}/a/b`, `${KEY}\n`, 5, null, ["a"]].flatMap((key) => [["start", { key, contentType: "video/mp4" }], ["delete", { key }], ["abort", { key, uploadId: "x" }], ["part", { ...good, key }]]),
+    ["start", { key: KEY, size: 5 }],
+    ...[0, -1, 1.5, "5", undefined].map((size) => ["start", { key: KEY, contentType: "video/mp4", size }]),
+    ...["", "x", "../secret_0123456789/v1", `${FILE}/`, `${FILE}/a/b`, `${KEY}\n`, 5, null, ["a"]].flatMap((key) => [["start", { key, contentType: "video/mp4", size: 5 }], ["delete", { key }], ["abort", { key, uploadId: "x" }], ["part", { ...good, key }]]),
     ...[0, -1, 1.5, "1", 10001, null].map((partNumber) => ["part", { ...good, partNumber }]),
     ...[-1, 0.5, "0", undefined].map((start) => ["part", { ...good, start }]),
     ...[-1, "99", 64 * MB, undefined].map((end) => ["part", { ...good, end }]),
@@ -359,7 +376,7 @@ test("copy requests are checked strictly", async () => {
   for (const [action, json] of bad) noBytes(await copy(action, json), 400, "BAD_REQUEST");
   noBytes(await copy("start", { key: KEY, contentType: "x".repeat(70000) }), 413, "TOO_LARGE");
   assert.deepEqual(drive.requests, []); // an address in the request changes nothing either
-  assert.equal((await copy("start", { key: "other_type_0123456789/v1", contentType: "text/html" })).status, 200);
+  assert.equal((await copy("start", { key: "other_type_0123456789/v1", contentType: "text/html", size: 5 })).status, 200);
 });
 
 test("without its secret the Worker does nothing", async () => {
