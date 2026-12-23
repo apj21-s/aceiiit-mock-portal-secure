@@ -1,3 +1,4 @@
+const { Readable } = require("stream");
 const { google } = require("googleapis");
 
 const AppConfig = require("../models/AppConfig");
@@ -469,12 +470,17 @@ function videoRange(range, contentType, size) {
   return start >= size ? range : `bytes=${start}-${Math.min(start + VIDEO_CHUNK_BYTES, size) - 1}`;
 }
 
-/** One chunk of a class recording. Whole-file and long requests are cut to a chunk too. */
-function recordingRange(range, size) {
+/**
+ * One chunk of a class recording. Whole-file and long requests are cut to a chunk too, except for
+ * players that need exactly the range they asked for (`exact`: iPhone, iPad and Mac Safari). Those
+ * are checked and paced again after every VIDEO_CHUNK_BYTES while sending.
+ */
+function recordingRange(range, size, exact) {
   const m = /^bytes=(\d+)-(\d*)$/.exec(range || "");
   if (!m || !size || Number(m[1]) >= size) throw new DriveError(416, "RECORDING_RANGE", "Open this recording from Class recordings.");
   const start = Number(m[1]);
-  const end = Math.min(m[2] ? Number(m[2]) : size - 1, start + VIDEO_CHUNK_BYTES - 1, size - 1);
+  const cap = exact && m[2] ? size : VIDEO_CHUNK_BYTES;
+  const end = Math.min(m[2] ? Number(m[2]) : size - 1, start + cap - 1, size - 1);
   if (end < start) throw new DriveError(416, "RECORDING_RANGE", "Open this recording from Class recordings.");
   return { header: `bytes=${start}-${end}`, bytes: end - start + 1 };
 }
@@ -504,6 +510,36 @@ async function recordingInfo(id, viewer = NO_COURSE_VIEWER) {
  * `signal` aborts when the browser has gone, which is what every seek does to the request before
  * it. Drive takes a second to answer, so that's usually before there is a stream to close.
  */
+/**
+ * Passes a recording's bytes on. After every VIDEO_CHUNK_BYTES the student is checked and paced
+ * again, so a long answer gives no more than the same bytes asked for a chunk at a time.
+ * What a cancelled request didn't send is given back.
+ */
+async function* admitted(source, { bytes, first, refund, admit }) {
+  let giveBack = refund;
+  let paid = first;
+  let left = bytes;
+  try {
+    for await (const data of source) {
+      for (let at = 0; at < data.length;) {
+        if (paid <= 0) {
+          const next = Math.min(VIDEO_CHUNK_BYTES, left);
+          if (next <= 0) return; // more than was asked for
+          giveBack = await admit(next, true);
+          paid = next;
+        }
+        const part = data.subarray(at, at + paid);
+        at += part.length;
+        paid -= part.length;
+        left -= part.length;
+        yield part;
+      }
+    }
+  } finally {
+    giveBack(paid);
+  }
+}
+
 async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER, signal } = {}) {
   return call(async (token, connection) => {
     const files = impl.files(token);
@@ -523,12 +559,15 @@ async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER, signal
     let asked = kind === "pdf" ? null : videoRange(range, contentType, size);
     let refund = null;
     let unsent = 0;
+    let admit = null;
     if (kind === "video") {
       if (!viewer.onRecording) throw new DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
-      const chunk = recordingRange(range, size);
+      const chunk = recordingRange(range, size, viewer.exactRanges);
       asked = chunk.header;
-      refund = await viewer.onRecording({ id, bytes: chunk.bytes, size, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0, signal });
-      unsent = chunk.bytes;
+      const durationMs = Number((item.videoMediaMetadata || {}).durationMillis) || 0;
+      admit = (bytes, more) => viewer.onRecording({ id, bytes, size, durationMs, signal, more });
+      unsent = Math.min(chunk.bytes, VIDEO_CHUNK_BYTES);
+      refund = await admit(unsent, false);
     }
     const gone = () => Boolean(signal && signal.aborted);
     let res;
@@ -552,13 +591,13 @@ async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER, signal
     const rawHeaders = res.headers || {};
     const header = (key) => (typeof rawHeaders.get === "function" ? rawHeaders.get(key) : rawHeaders[key]) || null;
     return {
-      stream: res.data,
+      stream: admit ? Readable.from(admitted(res.data, { bytes: Number(header("content-length")) || unsent, first: unsent, refund, admit })) : res.data,
+      source: res.data,
       status: res.status === 206 ? 206 : 200,
       contentType,
       name,
       course,
       stamp: kind === "pdf",
-      refund,
       inline: Boolean(kind) || (!download && INLINE_TYPES.test(contentType)),
       length: header("content-length") || (exported ? null : item.size) || null,
       contentRange: header("content-range"),

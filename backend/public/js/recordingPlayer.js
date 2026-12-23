@@ -17,6 +17,7 @@
   var IDLE_MS = 3000; // controls step aside
   var SEEK_WAIT_MS = 220; // quick skips add up to one request
   var SPINNER_MS = 300; // shorter waits show nothing
+  var WHY_MS = 3000;
   var STUCK_MS = 20000; // no picture for this long: ask the server and reconnect
   var DOUBLE_TAP_MS = 300;
   var RESUME_FROM = 15; // seconds
@@ -318,9 +319,14 @@
     on("play", function () { p.started = true; p.movedAt = Date.now(); showPlay(p); active(p); });
     on("pause", function () { showPlay(p); active(p); savePlace(p); });
     on("ended", function () { showPlay(p); active(p); savePlace(p); });
-    on("waiting", function () { busy(p, true); });
+    on("waiting", function () { busy(p, true); askWhy(p); });
     on("seeking", function () { p.movedAt = Date.now(); busy(p, true); });
-    on("playing", function () { busy(p, false); p.retries = 0; });
+    on("playing", function () {
+      busy(p, false);
+      p.retries = 0;
+      // iPhones can drop a jump made before the video first plays: make it again.
+      if (p.target !== null && !p.seeking && !p.seekTimer && !video.seeking && Math.abs(video.currentTime - p.target) > 2) video.currentTime = p.target;
+    });
     on("canplay", function () { if (!video.seeking) busy(p, false); });
     on("seeked", function () {
       if (!p.seekTimer) p.target = null;
@@ -553,6 +559,17 @@
     node.innerHTML = icon(full ? "small" : "full");
     node.setAttribute("aria-label", full ? "Exit fullscreen (f)" : "Fullscreen (f)");
     node.title = full ? "Exit fullscreen (f)" : "Fullscreen (f)";
+  }
+
+  /** Safari says nothing when the server refuses it, and keeps asking. If a wait lasts, find out why. */
+  function askWhy(p) {
+    window.clearTimeout(p.whyTimer);
+    p.whyTimer = window.setTimeout(function () {
+      if (current !== p || p.stopped || !p.video || p.video.paused || p.video.readyState >= 3) return;
+      store().checkRecording(p.id, p.info.play).catch(function (error) {
+        if (current === p && !p.stopped && /^(PLAY|COURSE)_/.test((error && error.code) || "")) recover(p);
+      });
+    }, WHY_MS);
   }
 
   /** The video stopped loading: ask the server why, then resume, take over, or explain. */
