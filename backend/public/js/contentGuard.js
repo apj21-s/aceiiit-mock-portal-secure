@@ -229,13 +229,17 @@
     return Boolean(el.closest(".bmx-session, .bmx-sheet, .image-lightbox, [data-cg-protect]"));
   }
 
+  function protectedNoun() {
+    return active && active.kind === "course" ? "class recordings" : "paid solutions";
+  }
+
   function bindHandlers() {
     var h = {};
     h.copy = function (event) {
       if (!insideProtected(event.target) && !selectionInsideProtected()) return;
       event.preventDefault();
       report("copy_attempt", event.type);
-      notify("Copying is turned off for paid solutions.");
+      notify("Copying is turned off for " + protectedNoun() + ".");
     };
     h.contextmenu = function (event) {
       if (!insideProtected(event.target)) return;
@@ -251,7 +255,7 @@
       if (mod && (key === "p" || key === "s")) {
         event.preventDefault();
         report(key === "p" ? "print_attempt" : "blocked_shortcut", key === "p" ? "ctrl+p" : "ctrl+s");
-        notify(key === "p" ? "Printing is turned off for paid solutions." : "Saving this page is turned off.");
+        notify(key === "p" ? "Printing is turned off for " + protectedNoun() + "." : "Saving this page is turned off.");
       } else if (mod && event.shiftKey && (key === "s" || key === "4" || key === "3" || key === "5")) {
         // Windows Snipping (Win+Shift+S) and macOS screenshot shortcuts, where the browser sees them.
         report("screenshot_key", (event.metaKey ? "meta" : "ctrl") + "+shift+" + key);
@@ -260,7 +264,7 @@
     h.keyup = function (event) {
       if (String(event.key || "").toLowerCase() === "printscreen") {
         report("screenshot_key", "printscreen");
-        notify("Screenshots of solutions carry your name and ID.");
+        notify("Screenshots carry your name and ID.");
       }
     };
     h.beforeprint = function () {
@@ -315,7 +319,7 @@
   // ---------------------------------------------------------------------------
   /**
    * Protects `root` until the route changes. Idempotent for the same root.
-   * opts: { kind: "review" | "bookmarks", attemptId }
+   * opts: { kind: "review" | "bookmarks" | "course", attemptId }
    */
   function protect(root, opts) {
     if (!root || !document.body) return;
@@ -384,6 +388,7 @@
     }
     var onBookmarks = view === "resources" && ((parts && parts[1]) || "bookmarks") === "bookmarks";
     if (active && active.kind === "bookmarks" && !onBookmarks) release();
+    if (active && active.kind === "course" && !(view === "resources" && parts && parts[1] === "class")) release();
     if (active && active.kind === "review" && view !== "results") release();
   }
 
@@ -425,6 +430,11 @@
     onRoute: onRoute,
     stampPrintSheet: stampPrintSheet,
     prefetch: function () { loadContext(); },
+    // For the class recording player, which draws the same details over the video itself.
+    context: loadContext,
+    watermarkLines: watermarkLines,
+    watermarkTile: function (ctx) { return watermarkBackground(ctx).big; },
+    report: report,
     // Exposed for tests and the admin docs.
     _watermarkLines: watermarkLines,
     _maskEmail: maskEmail,

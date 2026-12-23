@@ -10,7 +10,9 @@ const CONTENT_GUARD_EVENT_TYPES = [
   "session_evicted", // a sign-in pushed an older device out of the device cap
   "review_fetch", // question-wise review questions served (count = questions)
   "review_limited", // a review request was refused by the daily cap or burst limit
-  // Browser-reported (review page, bookmarks)
+  "recording_play", // a class recording was opened
+  "recording_limited", // a recording was refused by the daily limit or the pacing
+  // Browser-reported (review page, bookmarks, class recordings)
   "print_attempt",
   "copy_attempt",
   "context_menu",

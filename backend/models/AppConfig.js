@@ -25,6 +25,11 @@ const appConfigSchema = new mongoose.Schema(
     practice: {
       freeSessionLimit: { type: Number, default: 1, min: 0, max: 1000 },
     },
+    // The Drive folder only course students can open (Resources → Class recordings). Kept here,
+    // not on DriveConnection, so disconnecting and reconnecting Drive can never unlock it.
+    course: {
+      folderId: { type: String, trim: true, maxlength: 128, default: "" },
+    },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }

@@ -110,6 +110,8 @@ router.get("/users-list", requireAuth, requireAdmin, validate(schemas.usersList)
 router.get("/users/:id/details", requireAuth, requireAdmin, admin.getUserDetailExtended);
 router.get("/users/:id/site-orders", requireAuth, requireAdmin, readLimiter(), admin.getUserSiteOrders);
 router.get("/users/:id/site-receipts/:paymentId", requireAuth, requireAdmin, readLimiter(), admin.getUserSiteReceipt);
+router.get("/users/:id/course-access", requireAuth, requireAdmin, readLimiter(), admin.getUserCourseAccess);
+router.post("/users/:id/course-access", requireAuth, requireAdmin, audit("USER_COURSE_ACCESS_SET", "User"), admin.setUserCourseAccess);
 router.delete("/users/:id", requireAuth, requireAdmin, audit("USER_DELETED", "User"), admin.deleteUser);
 router.post("/users/:id/revoke-sessions", requireAuth, requireAdmin, admin.revokeUserSessions);
 // Paid-content protection (docs/CONTENT_PROTECTION.md): watermark code lookup + watch list.

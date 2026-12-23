@@ -189,6 +189,7 @@ async function measure(page) {
       ["account-security", "#/account/security"],
       ["resources", "#/resources"],
       ["resources-materials", "#/resources/materials"],
+      ["resources-class", "#/resources/class"],
       ["updates", "#/updates"],
       ["updates-events", "#/updates/events"],
       ["instructions", `#/instructions/${test._id}`],

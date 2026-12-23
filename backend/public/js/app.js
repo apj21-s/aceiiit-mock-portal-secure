@@ -6993,6 +6993,7 @@
     page("Reports", "Progress", "#progress/reports", "results history compare");
     page("Bookmarks", "Resources", "#resources/bookmarks", "saved questions revise");
     page("Study material", "Resources", "#resources/materials", "notes pdf drive formula");
+    page("Class recordings", "Resources", "#resources/class", "course video lecture live class notes");
     page("Notices", "Updates", "#updates/notices", "announcements");
     page("Events and planner", "Updates", "#updates/events", "calendar reminders plan");
     page("Profile", "Account", "#account/profile", "name phone");
@@ -10898,8 +10899,74 @@
     }
   }
 
+  // ---- Resources → Class recordings (Class + Notes students only) ------------------------------
+  // Routes: #resources/class[/<folderId>] browses, #resources/class/watch/<fileId> plays. The
+  // server decides who gets in; anyone else sees one locked card and nothing about the contents.
+  var COURSE_PAGE_URL = "https://www.aceiiit.in/ugee-course";
+
+  function courseCardHtml(title, text, actionHtml) {
+    return '<div class="portal-empty-card"><h4 class="portal-empty-title">' + title + '</h4><p class="portal-empty-text">' + text + '</p>' + (actionHtml || '') + '</div>';
+  }
+
+  function mountClassRecordings(root) {
+    var parts = routeParts();
+    var alive = function () { return root.isConnected; };
+    var decode = function (value) { try { return value ? decodeURIComponent(value) : ""; } catch (_e) { return ""; } };
+    var protect = function () { if (window.AceIIIT.contentGuard) window.AceIIIT.contentGuard.protect(app, { kind: "course" }); };
+    if (parts[2] === "watch" && parts[3]) {
+      protect();
+      window.AceIIIT.recordingPlayer.mount(root, {
+        id: decode(parts[3]),
+        backHref: "#resources/class",
+        onInfo: function (info) {
+          var back = root.querySelector(".rp-back");
+          if (back && info.folderId) back.setAttribute("href", "#resources/class/" + encodeURIComponent(info.folderId));
+        }
+      });
+      return;
+    }
+    var show = function (course) {
+      if (!alive()) return;
+      if (!course.access) {
+        root.innerHTML = courseCardHtml(
+          "Class recordings are for Class + Notes students",
+          "Recordings of every live class and the course notes. Already enrolled? Sign in with the email you paid with. Access opens a few minutes after your payment is approved.",
+          '<a class="button button-primary" href="' + COURSE_PAGE_URL + '" target="_blank" rel="noopener">See the course</a>'
+        );
+      } else if (!course.folderId) {
+        root.innerHTML = courseCardHtml("No recordings yet", "Each class appears here after it's held, with its notes.");
+      } else {
+        root.innerHTML = "";
+        protect();
+        mountMaterialsBrowser(root, {
+          admin: false,
+          course: true,
+          folderId: decode(parts[2]) || course.folderId,
+          onOpenFolder: function (folderId) { navigate("resources/class" + (folderId ? "/" + encodeURIComponent(folderId) : "")); }
+        });
+      }
+    };
+    // A yes is remembered for a minute so page refreshes and folder clicks don't flash; the
+    // server still checks every request.
+    var userId = String((auth.getCurrentUser() || {}).id || "");
+    var known = driveUi.courseStatus;
+    if (known && known.userId === userId && Date.now() - known.at < DRIVE_LIST_TTL_MS) return show(known.course);
+    root.innerHTML = '<div class="drive-skeleton" aria-busy="true" aria-label="Loading class recordings"><span></span><span></span><span></span></div>';
+    Promise.resolve(store.getCourseStatus()).then(function (course) {
+      driveUi.courseStatus = course.access && course.folderId ? { userId: userId, at: Date.now(), course: course } : null;
+      show(course);
+    }).catch(function (error) {
+      if (!alive()) return;
+      root.innerHTML = '<div class="drive-notice is-error" role="alert"><p>' + escapeHtml((error && error.message) || "Class recordings couldn't be loaded.") + '</p><button type="button" class="button button-secondary button-compact">Try again</button></div>';
+      root.querySelector("button").addEventListener("click", function () { mountClassRecordings(root); });
+    });
+  }
+
   function renderResources(user, subTab) {
     subTab = subTab || "bookmarks";
+    // A background refresh redraws the page; a class that's playing must not restart.
+    var watching = routeParts();
+    if (subTab === "class" && watching[2] === "watch" && window.AceIIIT.recordingPlayer.isShowing(watching[3])) return;
 
     var latestReport = (store.getDashboardSnapshot ? store.getDashboardSnapshot(user.id).attempts : []).filter(function (a) {
       return a.status === "submitted" && a.result;
@@ -10921,7 +10988,7 @@
     // after the page renders; the open folder is in the route: #resources/materials/<folderId>.
     var materialsHtml = '<div class="materials-browser" id="materials-browser"></div>';
 
-    var activeContentHtml = subTab === "materials" ? materialsHtml : bookmarksHtml;
+    var activeContentHtml = subTab === "class" ? '<div class="class-recordings materials-browser" id="class-recordings"></div>' : subTab === "materials" ? materialsHtml : bookmarksHtml;
 
     app.innerHTML = buildShell(
       renderPrimaryNav("resources", user) +
@@ -10932,6 +10999,7 @@
       '<div class="section-sub-tabs">' +
       '<a href="#resources/bookmarks" class="sub-tab-btn' + (subTab === "bookmarks" ? ' is-active' : '') + '">BOOKMARKS</a>' +
       '<a href="#resources/materials" class="sub-tab-btn' + (subTab === "materials" ? ' is-active' : '') + '">STUDY MATERIAL</a>' +
+      '<a href="#resources/class" class="sub-tab-btn' + (subTab === "class" ? ' is-active' : '') + '"><span class="sub-tab-extra">CLASS </span>RECORDINGS</a>' +
       '</div>' +
       '</header>' +
       '<main>' + activeContentHtml + '</main>' +
@@ -10939,6 +11007,12 @@
       { fluid: true }
     );
     
+    if (subTab === "class") {
+      bmxTeardown();
+      mountClassRecordings(document.getElementById("class-recordings"));
+      return;
+    }
+
     if (subTab === "materials") {
       bmxTeardown();
       mountMaterialsBrowser(document.getElementById("materials-browser"), {
@@ -17067,6 +17141,7 @@
     adminFolderId: "",
     status: null,
     statusError: "",
+    courseStatus: null,
     mounted: null,
     menu: null,
     notice: "",
@@ -17216,8 +17291,17 @@
       '</div></div>';
   }
 
+  /** The same browser serves Study material and Class recordings; only the links differ. */
+  function driveInCourse() {
+    return Boolean(driveUi.mounted && driveUi.mounted.options.course);
+  }
+
+  function driveRoute() {
+    return driveInCourse() ? "#resources/class" : "#resources/materials";
+  }
+
   function buildDriveCrumbsHtml(listing, admin) {
-    var crumbs = (listing && listing.breadcrumbs) || [{ id: "", name: "Study material" }];
+    var crumbs = (listing && listing.breadcrumbs) || [{ id: "", name: driveInCourse() ? "Class recordings" : "Study material" }];
     return '<nav class="drive-crumbs" aria-label="Folder path"><ol>' + crumbs.map(function (crumb, index) {
       var last = index === crumbs.length - 1;
       var id = index === 0 ? "" : crumb.id;
@@ -17225,8 +17309,8 @@
       if (last) return '<li><span aria-current="page">' + label + '</span></li>';
       return '<li>' + (admin
         ? '<button type="button" class="drive-crumb" data-drive-open="' + escapeAttribute(id) + '">' + label + '</button>'
-        : '<a class="drive-crumb" href="#resources/materials' + (id ? "/" + encodeURIComponent(id) : "") + '">' + label + '</a>') + '</li>';
-    }).join("") + '</ol></nav>';
+        : '<a class="drive-crumb" href="' + driveRoute() + (id ? "/" + encodeURIComponent(id) : "") + '">' + label + '</a>') + '</li>';
+    }).join("") + '</ol>' + (admin && listing && listing.folder && listing.folder.course ? '<span class="drive-lock">Course students only</span>' : '') + '</nav>';
   }
 
   function buildDriveToolbarHtml(listing, admin) {
@@ -17234,7 +17318,7 @@
       buildDriveCrumbsHtml(listing, admin) +
       '<div class="drive-tools">' +
       '<div class="drive-search" role="search">' +
-      '<label class="sr-only" for="drive-search-input">Search study material</label>' +
+      '<label class="sr-only" for="drive-search-input">' + (driveInCourse() ? 'Search class recordings' : 'Search study material') + '</label>' +
       '<input id="drive-search-input" type="search" placeholder="Search files" autocomplete="off" value="' + escapeAttribute(driveUi.query) + '" data-drive-search>' +
       '</div>' +
       '<div class="drive-view" role="group" aria-label="Layout">' +
@@ -17255,11 +17339,12 @@
     var count = folder.itemCount === null || folder.itemCount === undefined ? "" : folder.itemCount + (folder.itemCount === 1 ? " item" : " items");
     var inner = '<span class="drive-folder-icon"' + (folder.color ? ' style="color:' + escapeAttribute(folder.color) + ';"' : '') + '>' + DRIVE_ICON_FOLDER + '</span>' +
       '<span class="drive-folder-text"><span class="drive-folder-name">' + escapeHtml(folder.name) + '</span>' +
-      (count ? '<span class="drive-folder-meta">' + escapeHtml(count) + '</span>' : '') + '</span>';
+      (count ? '<span class="drive-folder-meta">' + escapeHtml(count) + '</span>' : '') + '</span>' +
+      (folder.courseOnly ? '<span class="drive-lock">Course students only</span>' : '');
     return '<li class="drive-folder" data-drop-folder="' + escapeAttribute(folder.id) + '" data-drop-name="' + escapeAttribute(folder.name) + '">' +
       (admin
         ? '<button type="button" class="drive-folder-link" data-drive-open="' + escapeAttribute(folder.id) + '">' + inner + '</button>'
-        : '<a class="drive-folder-link" href="#resources/materials/' + encodeURIComponent(folder.id) + '">' + inner + '</a>') +
+        : '<a class="drive-folder-link" href="' + driveRoute() + '/' + encodeURIComponent(folder.id) + '">' + inner + '</a>') +
       (admin ? buildDriveMoreButton(folder) : '') +
       '</li>';
   }
@@ -17273,15 +17358,22 @@
     var thumb = driveUi.view === "grid"
       ? '<span class="drive-thumb">' + (file.hasThumbnail ? '<img src="/api/materials/files/' + encodeURIComponent(file.id) + '/thumbnail" alt="" loading="lazy" onerror="this.remove()">' : '') + driveBadge(file) + '</span>'
       : driveBadge(file);
+    // Class content: videos play in the portal, notes open with the student's name, no downloads.
+    var course = !admin && driveInCourse();
+    var opens = course && driveKindOf(file).kind === "video"
+      ? 'href="#resources/class/watch/' + encodeURIComponent(file.id) + '"'
+      : 'href="' + driveFileUrl(file.id, false) + '" target="_blank" rel="noopener"';
     return '<li class="drive-file">' +
       thumb +
-      '<a class="drive-file-name" href="' + driveFileUrl(file.id, false) + '" target="_blank" rel="noopener">' +
+      '<a class="drive-file-name" ' + opens + '>' +
       '<span class="drive-file-title">' + escapeHtml(file.name) + '</span>' +
+      (file.studentsCanOpen === false ? '<span class="drive-file-path is-warn">Students can\'t open this type. Upload it as MP4 or PDF.</span>' : '') +
+      (file.publicLink ? '<span class="drive-file-path is-warn">Anyone with its Drive link can open this.</span>' : '') +
       (path ? '<span class="drive-file-path">' + escapeHtml(path.join(" › ")) + '</span>' : '') +
       '</a>' +
       '<span class="drive-file-size">' + escapeHtml(size) + '</span>' +
       '<span class="drive-file-date">' + escapeHtml(driveDate(file.modifiedTime)) + '</span>' +
-      '<a class="drive-icon-btn" href="' + driveFileUrl(file.id, true) + '" aria-label="' + escapeAttribute("Download " + file.name) + '" title="Download">' + DRIVE_ICON_DOWNLOAD + '</a>' +
+      (course ? '' : '<a class="drive-icon-btn" href="' + driveFileUrl(file.id, true) + '" aria-label="' + escapeAttribute("Download " + file.name) + '" title="Download">' + DRIVE_ICON_DOWNLOAD + '</a>') +
       (admin ? buildDriveMoreButton(file) : '') +
       '</li>';
   }
@@ -17305,7 +17397,7 @@
     }
     if (error && !listing) {
       if (error.code === "DRIVE_NOT_FOUND" && m.options.folderId) {
-        return '<div class="drive-empty"><p>This folder isn\'t available any more.</p><button type="button" class="button button-secondary button-compact" data-drive-open="">Back to Study material</button></div>';
+        return '<div class="drive-empty"><p>This folder isn\'t available any more.</p><button type="button" class="button button-secondary button-compact" data-drive-open="">Back to ' + (driveInCourse() ? 'Class recordings' : 'Study material') + '</button></div>';
       }
       return '<div class="drive-notice is-error" role="alert"><p>' + escapeHtml(error.message) + '</p><button type="button" class="button button-secondary button-compact" data-drive-action="retry">Try again</button></div>';
     }
@@ -17314,6 +17406,11 @@
       return admin ? '' : '<div class="portal-empty-card"><h4 class="portal-empty-title">Study material isn\'t available yet</h4><p class="portal-empty-text">Notes and formula sheets appear here as soon as your instructors publish them.</p><a href="#resources/bookmarks" class="button button-secondary">Revise your bookmarks</a></div>';
     }
     var html = '';
+    var shared = admin ? listing.folders.concat(listing.files).filter(function (i) { return i.publicLink; }) : [];
+    if (shared.length) {
+      html += '<div class="drive-notice is-error" role="alert"><p><strong>Shared outside the portal:</strong> ' + escapeHtml(shared.slice(0, 5).map(function (i) { return i.name; }).join(", ")) + (shared.length > 5 ? ' and ' + (shared.length - 5) + ' more' : '') +
+        '. Anyone with the Google Drive link can open ' + (shared.length === 1 ? 'it' : 'them') + ' without paying. In Google Drive, set Share → General access to <strong>Restricted</strong>.</p></div>';
+    }
     if (listing.folders.length) {
       html += '<section aria-label="Folders"><h3 class="drive-section-label">Folders</h3><ul class="drive-folders">' + listing.folders.map(function (f) { return buildDriveFolderTile(f, admin); }).join("") + '</ul></section>';
     }
@@ -17322,7 +17419,7 @@
         (driveUi.view === "list" ? '<div class="drive-list-head" aria-hidden="true"><span>Name</span><span>Size</span><span>Modified</span></div>' : '') +
         '<ul class="drive-files">' + listing.files.map(function (f) { return buildDriveFileRow(f, admin); }).join("") + '</ul></section>';
     }
-    if (!html) {
+    if (!listing.folders.length && !listing.files.length) {
       html = admin
         ? '<div class="drive-empty is-drop"><p>This folder is empty.</p><p class="drive-empty-hint">Drop files here, or</p><button type="button" class="button button-primary button-compact" data-drive-action="upload">Upload files</button></div>'
         : '<div class="drive-empty"><p>Nothing here yet.</p></div>';
@@ -17381,7 +17478,7 @@
     }
     driveUi.results = null;
     renderDriveBody();
-    Promise.resolve(store.searchMaterials(q)).then(function (data) {
+    Promise.resolve(store.searchMaterials(q, driveInCourse())).then(function (data) {
       if (seq !== driveUi.searchSeq) return;
       driveUi.results = (data && data.items) || [];
       renderDriveBody();
@@ -17446,6 +17543,7 @@
             return '<button type="button" role="menuitemradio" aria-checked="' + ((item.color || "") === c[0]) + '" class="drive-swatch" data-drive-color="' + escapeAttribute(c[0]) + '" aria-label="' + escapeAttribute(c[1]) + '" title="' + escapeAttribute(c[1]) + '"' + (c[0] ? ' style="background:' + escapeAttribute(c[0]) + ';"' : '') + '></button>';
           }).join("") + '</div>'
         : '') +
+      (item.kind === "folder" ? '<button type="button" role="menuitem" data-drive-do="' + (item.courseOnly ? 'course-off">Open to every student' : 'course-on">Make course-only') + '</button>' : '') +
       '<a role="menuitem" href="' + escapeAttribute(driveWebUrl(item)) + '" target="_blank" rel="noopener">Open in Google Drive</a>' +
       '<button type="button" role="menuitem" class="is-danger" data-drive-do="delete">Delete</button>';
     document.body.appendChild(el);
@@ -17520,6 +17618,16 @@
       });
     } else if (what === "move") {
       openDriveMovePicker(item);
+    } else if (what === "course-on") {
+      uiConfirm("Make “" + item.name + "” course-only?\n\nOnly Class + Notes students will see it, under Resources → Class recordings. It leaves Study material. Only one folder can be course-only: if another one is now, it opens to every student.", { confirmLabel: "Make course-only" }).then(function (confirmed) {
+        if (!confirmed) return;
+        Promise.resolve(store.setCourseFolder(item.id)).then(function () { afterDriveChange(item.name + " is now for course students only."); }).catch(driveFail);
+      });
+    } else if (what === "course-off") {
+      uiConfirm("Open “" + item.name + "” to every student?\n\nEveryone signed in, free accounts included, will be able to open and download everything in it.", { confirmLabel: "Open to everyone", destructive: true }).then(function (confirmed) {
+        if (!confirmed) return;
+        Promise.resolve(store.setCourseFolder(null)).then(function () { afterDriveChange(item.name + " is open to every student."); }).catch(driveFail);
+      });
     }
   }
 
@@ -17889,7 +17997,40 @@
     return '<section class="user-detail-section"><h4>On the AceIIIT site</h4>' + body + '</section>';
   }
 
-  function buildAdminUserDetailsHtml(details, site) {
+  var COURSE_SOURCE_TEXT = { admin: "admin account", site: "bought Class + Notes", paused: "paid access is paused in Content protection" };
+
+  // Class recordings: whether this student gets in, why, and the admin's override.
+  function buildCourseAccessHtml(course) {
+    if (!course || course.error) return '<section class="user-detail-section" data-course-access><h4>Class recordings</h4><p class="user-detail-muted">Couldn&rsquo;t check access' + (course && course.error ? ' (' + escapeHtml(course.error) + ')' : '') + '.</p></section>';
+    var why = course.source === "manual" ? (course.access ? "given by an admin" : "removed by an admin") : COURSE_SOURCE_TEXT[course.source] || "no Class + Notes purchase with this email";
+    var button = function (manual, label, tone) { return '<button type="button" class="button button-' + tone + ' button-compact" data-course-set="' + manual + '">' + label + '</button>'; };
+    var actions = course.source === "admin" || course.source === "paused" ? "" :
+      (course.access ? button("blocked", "Remove access", "secondary") : button("granted", "Give access", "primary")) +
+      (course.source === "manual" ? button("", "Follow their purchase", "secondary") : "");
+    return '<section class="user-detail-section" data-course-access><h4>Class recordings</h4>' +
+      '<p class="user-detail-lead">' + statusChip(course.access ? "Can watch" : "No access", course.access ? "good" : "muted") + ' ' + escapeHtml(why) + '</p>' +
+      (actions ? '<div class="button-row">' + actions + '</div>' : '') + '</section>';
+  }
+
+  function bindCourseAccess(userId) {
+    var overlay = document.querySelector("[data-admin-modal]");
+    if (!overlay) return;
+    overlay.addEventListener("click", function (event) {
+      var button = event.target.closest && event.target.closest("[data-course-set]");
+      if (!button) return;
+      button.disabled = true;
+      Promise.resolve(store.setUserCourseAccess(userId, button.getAttribute("data-course-set"))).then(function (course) {
+        overlay.querySelector("[data-course-access]").outerHTML = buildCourseAccessHtml(course);
+        var next = overlay.querySelector("[data-course-set]");
+        if (next) next.focus();
+      }).catch(function (error) {
+        button.disabled = false;
+        uiAlert((error && error.message) || "Couldn't change access.", { tone: "error" });
+      });
+    });
+  }
+
+  function buildAdminUserDetailsHtml(details, site, course) {
     var u = (details && details.user) || {};
     var entitlements = (details && details.entitlements) || [];
     var payments = (details && details.payments) || [];
@@ -17973,7 +18114,7 @@
 
     return '<div class="user-detail">' +
       '<p class="user-detail-email">' + escapeHtml(u.email || "") + '</p>' +
-      accessHtml + paymentsHtml + buildSiteOrdersHtml(u.id, site) + profileHtml + attemptsHtml +
+      accessHtml + buildCourseAccessHtml(course) + paymentsHtml + buildSiteOrdersHtml(u.id, site) + profileHtml + attemptsHtml +
       '</div>';
   }
 
@@ -21488,11 +21629,15 @@
               // The site lookup is an extra: if it fails, the rest of the window still opens.
               Promise.resolve(store.getUserSiteOrders ? store.getUserSiteOrders(uId) : null).catch(function (siteError) {
                 return { error: siteError && siteError.message ? siteError.message : "network error" };
+              }),
+              Promise.resolve(store.getUserCourseAccess(uId)).catch(function (courseError) {
+                return { error: courseError && courseError.message ? courseError.message : "network error" };
               })
             ]);
             var details = loaded[0];
             hideOverlayLoader();
-            showAdminModal(details.user.name || details.user.email || "Student", buildAdminUserDetailsHtml(details, loaded[1]), true);
+            showAdminModal(details.user.name || details.user.email || "Student", buildAdminUserDetailsHtml(details, loaded[1], loaded[2]), true);
+            bindCourseAccess(uId);
           } catch (err) {
             uiAlert("Failed to load user details: " + (err.message || String(err)), { tone: "error" });
           } finally {
@@ -22185,6 +22330,7 @@
     }
     syncMentorWithRoute(view, parts, user);
     if (window.AceIIIT.contentGuard) window.AceIIIT.contentGuard.onRoute(view, parts, user);
+    if (!user || view !== "resources" || parts[1] !== "class" || parts[2] !== "watch") window.AceIIIT.recordingPlayer.unmount();
     if (view !== "results") runtime.openReview = null;
     else if (runtime.openReview && reviewOpenOn(parts[1])) runtime.openReview.scrollY = window.scrollY;
     scheduleWhatsNew(view, user);

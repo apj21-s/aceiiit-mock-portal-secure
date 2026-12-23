@@ -289,6 +289,7 @@ const SIGNAL_WEIGHTS = {
   context_menu: 0.5,
   blocked_shortcut: 1,
   review_limited: 5,
+  recording_limited: 5,
   session_evicted: 2,
 };
 

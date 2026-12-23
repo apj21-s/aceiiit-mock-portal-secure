@@ -21,6 +21,7 @@ const { escapeRegex } = require("../utils/escapeRegex");
 const IntegrityEvent = require("../models/IntegrityEvent");
 const { getActiveSeason } = require("../services/seasonService");
 const { grantEntitlement } = require("../services/entitlementService");
+const { courseAccessOf } = require("../services/courseAccessService");
 const { getSiteCustomer, fetchSiteReceipt } = require("../services/siteCustomerService");
 const { purgeUserCascade } = require("../services/accountPurgeService");
 const { logger, errorSummary } = require("../utils/logger");
@@ -1232,6 +1233,31 @@ async function getUserSiteOrders(req, res, next) {
   }
 }
 
+/** Can this student open Class recordings, and why (services/courseAccessService.js)? */
+async function getUserCourseAccess(req, res, next) {
+  try {
+    const user = await User.findById(req.params.id).lean();
+    if (!user || user.deletedAt) return res.status(404).json({ error: "User not found" });
+    res.set("Cache-Control", "no-store");
+    return res.json(await courseAccessOf(user));
+  } catch (err) {
+    return next(err);
+  }
+}
+
+/** An admin's decision for one student: "granted", "blocked", or "" to follow the purchase. */
+async function setUserCourseAccess(req, res, next) {
+  try {
+    const manual = req.body && req.body.manual;
+    if (!["", "granted", "blocked"].includes(manual)) return res.status(400).json({ error: "Choose give, remove or follow the purchase.", code: "VALIDATION_ERROR" });
+    const user = await User.findOneAndUpdate({ _id: req.params.id, deletedAt: null }, { $set: { "courseAccess.manual": manual } }, { new: true }).lean();
+    if (!user) return res.status(404).json({ error: "User not found" });
+    return res.json(await courseAccessOf(user));
+  } catch (err) {
+    return next(err);
+  }
+}
+
 /** A payment screenshot from the AceIIIT site, streamed so the browser never sees a site link. */
 async function getUserSiteReceipt(req, res, next) {
   try {
@@ -1455,6 +1481,8 @@ module.exports = {
   getSectionDefaultMarking,
   getUserSiteOrders,
   getUserSiteReceipt,
+  getUserCourseAccess,
+  setUserCourseAccess,
   getAttemptIntegrity,
   invalidateAttempt,
   snapshot,

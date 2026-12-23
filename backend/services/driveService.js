@@ -1,5 +1,6 @@
 const { google } = require("googleapis");
 
+const AppConfig = require("../models/AppConfig");
 const DriveConnection = require("../models/DriveConnection");
 const { encryptSecret, decryptSecret } = require("../utils/crypto");
 const { logger, errorSummary } = require("../utils/logger");
@@ -11,6 +12,8 @@ const { logger, errorSummary } = require("../utils/logger");
 // - listings and metadata, cached briefly in memory and cleared on every portal write;
 // - the ancestry guard: an id is usable only if it lies under the root folder, so the portal
 //   can never expose anything else in that Drive;
+// - the course guard: one folder (and everything in it) is for course students only. Reads take
+//   a `viewer`; without one the course folder is closed, so a forgotten caller can't leak it;
 // - streaming file bytes, and opening resumable upload sessions the admin's browser uploads to.
 // Tests swap the Drive calls with setDriveImplementation().
 
@@ -20,7 +23,10 @@ const DEFAULT_ROOT_NAME = "AceIIIT Study Materials";
 const LIST_TTL_MS = 60 * 1000;
 const META_TTL_MS = 5 * 60 * 1000;
 const MAX_DEPTH = 32;
-const ITEM_FIELDS = "id,name,mimeType,size,modifiedTime,parents,folderColorRgb,hasThumbnail,trashed,webViewLink";
+// A player asks for "from here to the end". Answering with a few MB at a time keeps a paused
+// or abandoned video from holding a Drive download (and a server connection) open.
+const VIDEO_CHUNK_BYTES = 8 * 1024 * 1024;
+const ITEM_FIELDS = "id,name,mimeType,size,modifiedTime,parents,folderColorRgb,hasThumbnail,trashed,webViewLink,videoMediaMetadata(durationMillis),permissions(type)";
 const ID_RE = /^[A-Za-z0-9_-]{8,128}$/;
 
 class DriveError extends Error {
@@ -110,6 +116,7 @@ let impl = realImplementation;
 
 function setDriveImplementation(next) {
   impl = next || realImplementation;
+  courseFolderCache = null;
   clearDriveCache();
 }
 
@@ -141,7 +148,7 @@ async function call(fn) {
   try {
     return await fn(token, connection);
   } catch (err) {
-    if (err instanceof DriveError) throw err;
+    if (err instanceof DriveError || (err && err.expose && err.code)) throw err; // ours, or the viewer's refusal
     const status = Number(err && (err.status || err.code || (err.response && err.response.status))) || 0;
     const reason = String((err && err.message) || "");
     if (/invalid_grant|unauthorized_client|Token has been expired or revoked/i.test(reason) || status === 401) {
@@ -245,6 +252,76 @@ function isFolder(item) {
   return item && item.mimeType === FOLDER_MIME;
 }
 
+// ---------------------------------------------------------------------------
+// The course folder (Resources → Class recordings)
+// ---------------------------------------------------------------------------
+let courseFolderCache = null;
+
+async function getCourseFolderId() {
+  if (courseFolderCache && courseFolderCache.expiresAt > Date.now()) return courseFolderCache.value;
+  const config = await AppConfig.findOne({ key: "global" }).select("course").lean();
+  const value = (config && config.course && config.course.folderId) || "";
+  courseFolderCache = { value, expiresAt: Date.now() + 30 * 1000 };
+  return value;
+}
+
+/**
+ * Who is reading: { admin, hasCourseAccess: async () => boolean, onRecording }. onRecording is
+ * called before any byte of a class recording goes to a student (see openFile).
+ */
+const NO_COURSE_VIEWER = Object.freeze({ admin: false, hasCourseAccess: async () => false });
+
+/** In the course folder students get MP4-style videos and PDFs (stamped), nothing else. */
+function courseKind(contentType) {
+  if (/^video\/(mp4|webm|ogg)$/.test(contentType)) return "video";
+  return contentType === "application/pdf" ? "pdf" : "";
+}
+
+/** Admins see what would get around the portal: public Drive links, files students can't open. */
+function courseItemView(item, view) {
+  const exported = EXPORTS[item.mimeType];
+  return {
+    ...view,
+    publicLink: (item.permissions || []).some((p) => p.type === "anyone" || p.type === "domain"),
+    ...(isFolder(item) ? {} : { studentsCanOpen: Boolean(courseKind(exported ? exported.mime : item.mimeType || "")) }),
+  };
+}
+
+function inCourse(chain, courseFolderId) {
+  return Boolean(courseFolderId) && chain.some((item) => item.id === courseFolderId);
+}
+
+/** Throws unless this viewer may read the item at the end of `chain`; true if it's course content. */
+async function guardCourse(chain, viewer) {
+  if (!inCourse(chain, await getCourseFolderId())) return false;
+  if (!viewer.admin && !(await viewer.hasCourseAccess())) {
+    throw new DriveError(403, "COURSE_ONLY", "Class recordings are for Class + Notes students.");
+  }
+  return true;
+}
+
+/** Makes a folder under the root course-only, or (null) opens it to everyone again. */
+async function setCourseFolder(folderId, actorUserId) {
+  let folder = null;
+  if (folderId) {
+    folder = await call(async (token, connection) => {
+      if (folderId === connection.rootFolderId) throw new DriveError(400, "DRIVE_ROOT", "Pick a folder inside Study material, not Study material itself.");
+      const chain = await pathTo(impl.files(token), connection, folderId);
+      const item = chain[chain.length - 1];
+      if (!isFolder(item)) throw new DriveError(400, "DRIVE_NOT_A_FOLDER", "Only a folder can be made course-only.");
+      return { id: item.id, name: item.name };
+    });
+  }
+  await AppConfig.findOneAndUpdate(
+    { key: "global" },
+    { $set: { "course.folderId": folder ? folder.id : "", updatedBy: actorUserId || null }, $setOnInsert: { key: "global" } },
+    { upsert: true }
+  );
+  courseFolderCache = null;
+  clearDriveCache();
+  return folder;
+}
+
 function itemView(item, counts) {
   const folder = isFolder(item);
   return {
@@ -273,18 +350,21 @@ async function listAll(files, params) {
 }
 
 /** One folder's contents: folders first, then files, in natural name order. */
-async function listFolder(folderId) {
+async function listFolder(folderId, viewer = NO_COURSE_VIEWER) {
   return call(async (token, connection) => {
     const files = impl.files(token);
     const id = folderId || connection.rootFolderId;
     const chain = await pathTo(files, connection, id);
     const folder = chain[chain.length - 1];
     if (!isFolder(folder)) throw new DriveError(400, "DRIVE_NOT_A_FOLDER", "That isn't a folder.");
+    const course = await guardCourse(chain, viewer);
+    const courseFolderId = await getCourseFolderId();
     const cached = listCache.get(id);
     let items;
     let counts;
+    let courseParentId;
     if (cached && cached.expiresAt > Date.now()) {
-      ({ items, counts } = cached.value);
+      ({ items, counts, courseParentId } = cached.value);
     } else {
       items = await listAll(files, { q: `'${id}' in parents and trashed = false`, fields: `nextPageToken, files(${ITEM_FIELDS})`, orderBy: "folder,name_natural" });
       items.forEach((item) => metaCache.set(item.id, { value: item, expiresAt: Date.now() + META_TTL_MS }));
@@ -293,15 +373,28 @@ async function listFolder(folderId) {
       for (let i = 0; i < folderIds.length; i += 40) {
         const chunk = folderIds.slice(i, i + 40);
         const children = await listAll(files, { q: `(${chunk.map((c) => `'${c}' in parents`).join(" or ")}) and trashed = false`, fields: "nextPageToken, files(id,parents)" });
-        children.forEach((child) => (child.parents || []).forEach((p) => { if (chunk.includes(p)) counts.set(p, (counts.get(p) || 0) + 1); }));
+        children.forEach((child) => (child.parents || []).forEach((p) => {
+          if (!chunk.includes(p)) return;
+          counts.set(p, (counts.get(p) || 0) + 1);
+          if (child.id === courseFolderId) courseParentId = p;
+        }));
       }
-      listCache.set(id, { value: { items, counts }, expiresAt: Date.now() + LIST_TTL_MS });
+      listCache.set(id, { value: { items, counts, courseParentId }, expiresAt: Date.now() + LIST_TTL_MS });
     }
+    // Students reach the course folder from Class recordings, whose path starts at that folder;
+    // Study material never shows it, not even in a folder's item count.
+    const path = course && !viewer.admin ? chain.slice(chain.findIndex((f) => f.id === courseFolderId)) : chain;
+    const folders = items.filter(isFolder).filter((f) => viewer.admin || f.id !== courseFolderId);
     return {
-      folder: { id: folder.id, name: id === connection.rootFolderId ? "Study material" : folder.name, isRoot: id === connection.rootFolderId },
-      breadcrumbs: chain.filter(isFolder).map((f) => ({ id: f.id, name: f.id === connection.rootFolderId ? "Study material" : f.name })),
-      folders: items.filter(isFolder).map((f) => itemView(f, counts)),
-      files: items.filter((f) => !isFolder(f)).map((f) => itemView(f)),
+      folder: { id: folder.id, name: id === connection.rootFolderId ? "Study material" : folder.name, isRoot: id === connection.rootFolderId, course },
+      breadcrumbs: path.filter(isFolder).map((f) => ({ id: f.id, name: f.id === connection.rootFolderId ? "Study material" : f.name })),
+      folders: folders.map((f) => {
+        const view = itemView(f, counts);
+        if (!viewer.admin && f.id === courseParentId) view.itemCount -= 1;
+        if (!viewer.admin || !(course || f.id === courseFolderId)) return view;
+        return { ...courseItemView(f, view), courseOnly: f.id === courseFolderId };
+      }),
+      files: items.filter((f) => !isFolder(f)).map((f) => (viewer.admin && course ? courseItemView(f, itemView(f)) : itemView(f))),
     };
   });
 }
@@ -310,12 +403,20 @@ function escapeQuery(text) {
   return String(text).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
-/** Name search across Drive, keeping only items under the root (with their folder path). */
-async function search(text) {
+/**
+ * Name search across Drive, keeping only items under the root (with their folder path).
+ * Students search one side at a time: course content (`course: true`, course students only) or
+ * everything else. Admins search it all.
+ */
+async function search(text, { viewer = NO_COURSE_VIEWER, course = false } = {}) {
   const term = String(text || "").trim().slice(0, 80);
   if (term.length < 2) return { items: [] };
   return call(async (token, connection) => {
     const files = impl.files(token);
+    const courseFolderId = await getCourseFolderId();
+    if (course && !viewer.admin && !(await viewer.hasCourseAccess())) {
+      throw new DriveError(403, "COURSE_ONLY", "Class recordings are for Class + Notes students.");
+    }
     const res = await files.list({
       q: `name contains '${escapeQuery(term)}' and trashed = false`,
       fields: `files(${ITEM_FIELDS})`,
@@ -328,7 +429,11 @@ async function search(text) {
     for (const item of res.data.files || []) {
       if (item.id === connection.rootFolderId) continue;
       try {
-        const chain = await pathTo(files, connection, item.id);
+        let chain = await pathTo(files, connection, item.id);
+        if (!viewer.admin) {
+          if (item.id === courseFolderId || inCourse(chain, courseFolderId) !== course) continue;
+          if (course) chain = chain.slice(chain.findIndex((f) => f.id === courseFolderId));
+        }
         items.push({ ...itemView(item), path: chain.slice(0, -1).map((f) => (f.id === connection.rootFolderId ? "Study material" : f.name)) });
       } catch (_err) {
         // Not under the study-materials root: never shown.
@@ -346,15 +451,51 @@ const EXPORTS = {
   "application/vnd.google-apps.drawing": { mime: "application/pdf", ext: "pdf" },
 };
 
+/** An open-ended video range ("bytes=N-") cut to one chunk; anything else unchanged. */
+function videoRange(range, contentType, size) {
+  const open = /^bytes=(\d+)-$/.exec(range || "");
+  if (!open || !/^video\//.test(contentType) || !size) return range;
+  const start = Number(open[1]);
+  return start >= size ? range : `bytes=${start}-${Math.min(start + VIDEO_CHUNK_BYTES, size) - 1}`;
+}
+
+/** One chunk of a class recording. Whole-file and long requests are cut to a chunk too. */
+function recordingRange(range, size) {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range || "");
+  if (!m || !size || Number(m[1]) >= size) throw new DriveError(416, "RECORDING_RANGE", "Open this recording from Class recordings.");
+  const start = Number(m[1]);
+  const end = Math.min(m[2] ? Number(m[2]) : size - 1, start + VIDEO_CHUNK_BYTES - 1, size - 1);
+  if (end < start) throw new DriveError(416, "RECORDING_RANGE", "Open this recording from Class recordings.");
+  return { header: `bytes=${start}-${end}`, bytes: end - start + 1 };
+}
+
+/** What the player needs before it starts. Throws unless this is a video the student may watch. */
+async function recordingInfo(id, viewer = NO_COURSE_VIEWER) {
+  return call(async (token, connection) => {
+    const chain = await pathTo(impl.files(token), connection, id);
+    const item = chain[chain.length - 1];
+    if (!(await guardCourse(chain, viewer)) || courseKind(item.mimeType) !== "video") {
+      throw new DriveError(415, "NOT_A_RECORDING", "This video can't play here. Ask your instructor to upload it as MP4.");
+    }
+    const parent = chain[chain.length - 2];
+    return { id: item.id, name: item.name, folderId: parent ? parent.id : "" };
+  });
+}
+
 /**
  * The bytes of a file under the root, for streaming to a signed-in user. Only safe types are
  * shown inline (never HTML/SVG/scripts from someone's Drive on the portal's origin).
+ *
+ * Course content for a student is stricter: videos come one chunk at a time and only after
+ * viewer.onRecording allows it, PDFs come back with stamp: true (the caller must stamp them
+ * before sending), nothing is an attachment, and other types aren't sent at all.
  */
-async function openFile(id, { range, download } = {}) {
+async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER } = {}) {
   return call(async (token, connection) => {
     const files = impl.files(token);
     const chain = await pathTo(files, connection, id);
     const item = chain[chain.length - 1];
+    const course = await guardCourse(chain, viewer);
     if (isFolder(item)) throw new DriveError(400, "DRIVE_IS_FOLDER", "That's a folder, not a file.");
     const exported = EXPORTS[item.mimeType];
     if (/^application\/vnd\.google-apps\./.test(item.mimeType) && !exported) {
@@ -362,26 +503,44 @@ async function openFile(id, { range, download } = {}) {
     }
     const contentType = exported ? exported.mime : item.mimeType || "application/octet-stream";
     const name = exported && !/\.pdf$/i.test(item.name) ? `${item.name}.pdf` : item.name;
+    const size = Number(item.size) || 0;
+    const kind = course && !viewer.admin ? courseKind(contentType) || "refused" : "";
+    if (kind === "refused") throw new DriveError(415, "COURSE_TYPE", "This file can't be opened here. Ask your instructor to upload it as a PDF or MP4.");
+    let asked = kind === "pdf" ? null : videoRange(range, contentType, size);
+    let refund = null;
+    if (kind === "video") {
+      if (!viewer.onRecording) throw new DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
+      const chunk = recordingRange(range, size);
+      asked = chunk.header;
+      refund = await viewer.onRecording({ id, bytes: chunk.bytes, size, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0 });
+    }
     const res = exported
       ? await files.export({ fileId: id, mimeType: exported.mime }, { responseType: "stream" })
-      : await files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", headers: range ? { Range: range } : {} });
-    const headers = res.headers || {};
+      : await files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "stream", headers: asked ? { Range: asked } : {} });
+    // gaxios 7 gives a fetch Headers object, where headers["content-range"] is always undefined:
+    // seeks were answered 206 with the whole file's length and no Content-Range, which stops
+    // the browser's video player.
+    const rawHeaders = res.headers || {};
+    const header = (key) => (typeof rawHeaders.get === "function" ? rawHeaders.get(key) : rawHeaders[key]) || null;
     return {
       stream: res.data,
       status: res.status === 206 ? 206 : 200,
       contentType,
       name,
-      inline: !download && INLINE_TYPES.test(contentType),
-      length: headers["content-length"] || (exported ? null : item.size) || null,
-      contentRange: headers["content-range"] || null,
+      course,
+      stamp: kind === "pdf",
+      refund,
+      inline: Boolean(kind) || (!download && INLINE_TYPES.test(contentType)),
+      length: header("content-length") || (exported ? null : item.size) || null,
+      contentRange: header("content-range"),
     };
   });
 }
 
-async function openThumbnail(id) {
+async function openThumbnail(id, viewer = NO_COURSE_VIEWER) {
   return call(async (token, connection) => {
     const files = impl.files(token);
-    await pathTo(files, connection, id);
+    await guardCourse(await pathTo(files, connection, id), viewer);
     const res = await files.get({ fileId: id, fields: "thumbnailLink", supportsAllDrives: true });
     const link = res.data && res.data.thumbnailLink;
     if (!link) throw new DriveError(404, "DRIVE_NO_THUMBNAIL", "No preview for this file.");
@@ -520,6 +679,7 @@ module.exports = {
   listFolder,
   search,
   openFile,
+  recordingInfo,
   openThumbnail,
   createFolder,
   updateItem,
@@ -527,6 +687,8 @@ module.exports = {
   startUpload,
   finishUpload,
   setRootFolder,
+  getCourseFolderId,
+  setCourseFolder,
   clearDriveCache,
   maxUploadBytes,
   setDriveImplementation,

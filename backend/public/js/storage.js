@@ -3408,8 +3408,33 @@
     return api("/api/materials" + folderQuery(folderId), { method: "GET" });
   }
 
-  async function searchMaterials(query) {
-    return api("/api/materials/search?q=" + encodeURIComponent(String(query || "")), { method: "GET" });
+  async function searchMaterials(query, course) {
+    return api("/api/materials/search?q=" + encodeURIComponent(String(query || "")) + (course ? "&course=1" : ""), { method: "GET" });
+  }
+
+  /** Class recordings: { access, folderId } (folderId only with access). */
+  async function getCourseStatus() {
+    return api("/api/materials/course", { method: "GET" });
+  }
+
+  async function startRecording(fileId) {
+    return api("/api/materials/files/" + encodeURIComponent(fileId) + "/play", { method: "POST", body: "{}" });
+  }
+
+  async function checkRecording(fileId, playId) {
+    return api("/api/materials/files/" + encodeURIComponent(fileId) + "/play?play=" + encodeURIComponent(playId || ""), { method: "GET" });
+  }
+
+  async function setCourseFolder(folderId) {
+    return api("/api/materials/course-folder", { method: "POST", body: JSON.stringify({ folderId: folderId || null }) });
+  }
+
+  async function getUserCourseAccess(userId) {
+    return api("/api/admin/users/" + encodeURIComponent(String(userId)) + "/course-access", { method: "GET" });
+  }
+
+  async function setUserCourseAccess(userId, manual) {
+    return api("/api/admin/users/" + encodeURIComponent(String(userId)) + "/course-access", { method: "POST", body: JSON.stringify({ manual: manual }) });
   }
 
   async function getDriveStatus() {
@@ -3715,6 +3740,12 @@
     connectDrive: connectDrive,
     disconnectDrive: disconnectDrive,
     setDriveRoot: setDriveRoot,
+    getCourseStatus: getCourseStatus,
+    startRecording: startRecording,
+    checkRecording: checkRecording,
+    setCourseFolder: setCourseFolder,
+    getUserCourseAccess: getUserCourseAccess,
+    setUserCourseAccess: setUserCourseAccess,
     refreshMaterialsCache: refreshMaterialsCache,
     createMaterialFolder: createMaterialFolder,
     updateMaterialItem: updateMaterialItem,
