@@ -224,7 +224,8 @@ One folder inside the study materials can be course-only. It uses the same Drive
 
 Access follows an ACTIVE `COURSE_RESOURCE_CODES` entitlement on the AceIIIT site for the
 student's email, so `ACEIIIT_SITE_URL` and `INTERNAL_API_SECRET` must be set. The answer is cached
-for 5 minutes. For a different email or an offline payment: Studio → Payments → the student's
+for 5 minutes, so after a refund on the site the classes close within 5 minutes; **Remove access**
+in Studio closes them at once. For a different email or an offline payment: Studio → Payments → the student's
 Details → Class recordings → **Give access**. How the content is protected:
 `docs/CONTENT_PROTECTION.md`, section 3.6.
 
@@ -244,7 +245,7 @@ folder in Studio, and watching stay the same. PDFs stay on Drive.
 Switching on (one Cloudflare account must hold both the zone `aceiiit.in` and R2):
 
 1. Cloudflare dashboard: Storage & databases > R2 > Overview, finish the checkout.
-2. In `video-worker/`: the four deploy commands in its README. Use a random secret of at least 32
+2. In `video-worker/`: the deploy commands in its README. Use a random secret of at least 32
    characters (`openssl rand -hex 32`).
 3. Render, environment of the portal: `VIDEO_WORKER_URL=https://class.aceiiit.in`,
    `VIDEO_WORKER_SECRET` (the same secret), `VIDEO_COOKIE_DOMAIN=.aceiiit.in`.
@@ -257,8 +258,14 @@ Good to know:
 
 - Upload H.264 MP4 files of up to about 500 MB, so 18 to 20 classes fit. A file needs regular
   keyframes, or students can't skip around in it. Ubuntu's screen recorder writes only one.
-- When space runs out the video says "No space left" in Studio and nothing is billed. The limit is
-  the portal's, not Cloudflare's, so keep other files out of this R2 account.
+- R2 has no spending limit of its own, so these keep it free. Storage: when 9.5 GB is reached the
+  video says "No space left" in Studio. The portal checks this (`VIDEO_STORAGE_GB`) and the Worker
+  checks it again with a fixed limit, so a wrong setting can't pass it. Reads: all students together
+  can load 50,000 pieces of video a day, about 750 full views of a 500 MB class. After that class
+  recordings pause until 5:30 AM. The sums are in `video-worker/README.md`, "Staying free".
+- They only hold while the account stays on Workers Free, and nothing else is stored on R2 in it.
+- As an alarm, set a budget alert of $1: Cloudflare dashboard, Manage Account > Billing > Billable
+  Usage > Create budget alert. It sends an email and stops nothing.
 - A video deleted from the folder stops playing at the next sync; its copy goes a day later.
 - If Studio says a copy failed, check that Cloudflare's bot protection isn't blocking the portal
   (`class.aceiiit.in/copy/*`) or the Worker (`mock.aceiiit.in/api/internal/video/*`).

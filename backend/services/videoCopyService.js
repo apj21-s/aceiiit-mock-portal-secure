@@ -12,7 +12,8 @@ const { logger, errorSummary } = require("../utils/logger");
 // - it copies one video at a time, in parts. The Worker fetches each part from Drive itself;
 // - a changed file gets a new copy, and the old one plays until that is ready;
 // - a copy goes once its file has been out of the folder for a day;
-// - nothing is copied past VIDEO_STORAGE_GB, because R2 bills above its free 10 GB.
+// - nothing is copied past VIDEO_STORAGE_GB, because R2 bills above its free 10 GB. The Worker
+//   refuses it past 9.5 GB as well.
 // Without VIDEO_WORKER_URL none of this runs and videos play from Drive.
 
 const PART_BYTES = 64 * 1024 * 1024;
@@ -46,6 +47,7 @@ class CopyError extends Error {
   constructor(status, code) {
     super(!status ? "the video service didn't answer" : Object.hasOwn(REASONS, code || "") ? REASONS[code] : `the video service answered ${status}`);
     this.status = status;
+    this.full = code === "STORAGE_FULL";
   }
 }
 
@@ -182,7 +184,7 @@ function isDue(row) {
 
 async function upload(row, contentType) {
   const key = row._id;
-  const { uploadId } = await retrying(() => worker("POST", "/copy/start", { key, contentType }));
+  const { uploadId } = await retrying(() => worker("POST", "/copy/start", { key, contentType, size: row.size }));
   if (!uploadId) throw new CopyError(502);
   await save(row, { state: "copying", uploadId: String(uploadId), partsDone: 0, error: "" });
   const parts = [];
@@ -216,7 +218,8 @@ async function copy(row, contentType) {
     if (err instanceof Stopped) throw err;
     const known = err instanceof CopyError || err.expose;
     logger.warn({ err: errorSummary(err), video: row.fileId }, "class video copy failed");
-    await save(row, { state: "failed", error: known ? err.message.slice(0, 300) : "something went wrong on the portal", endedAt: new Date() });
+    if (err.full) await save(row, { state: "full", error: "", endedAt: new Date() });
+    else await save(row, { state: "failed", error: known ? err.message.slice(0, 300) : "something went wrong on the portal", endedAt: new Date() });
     await dropUpload(row);
   }
 }

@@ -1,5 +1,6 @@
 const crypto = require("crypto");
 
+const AppConfig = require("../models/AppConfig");
 const User = require("../models/User");
 const { MemoryCache } = require("../utils/memoryCache");
 const { recordEvent, istDay } = require("./contentGuardService");
@@ -52,6 +53,7 @@ const hashOf = (text) => crypto.createHash("sha256").update(text).digest("hex");
  * with `ticketed`, the cookie value for the video Worker. Only the ticket's hash is kept.
  */
 async function startPlay(auth, fileId, { ticketed = false } = {}) {
+  if (ticketed && (await AppConfig.exists(dayIsFull()))) throw busyDay();
   const id = crypto.randomBytes(18).toString("base64url");
   const play = { id, sid: auth.sid || "", fileId, at: new Date() };
   let ticket = "";
@@ -64,24 +66,16 @@ async function startPlay(auth, fileId, { ticketed = false } = {}) {
     await User.updateOne({ _id: auth.userId }, { $set: { "courseAccess.play": play } });
     return { id, ticket };
   }
-  const user = await User.findById(auth.userId).select("courseAccess").lean();
   const today = istDay();
-  const watched = user && user.courseAccess && user.courseAccess.watched;
-  const files = watched && watched.day === today ? watched.files || [] : [];
   const limit = videosPerDay();
-  if (limit && !files.includes(fileId) && files.length >= limit) {
+  await User.updateOne({ _id: auth.userId, "courseAccess.watched.day": { $ne: today } }, { $set: { "courseAccess.watched": { day: today, files: [] } } });
+  // Checked and counted in one step, so pressing play on several recordings at once can't pass it.
+  const room = limit ? { $or: [{ "courseAccess.watched.files": fileId }, { [`courseAccess.watched.files.${limit - 1}`]: { $exists: false } }] } : {};
+  const started = await User.updateOne({ _id: auth.userId, ...room }, { $set: { "courseAccess.play": play }, $addToSet: { "courseAccess.watched.files": fileId } });
+  if (!started.matchedCount) {
     await recordEvent(auth.userId, "recording_limited", { detail: "daily limit" });
     throw new PlayError(429, "RECORDING_DAILY_LIMIT", `You can open ${limit} different recordings a day. The ones you opened today still play; new ones open again tomorrow.`);
   }
-  await User.updateOne(
-    { _id: auth.userId },
-    {
-      $set: {
-        "courseAccess.play": play,
-        "courseAccess.watched": { day: today, files: files.includes(fileId) ? files : files.concat(fileId) },
-      },
-    }
-  );
   await recordEvent(auth.userId, "recording_play");
   return { id, ticket };
 }
@@ -173,6 +167,23 @@ function stepAt(userId, play, start) {
   return last && last.play === play && last.next === start ? Math.min(last.step + 1, GROWS) : 0;
 }
 
+// Beyond 10 million reads a month R2 costs money. The Worker needs at most 2 reads for a piece and
+// 2 more for a request, and Cloudflare's free plan stops at 100,000 requests a day. With this many
+// pieces a day that is at most 9.3 million in 31 days. A 500 MB class is about 65 pieces.
+const PIECES_PER_DAY = 50000;
+const utcDay = () => new Date().toISOString().slice(0, 10); // Cloudflare's day, too
+const dayIsFull = () => ({ key: "global", "course.pieces.day": utcDay(), "course.pieces.count": { $gte: PIECES_PER_DAY } });
+const busyDay = () => new PlayError(429, "RECORDING_BUSY_DAY", "Class recordings reached their limit for today. They play again from 5:30 AM.");
+
+/** Counts one piece, for all students together. False once the day is full. */
+async function countPiece() {
+  const day = utcDay();
+  const { key, ...full } = dayIsFull();
+  const count = { $cond: [{ $eq: ["$course.pieces.day", day] }, { $add: ["$course.pieces.count", 1] }, 1] };
+  const counted = await AppConfig.updateOne({ key, $nor: [full] }, [{ $set: { "course.pieces": { day, count } } }], { timestamps: false });
+  return counted.matchedCount === 1;
+}
+
 /**
  * May the Worker send this piece? Checks everything again, then charges it. Throws if not. A later
  * piece of a long answer (`more`) is allowed whole; the first may be cut (JUMP_BYTES).
@@ -188,6 +199,10 @@ async function admitPiece({ fileId, version, play, ticket, start, bytes: asked, 
   const { wait, refund } = auth.role === "admin"
     ? { wait: 0, refund: () => {} }
     : await charge(auth, bytes, { size: copy.size, durationMs: copy.durationMs, patient: more });
+  if (!(await countPiece())) {
+    refund(bytes);
+    throw busyDay();
+  }
   const receipt = crypto.randomBytes(18).toString("base64url");
   receipts.set(receipt, { bytes, refund }, RECEIPT_TTL_MS);
   places.set(auth.userId, { play, next: start + bytes, step }, PLAY_TTL_MS);
