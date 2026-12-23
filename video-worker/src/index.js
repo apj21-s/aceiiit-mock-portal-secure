@@ -5,9 +5,9 @@
 // pass through this code, which is what keeps it inside the free plan's 10 ms of CPU per request.
 
 const MB = 1024 * 1024;
-const PIECE = 8 * MB; // asked for, and paid for, at a time
-const LATER_PIECE = 24 * MB; // from the fourth piece of one long answer on: each piece costs CPU
-const SMALL_PIECES = 3;
+const PIECE = 8 * MB; // the most a short answer holds
+const LATER_PIECE = 24 * MB; // from the fifth piece of one long answer on: each piece costs CPU
+const SMALL_PIECES = 4; // 1, 2, 4 and 8 MB: someone skipping around soon leaves, and pays for little
 const MAX_ASKS = 48; // the free plan allows 50 outside requests per visit; one more is the refund
 const MIN_READ = 1 * MB;
 const MAX_PART = 64 * MB;
@@ -102,23 +102,23 @@ async function play(request, env, ctx, { fileId, version, playId }) {
   const end = Math.min(asked[2] ? Number(asked[2]) : size - 1, short ? start + PIECE - 1 : size - 1, size - 1);
   const total = end - start + 1;
 
-  const init = {
+  const head = (length) => ({
     status: 206,
     headers: {
       ...SAFE_HEADERS,
       "Content-Type": type,
-      "Content-Length": String(total),
-      "Content-Range": `bytes ${start}-${end}/${size}`,
+      "Content-Length": String(length),
+      "Content-Range": `bytes ${start}-${start + length - 1}/${size}`,
       "Accept-Ranges": "bytes",
       "Content-Disposition": "inline",
     },
-  };
-  if (request.method === "HEAD") return new Response(null, init); // no video bytes, so nothing to ask
+  });
+  if (request.method === "HEAD") return new Response(null, head(total)); // no video bytes, so nothing to ask
 
   const answer = Promise.withResolvers();
-  const job = { env, key, size, start, total, signal: request.signal, ask: (bytes, more) => admit(env, { fileId, version, play: playId, ticket, bytes, more }) };
+  const job = { env, key, size, start, total, short, signal: request.signal, ask: (bytes, from, more) => admit(env, { fileId, version, play: playId, ticket, start: from, bytes, more }) };
   // waitUntil: this has to finish after the browser has left too, to give back what wasn't sent.
-  ctx.waitUntil(send(job, (body) => answer.resolve(new Response(body, init))).catch(answer.reject));
+  ctx.waitUntil(send(job, (body, length) => answer.resolve(new Response(body, head(length)))).catch(answer.reject));
   return answer.promise;
 }
 
@@ -143,24 +143,26 @@ async function about(env, key) {
 
 /** Bytes to ask for next. An answer too long for MAX_ASKS pieces (over 1.1 GB) gets still bigger ones. */
 function pieceSize(asks, left) {
-  if (asks < SMALL_PIECES) return Math.min(left, PIECE);
+  if (asks < SMALL_PIECES) return Math.min(left, MIN_READ * 2 ** asks);
   return Math.min(left, Math.max(LATER_PIECE, Math.ceil(left / (MAX_ASKS - asks))));
 }
 
 /**
- * Sends `total` bytes, asking the portal before each piece. `begin(stream)` starts the answer, once
- * the first piece is allowed. A refusal before that is thrown; after that it breaks the answer off.
+ * Sends `total` bytes, asking the portal before each piece. `begin(stream, length)` starts the
+ * answer, once the first piece is allowed. A refusal before that is thrown; after that it breaks
+ * the answer off. A `short` answer is one piece, as long as the portal allows: little after a jump,
+ * more for someone who keeps watching. The browser asks for the rest by itself.
  *
  * How far a piece got is only known per read, and each read costs CPU. So a piece is read in steps
  * of 1, 1, 2 and 4 MB, which is fine enough for someone skipping around, and later on in halves.
  */
-async function send({ env, key, size, start, total, signal, ask }, begin) {
-  const { readable, writable } = new FixedLengthStream(total);
+async function send({ env, key, size, start, total, short, signal, ask }, begin) {
+  let stream;
   let sent = 0;
   for (let asks = 0; sent < total; asks++) {
-    const piece = pieceSize(asks, total - sent);
+    let piece = short ? total : pieceSize(asks, total - sent);
     const pieceStart = sent;
-    const pieceEnd = sent + piece;
+    let pieceEnd = sent + piece;
     const firstRead = asks < SMALL_PIECES ? MIN_READ : Math.ceil(piece / 2);
     const nextRead = () => {
       const length = Math.min(pieceEnd - sent, Math.max(firstRead, sent - pieceStart));
@@ -169,11 +171,16 @@ async function send({ env, key, size, start, total, signal, ask }, begin) {
       return { length, object };
     };
     let receipt;
-    let unsent = piece;
+    let unsent = 0;
     let read = nextRead(); // started early to save time; thrown away if the answer is no
     try {
-      const yes = await ask(piece, asks > 0);
+      const yes = await ask(piece, start + sent, asks > 0);
       receipt = yes.receipt;
+      unsent = yes.bytes;
+      if (short) total = piece = yes.bytes;
+      if (yes.bytes !== piece) throw portalDown(); // a long answer's pieces are allowed whole or not at all
+      pieceEnd = sent + piece;
+      stream = stream || new FixedLengthStream(total);
       await pause(yes.waitMs, signal);
       while (sent < pieceEnd) {
         read = read || nextRead();
@@ -185,20 +192,20 @@ async function send({ env, key, size, start, total, signal, ask }, begin) {
         }
         const { length } = read;
         read = null;
-        if (sent === 0) begin(readable);
+        if (sent === 0) begin(stream.readable, total);
         unsent -= length; // whatever is on its way when the browser leaves counts as sent
-        await object.body.pipeTo(writable, { preventClose: true, signal });
+        await object.body.pipeTo(stream.writable, { preventClose: true, signal });
         sent += length;
       }
     } catch (err) {
       if (read) read.object.then((object) => object && object.body.cancel()).catch(() => {});
-      writable.abort(err).catch(() => {});
+      if (stream) stream.writable.abort(err).catch(() => {});
       if (!signal.aborted && !(err instanceof Refusal)) log("send", r2Code(err) || String(err && err.name));
       if (receipt !== undefined && unsent > 0) await refund(env, receipt, unsent);
       throw err instanceof Refusal ? err : storageDown();
     }
   }
-  await writable.close();
+  await stream.writable.close();
 }
 
 function pause(ms, signal) {
@@ -223,7 +230,7 @@ function askPortal(env, path, body) {
   });
 }
 
-/** Returns {receipt, waitMs} if the portal says yes. Anything else, or no answer, throws. */
+/** Returns {receipt, bytes, waitMs} if the portal says yes to `bytes`. Anything else, or no answer, throws. */
 async function admit(env, question) {
   let status = 0;
   let reply;
@@ -234,7 +241,9 @@ async function admit(env, question) {
   } catch {
     reply = null; // no answer, or not JSON
   }
-  if (status === 200 && reply && reply.ok === true) return { receipt: reply.receipt, waitMs: Number(reply.waitMs) };
+  if (status === 200 && reply && reply.ok === true && isCount(reply.bytes, Math.min(question.bytes, MIN_READ), question.bytes)) {
+    return { receipt: reply.receipt, bytes: reply.bytes, waitMs: Number(reply.waitMs) };
+  }
   if ([401, 403, 409, 429].includes(status)) {
     const { error, code } = reply || {};
     throw new Refusal(status, typeof code === "string" ? code : "REFUSED", typeof error === "string" ? error : "This recording can't be played right now.");

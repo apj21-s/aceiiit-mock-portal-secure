@@ -123,7 +123,17 @@ async function pressPlay(client, video) {
   const ticket = cookie.slice("aceiiit_play=".length).split(";")[0];
   if (ticket) tickets.push(ticket);
   expect(JSON.stringify(res.body)).not.toContain(ticket.split(".")[1]);
-  return { res, cookie, piece: { fileId: video.id, version: video.md5Checksum, play: res.body.play, ticket, bytes: PIECE, more: false } };
+  return { res, cookie, piece: { fileId: video.id, version: video.md5Checksum, play: res.body.play, ticket, start: 0, bytes: PIECE, more: false } };
+}
+
+/** Watching on from the start: each call asks for what comes next. */
+function watchingOn(piece) {
+  let start = 0;
+  return async () => {
+    const answer = await admit({ ...piece, start });
+    if (answer.ok) start += answer.bytes;
+    return answer;
+  };
 }
 
 const internal = (path, body, secret = WORKER_SECRET) => {
@@ -478,7 +488,19 @@ describe("pressing play", () => {
 describe("the Worker asking before each piece", () => {
   test("yes for the student who pressed play, on the device they did it on", async () => {
     const { piece } = await watching();
-    expect(await admit(piece)).toEqual({ ok: true, receipt: expect.stringMatching(/^[\w-]{24}$/), waitMs: 0 });
+    expect(await admit(piece)).toEqual({ ok: true, receipt: expect.stringMatching(/^[\w-]{24}$/), bytes: MB, waitMs: 0 });
+  });
+
+  test("a jump gets 1 MB, and watching on from there gets more each time", async () => {
+    const { piece } = await watching();
+    const next = watchingOn(piece);
+    const sizes = [];
+    for (let i = 0; i < 5; i += 1) sizes.push((await next()).bytes / MB);
+    expect(sizes).toEqual([1, 2, 4, 8, 8]);
+    expect((await admit({ ...piece, start: 30 * MB })).bytes).toBe(MB); // a jump
+    expect((await admit({ ...piece, start: 31 * MB })).bytes).toBe(2 * MB);
+    expect((await admit({ ...piece, start: 33 * MB, bytes: 1000 })).bytes).toBe(1000); // never more than asked for
+    expect((await admit({ ...piece, start: 50 * MB, more: true })).bytes).toBe(PIECE); // inside a long answer
   });
 
   test("refused: a missing, malformed, wrong or someone else's ticket, and another file, version or play", async () => {
@@ -506,7 +528,7 @@ describe("the Worker asking before each piece", () => {
       "more than the file has": [{ bytes: 151 * MB }, 403, "PLAY_EXPIRED"],
     };
     for (const [what, [change, status, code]] of Object.entries(cases)) expect([what, await admit({ ...piece, ...change })]).toEqual([what, [status, code]]);
-    for (const bad of [{ bytes: 0 }, { bytes: -5 }, { bytes: "8" }, { fileId: "../x" }, { version: "" }]) expect(await admit({ ...piece, ...bad })).toEqual([400, "INVALID_BODY"]);
+    for (const bad of [{ bytes: 0 }, { bytes: -5 }, { bytes: "8" }, { start: -1 }, { start: undefined }, { fileId: "../x" }, { version: "" }]) expect(await admit({ ...piece, ...bad })).toEqual([400, "INVALID_BODY"]);
     expect((await admit(piece)).ok).toBe(true); // none of that hurt the real one
   });
 
@@ -568,10 +590,11 @@ describe("the Worker asking before each piece", () => {
 
   test("students far ahead are told how long to wait, then refused and reported; admins aren't", async () => {
     const { lib, video, piece } = await watching();
+    const next = watchingOn(piece);
     const waits = [];
-    for (let i = 0; i < 8; i += 1) waits.push((await admit(piece)).waitMs);
-    expect(waits).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
-    expect(await admit(piece)).toEqual([429, "RECORDING_TOO_FAST"]);
+    for (let i = 0; i < 10; i += 1) waits.push((await next()).waitMs); // 1 + 2 + 4 + 7 x 8 = 63 MB
+    expect(waits).toEqual(Array(10).fill(0));
+    expect(await next()).toEqual([429, "RECORDING_TOO_FAST"]);
     expect(await ContentGuardEvent.findOne({ type: "recording_limited" }).lean()).toMatchObject({ count: 1, detail: "faster than watching" });
     // Within an answer already being sent, the same piece is only a longer wait.
     const started = Date.now();
@@ -590,16 +613,17 @@ describe("the Worker asking before each piece", () => {
   test("a cancelled piece is given back once, and never more than was charged", async () => {
     const { piece } = await watching();
     const refund = async (receipt, unsent) => (await internal("refund", { receipt, unsent })).status;
+    const next = watchingOn(piece);
     const fill = async () => {
       const receipts = [];
       for (;;) {
-        const answer = await admit(piece);
+        const answer = await next();
         if (!answer.ok) return receipts;
         receipts.push(answer.receipt);
       }
     };
-    const receipts = await fill();
-    expect(receipts).toHaveLength(8);
+    const receipts = (await fill()).reverse(); // the last ones are whole pieces
+    expect(receipts).toHaveLength(10);
     expect(await refund(receipts[0], PIECE)).toBe(204);
     expect(await fill()).toHaveLength(1);
     expect(await refund(receipts[0], PIECE)).toBe(204); // the same receipt again gives nothing
@@ -614,11 +638,8 @@ describe("the Worker asking before each piece", () => {
 
   test("skipping around doesn't use up the allowance", async () => {
     const { piece } = await watching();
-    for (let i = 0; i < 40; i += 1) {
-      const answer = await admit(piece);
-      expect(answer.ok).toBe(true);
-      await internal("refund", { receipt: answer.receipt, unsent: PIECE - 1000 });
-    }
+    // On a fast connection everything allowed arrives before the next jump: nothing is given back.
+    for (let i = 0; i < 40; i += 1) expect(await admit({ ...piece, start: ((i * 7) % 20) * MB })).toMatchObject({ ok: true, waitMs: 0 });
     expect(await ContentGuardEvent.countDocuments({ type: "recording_limited" })).toBe(0);
   });
 });

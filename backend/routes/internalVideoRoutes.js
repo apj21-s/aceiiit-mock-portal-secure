@@ -28,6 +28,7 @@ const admitSchema = z.object({
   version: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
   play: z.string().max(100).catch(""),
   ticket: z.string().max(200).catch(""),
+  start: z.number().int().min(0),
   bytes: z.number().int().positive(),
   more: z.boolean().default(false),
 });

@@ -88,7 +88,7 @@ test("answers bytes=0-1 exactly, with the right headers, and asks the portal fir
     "cross-origin-resource-policy": "same-site",
     "referrer-policy": "no-referrer",
   });
-  assert.deepEqual(portal.asked, [{ fileId: FILE, version: VERSION, play: PLAY, ticket: TICKET, bytes: 2, more: false }]);
+  assert.deepEqual(portal.asked, [{ fileId: FILE, version: VERSION, play: PLAY, ticket: TICKET, start: 0, bytes: 2, more: false }]);
   assert.deepEqual(portal.refunds, []);
 });
 
@@ -112,13 +112,23 @@ test("Chrome, Firefox and every open-ended range get one 8 MB piece", async () =
   assert.equal(end.hash, hashOf(SIZE - 100, SIZE - 1));
 });
 
+test("a short answer is as long as the portal allows, so a jump costs little", async () => {
+  portal.admit = () => ({ bytes: MB });
+  const answer = await watch("bytes=5000-", { agent: CHROME });
+  assert.equal(answer.headers["content-length"], String(MB));
+  assert.equal(answer.headers["content-range"], `bytes 5000-${5000 + MB - 1}/${SIZE}`);
+  assert.equal(answer.hash, hashOf(5000, 5000 + MB - 1));
+  assert.deepEqual(portal.asked.map(({ start, bytes }) => [start, bytes]), [[5000, PIECE]]);
+  assert.deepEqual(portal.refunds, []);
+});
+
 test("an iPhone gets a 20 MB range whole and identical, asked for piece by piece", async () => {
   const answer = await watch(`bytes=12345-${12345 + 20 * MB - 1}`);
   assert.equal(answer.status, 206);
   assert.equal(answer.headers["content-length"], String(20 * MB));
   assert.equal(answer.bytes, 20 * MB);
   assert.equal(answer.hash, hashOf(12345, 12345 + 20 * MB - 1));
-  assert.deepEqual(portal.asked.map(({ bytes, more }) => [bytes, more]), [[PIECE, false], [PIECE, true], [4 * MB, true]]);
+  assert.deepEqual(portal.asked.map(({ start, bytes, more }) => [(start - 12345) / MB, bytes / MB, more]), [[0, 1, false], [1, 2, true], [3, 4, true], [7, 8, true], [15, 5, true]]);
   assert.deepEqual(portal.refunds, []);
 });
 
@@ -127,7 +137,7 @@ test("a very long answer uses bigger pieces later on", async () => {
   assert.equal(answer.bytes, SIZE);
   assert.equal(answer.hash, hashOf(0, SIZE - 1));
   const pieces = portal.asked.map(({ bytes }) => bytes);
-  assert.deepEqual(pieces, [PIECE, PIECE, PIECE, ...Array(5).fill(24 * MB), 6 * MB + 12345]);
+  assert.deepEqual(pieces, [MB, 2 * MB, 4 * MB, PIECE, ...Array(5).fill(24 * MB), 15 * MB + 12345]);
   assert.deepEqual(portal.refunds, []);
 });
 
@@ -202,6 +212,9 @@ test("no clear yes from the portal means no bytes", async () => {
     { status: 500, json: { ok: true } },
     { status: 400, json: { ok: true } },
     { status: 204, raw: "" },
+    { json: { ok: true, receipt: "receipt-1", waitMs: 0 } }, // yes, but to how much?
+    { bytes: 0 },
+    { bytes: PIECE + 1 },
     { status: 302, headers: { Location: "http://127.0.0.1:5401/api/internal/video/admit" } },
     { raw: "<html>" },
     { json: { ok: "true" } },

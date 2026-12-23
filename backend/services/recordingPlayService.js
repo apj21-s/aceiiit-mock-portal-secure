@@ -161,19 +161,37 @@ async function ticketHolder(ticket, playId) {
 
 const receipts = new MemoryCache(20000);
 
-/** May the Worker send this piece? Checks everything again, then charges it. Throws if not. */
-async function admitPiece({ fileId, version, play, ticket, bytes, more }) {
+// After a jump a student gets 1 MB, then 2, 4 and 8 while they keep watching from there. On a fast
+// connection a whole 8 MB arrives before the next jump, so a few quick jumps used up the allowance.
+const JUMP_BYTES = 1024 * 1024;
+const GROWS = 3;
+const places = new MemoryCache(5000); // userId -> { play, next, step }
+
+/** 0 after a jump, and one more for each answer that carries on where the last one ended. */
+function stepAt(userId, play, start) {
+  const last = places.get(userId);
+  return last && last.play === play && last.next === start ? Math.min(last.step + 1, GROWS) : 0;
+}
+
+/**
+ * May the Worker send this piece? Checks everything again, then charges it. Throws if not. A later
+ * piece of a long answer (`more`) is allowed whole; the first may be cut (JUMP_BYTES).
+ */
+async function admitPiece({ fileId, version, play, ticket, start, bytes: asked, more }) {
   const auth = await ticketHolder(ticket, play);
   await checkPlay(auth, fileId, play);
   if (!(await hasCourseAccess(auth))) throw new PlayError(403, "COURSE_ONLY", "Class recordings are for Class + Notes students.");
   const copy = await readyCopy(fileId, version);
-  if (!copy || bytes > copy.size) throw new PlayError(403, "PLAY_EXPIRED", "Press play again to continue.");
+  if (!copy || start + asked > copy.size) throw new PlayError(403, "PLAY_EXPIRED", "Press play again to continue.");
+  const step = stepAt(auth.userId, play, start);
+  const bytes = more ? asked : Math.min(asked, JUMP_BYTES * 2 ** step);
   const { wait, refund } = auth.role === "admin"
     ? { wait: 0, refund: () => {} }
     : await charge(auth, bytes, { size: copy.size, durationMs: copy.durationMs, patient: more });
   const receipt = crypto.randomBytes(18).toString("base64url");
   receipts.set(receipt, { bytes, refund }, RECEIPT_TTL_MS);
-  return { receipt, waitMs: Math.ceil(wait) };
+  places.set(auth.userId, { play, next: start + bytes, step }, PLAY_TTL_MS);
+  return { receipt, bytes, waitMs: Math.ceil(wait) };
 }
 
 /** Gives back what the browser didn't take: once per receipt, and at most what it was charged. */
@@ -187,6 +205,7 @@ function refundPiece(receipt, unsent) {
 function resetPacing() {
   buckets.store.clear();
   receipts.clear();
+  places.clear();
 }
 
 module.exports = { startPlay, checkPlay, pace, admitPiece, refundPiece, resetPacing, PLAY_TTL_MS, BURST_BYTES };

@@ -64,10 +64,10 @@ const portalServer = http.createServer(async (req, res) => {
   if (req.url !== "/api/internal/video/admit") portal.problems.push(req.url);
   portal.asked.push(body);
   const n = portal.asked.length;
-  const { status = 200, headers = {}, json, raw, waitMs = 0, delay = 0 } = await portal.admit(body, n);
+  const { status = 200, headers = {}, json, raw, bytes = body.bytes, waitMs = 0, delay = 0 } = await portal.admit(body, n);
   if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
   res.writeHead(status, { "Content-Type": "application/json", ...headers });
-  res.end(raw ?? JSON.stringify(json ?? { ok: true, receipt: `receipt-${n}`, waitMs }));
+  res.end(raw ?? JSON.stringify(json ?? { ok: true, receipt: `receipt-${n}`, bytes, waitMs }));
 });
 
 /** drive.files: id > size. drive.answer can change the status, headers or the bytes sent. */
