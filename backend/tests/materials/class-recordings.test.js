@@ -341,6 +341,20 @@ describe("watching", () => {
     const second = await buyer.post(`/api/materials/files/${other.id}/play`);
     expect([second.status, second.body.code]).toEqual([429, "RECORDING_DAILY_LIMIT"]);
     expect(await startPlay(buyer, lib.video.id)).toBeTruthy();
+    await User.updateOne({ email: "buyer@test.local" }, { $set: { "courseAccess.watched.day": "2020-01-01" } });
+    expect(await startPlay(buyer, other.id)).toBeTruthy(); // a new day
+    expect((await User.findOne({ email: "buyer@test.local" }).lean()).courseAccess.watched.files).toEqual([other.id]);
+  });
+
+  test("the daily limit holds when play is pressed on several recordings at once", async () => {
+    process.env.COURSE_VIDEOS_PER_DAY = "2";
+    const lib = await library();
+    const buyer = await login("buyer@test.local");
+    const videos = [1, 2, 3, 4, 5, 6].map((n) => fake.add({ name: `Class ${n}.mp4`, mimeType: "video/mp4", parents: [lib.week.id], content: `class ${n}` }));
+    await buyer.get("/api/materials/course");
+    const answers = await Promise.all(videos.map((video) => buyer.post(`/api/materials/files/${video.id}/play`)));
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 200, 429, 429, 429, 429]);
+    expect((await User.findOne({ email: "buyer@test.local" }).lean()).courseAccess.watched.files).toHaveLength(2);
   });
 });
 

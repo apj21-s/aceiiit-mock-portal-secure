@@ -64,24 +64,16 @@ async function startPlay(auth, fileId, { ticketed = false } = {}) {
     await User.updateOne({ _id: auth.userId }, { $set: { "courseAccess.play": play } });
     return { id, ticket };
   }
-  const user = await User.findById(auth.userId).select("courseAccess").lean();
   const today = istDay();
-  const watched = user && user.courseAccess && user.courseAccess.watched;
-  const files = watched && watched.day === today ? watched.files || [] : [];
   const limit = videosPerDay();
-  if (limit && !files.includes(fileId) && files.length >= limit) {
+  await User.updateOne({ _id: auth.userId, "courseAccess.watched.day": { $ne: today } }, { $set: { "courseAccess.watched": { day: today, files: [] } } });
+  // Checked and counted in one step, so pressing play on several recordings at once can't pass it.
+  const room = limit ? { $or: [{ "courseAccess.watched.files": fileId }, { [`courseAccess.watched.files.${limit - 1}`]: { $exists: false } }] } : {};
+  const started = await User.updateOne({ _id: auth.userId, ...room }, { $set: { "courseAccess.play": play }, $addToSet: { "courseAccess.watched.files": fileId } });
+  if (!started.matchedCount) {
     await recordEvent(auth.userId, "recording_limited", { detail: "daily limit" });
     throw new PlayError(429, "RECORDING_DAILY_LIMIT", `You can open ${limit} different recordings a day. The ones you opened today still play; new ones open again tomorrow.`);
   }
-  await User.updateOne(
-    { _id: auth.userId },
-    {
-      $set: {
-        "courseAccess.play": play,
-        "courseAccess.watched": { day: today, files: files.includes(fileId) ? files : files.concat(fileId) },
-      },
-    }
-  );
   await recordEvent(auth.userId, "recording_play");
   return { id, ticket };
 }
