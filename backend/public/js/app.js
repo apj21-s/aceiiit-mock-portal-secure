@@ -12514,6 +12514,18 @@
       return;
     }
 
+    // Class recordings load their own data, so they open at once instead of after a full sync.
+    var parts = routeParts();
+    if (settings.navigation && currentView === "resources" && parts[1] === "class" && auth.getCurrentUser && auth.getCurrentUser()) {
+      try {
+        renderRoute();
+      } catch (renderError) {
+        console.error("AceIIIT render error:", renderError);
+        renderAppErrorState("This page could not be opened cleanly.");
+      }
+      return;
+    }
+
     // Page changes keep the current page on screen (no full-screen "Syncing…" blur) with a thin
     // top progress bar while the new page's data loads, then draw it once with fresh data.
     var navigation = !!settings.navigation;

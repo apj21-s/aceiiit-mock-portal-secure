@@ -272,6 +272,49 @@ const VIDEO = "recordingVideo01";
     check(await until(page, () => document.querySelector(".rp-video").ended && /Watch again/.test(document.querySelector('[data-rp="play"]').title)), "at the end it offers to watch again");
     await page.click(".rp-big");
     check(await playing(page, 0.1) && (await at()) < 10, "and does");
+
+    // Reconnecting: the picture, place and speed stay; nothing jumps back to 0:00.
+    await page.evaluate(() => { document.querySelector(".rp-video").currentTime = 40; });
+    await near(40);
+    await page.evaluate(() => {
+      window.seen = { times: [], speeds: [], blank: 0, still: false };
+      window.watcher = setInterval(() => {
+        const time = document.querySelector('[data-rp="time"]');
+        if (time) { window.seen.times.push(time.textContent); window.seen.speeds.push(document.querySelector('[data-rp="speed"]').value); }
+        const still = document.querySelector(".rp-still");
+        if (still) window.seen.still = still.tagName;
+        const v = document.querySelector(".rp-video");
+        if (!still && !(v && v.readyState >= 2)) window.seen.blank += 1;
+      }, 15);
+      document.querySelector(".rp-video").dispatchEvent(new Event("error"));
+    });
+    await until(page, () => window.seen.still);
+    const again = await playing(page, 39);
+    await sleep(300);
+    const seen = await page.evaluate(() => { clearInterval(window.watcher); return { ...window.seen, times: [...new Set(window.seen.times)], speeds: [...new Set(window.seen.speeds)], left: Boolean(document.querySelector(".rp-still")) }; });
+    check(again && seen.times.every((t) => /^0:4\d \/ 1:30$/.test(t)) && seen.speeds.join() === "1.25" && seen.still === "CANVAS" && !seen.blank && !seen.left, `a reconnect keeps the picture, time and speed (${JSON.stringify(seen)})`);
+
+    // The browser itself can't play on (a file without points to jump to): don't retry forever.
+    const broken = () => page.evaluate(() => { const v = document.querySelector(".rp-video"); Object.defineProperty(v, "error", { value: { code: 3 } }); v.dispatchEvent(new Event("error")); });
+    await broken();
+    await until(page, () => { const v = document.querySelector(".rp-video"); return v && !v.error && v.currentTime > 39 && !v.seeking; });
+    await broken();
+    check(await until(page, () => /converting to MP4/.test((document.querySelector(".rp-message") || {}).textContent || "")), "a file the browser can't jump around in is explained");
+    await page.click(".rp-message button");
+    check(await playing(page, 0.1) && (await at()) < 10, "and still plays from the start");
+
+    // The rest of the portal syncing slowly doesn't hold up a class.
+    await page.click(".rp-back");
+    await page.waitForSelector(".drive-file-name");
+    const wait = await page.evaluate(async () => {
+      const real = window.fetch;
+      window.fetch = (url, opts) => (/materials/.test(String(url)) ? real(url, opts) : new Promise((r) => setTimeout(r, 5000)).then(() => real(url, opts)));
+      const from = performance.now();
+      Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click();
+      while (!document.querySelector(".rp-stage") && performance.now() - from < 4000) await new Promise((r) => setTimeout(r, 10));
+      return Math.round(performance.now() - from);
+    });
+    check(wait < 600, `a class opens at once, whatever else is loading (${wait} ms)`);
     await page.close();
 
     const phone = await open("riya@test.local");
