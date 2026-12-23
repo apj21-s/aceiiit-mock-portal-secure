@@ -3425,6 +3425,11 @@
     return api("/api/materials/files/" + encodeURIComponent(fileId) + "/play?play=" + encodeURIComponent(playId || ""), { method: "GET" });
   }
 
+  /** Studio: copy a class video to the video storage again after it failed. */
+  async function retryRecordingCopy(fileId) {
+    return api("/api/materials/files/" + encodeURIComponent(fileId) + "/copy", { method: "POST", body: "{}" });
+  }
+
   async function setCourseFolder(folderId) {
     return api("/api/materials/course-folder", { method: "POST", body: JSON.stringify({ folderId: folderId || null }) });
   }
@@ -3744,6 +3749,7 @@
     startRecording: startRecording,
     checkRecording: checkRecording,
     setCourseFolder: setCourseFolder,
+    retryRecordingCopy: retryRecordingCopy,
     getUserCourseAccess: getUserCourseAccess,
     setUserCourseAccess: setUserCourseAccess,
     refreshMaterialsCache: refreshMaterialsCache,

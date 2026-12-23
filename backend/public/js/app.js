@@ -17164,7 +17164,8 @@
     mounted: null,
     menu: null,
     notice: "",
-    dragDepth: 0
+    dragDepth: 0,
+    copyTimer: 0
   };
 
   function driveKey(id) {
@@ -17381,6 +17382,50 @@
       (seen.done ? 'Watched' : Math.max(1, Math.ceil((seen.d - seen.t) / 60)) + ' min left') + '</span>';
   }
 
+  // Class videos play from their own storage (R2). Studio shows how far each copy is.
+  var DRIVE_COPY_POLL_MS = 15000;
+
+  function buildDriveCopyHtml(file) {
+    var copy = file.copy;
+    var text = copy.state === "ready" ? "Ready"
+      : copy.state === "copying" ? "Copying " + copy.percent + "%"
+      : copy.state === "failed" ? "Failed: " + copy.error
+      : copy.state === "full" ? "No space left" : "Waiting";
+    return '<span class="drive-file-path' + (copy.state === "failed" || copy.state === "full" ? ' is-warn' : '') + '" data-drive-copy="' + escapeAttribute(file.id) + '">' + escapeHtml(text) + '</span>';
+  }
+
+  function buildDriveStorageHtml(storage) {
+    var gb = function (bytes) { return String(Math.round(bytes / 1e8) / 10); };
+    return '<p class="drive-result-count" data-drive-storage>Class videos: ' + gb(storage.used) + ' of ' + gb(storage.limit) + ' GB used</p>';
+  }
+
+  /** Studio: while a video is waiting or being copied, its status and the space used follow along. */
+  function followDriveCopies() {
+    window.clearTimeout(driveUi.copyTimer);
+    var before = driveUi.mounted.options.admin ? currentDriveListing() : null;
+    var moving = before && before.storage && before.files.some(function (f) { return f.copy && (f.copy.state === "waiting" || f.copy.state === "copying"); });
+    if (!moving) return;
+    var folderId = currentDriveFolderId();
+    driveUi.copyTimer = window.setTimeout(function () {
+      var root = driveUi.mounted.root;
+      if (!document.body.contains(root) || currentDriveFolderId() !== folderId) return;
+      if (document.hidden) return followDriveCopies();
+      Promise.resolve(store.listMaterials(folderId)).then(function (listing) {
+        if (currentDriveFolderId() !== folderId || currentDriveListing() !== before || !listing.storage) return;
+        driveUi.cache[driveKey(folderId)] = { data: listing, at: Date.now() };
+        // A failed one also needs its Retry button. Otherwise only the texts change, so the rest of
+        // the list (focus, an open menu) stays as it is.
+        if (listing.files.some(function (file) { return file.copy && file.copy.state === "failed" && !root.querySelector('[data-drive-action="copy-retry"][data-id="' + file.id + '"]'); })) return renderDriveBody();
+        listing.files.forEach(function (file) {
+          var status = file.copy && root.querySelector('[data-drive-copy="' + file.id + '"]');
+          if (status) status.outerHTML = buildDriveCopyHtml(file);
+        });
+        var used = root.querySelector("[data-drive-storage]");
+        if (used) used.outerHTML = buildDriveStorageHtml(listing.storage);
+      }).catch(function () { }).then(followDriveCopies);
+    }, DRIVE_COPY_POLL_MS);
+  }
+
   function buildDriveFileRow(file, admin, path) {
     var size = file.size ? formatBytes(file.size) : (file.googleType ? "Google " + file.googleType : "");
     var thumb = driveUi.view === "grid"
@@ -17391,12 +17436,14 @@
     var opens = course && driveKindOf(file).kind === "video"
       ? 'href="#resources/class/watch/' + encodeURIComponent(file.id) + '"'
       : 'href="' + driveFileUrl(file.id, false) + '" target="_blank" rel="noopener"';
+    var copy = admin ? file.copy : null;
     return '<li class="drive-file">' +
       thumb +
       '<a class="drive-file-name" ' + opens + '>' +
       '<span class="drive-file-title">' + escapeHtml(file.name) + '</span>' +
       (file.studentsCanOpen === false ? '<span class="drive-file-path is-warn">Students can\'t open this type. Upload it as MP4 or PDF.</span>' : '') +
       (file.publicLink ? '<span class="drive-file-path is-warn">Anyone with its Drive link can open this.</span>' : '') +
+      (copy ? buildDriveCopyHtml(file) : '') +
       (path ? '<span class="drive-file-path">' + escapeHtml(path.join(" › ")) + '</span>' : '') +
       (course ? buildWatchedHtml(file) : '') +
       '</a>' +
@@ -17404,6 +17451,7 @@
       '<span class="drive-file-date">' + escapeHtml(driveDate(file.modifiedTime)) + '</span>' +
       (course ? '' : '<a class="drive-icon-btn" href="' + driveFileUrl(file.id, true) + '" aria-label="' + escapeAttribute("Download " + file.name) + '" title="Download">' + DRIVE_ICON_DOWNLOAD + '</a>') +
       (admin ? buildDriveMoreButton(file) : '') +
+      (copy && copy.state === "failed" ? '<button type="button" class="upload-row-action drive-copy-retry" data-drive-action="copy-retry" data-id="' + escapeAttribute(file.id) + '" aria-label="' + escapeAttribute("Retry copying " + file.name) + '">Retry</button>' : '') +
       '</li>';
   }
 
@@ -17440,6 +17488,7 @@
       html += '<div class="drive-notice is-error" role="alert"><p><strong>Shared outside the portal:</strong> ' + escapeHtml(shared.slice(0, 5).map(function (i) { return i.name; }).join(", ")) + (shared.length > 5 ? ' and ' + (shared.length - 5) + ' more' : '') +
         '. Anyone with the Google Drive link can open ' + (shared.length === 1 ? 'it' : 'them') + ' without paying. In Google Drive, set Share → General access to <strong>Restricted</strong>.</p></div>';
     }
+    if (admin && listing.storage) html += buildDriveStorageHtml(listing.storage);
     if (listing.folders.length) {
       html += '<section aria-label="Folders"><h3 class="drive-section-label">Folders</h3><ul class="drive-folders">' + listing.folders.map(function (f) { return buildDriveFolderTile(f, admin); }).join("") + '</ul></section>';
     }
@@ -17480,6 +17529,7 @@
         try { input.setSelectionRange(caret, caret); } catch (_e) { }
       }
     }
+    followDriveCopies();
   }
 
   function renderDriveBody() {
@@ -17804,6 +17854,12 @@
           action.disabled = true;
           Promise.resolve(store.refreshMaterialsCache()).catch(function () { }).then(function () {
             afterDriveChange("Refreshed from Google Drive.");
+          });
+        } else if (name === "copy-retry") {
+          action.disabled = true;
+          Promise.resolve(store.retryRecordingCopy(action.getAttribute("data-id"))).then(function () { afterDriveChange("Copying it again."); }).catch(function (error) {
+            action.disabled = false;
+            driveFail(error);
           });
         } else if (name === "new-folder") {
           uiPrompt("", { title: "New folder", inputLabel: "Folder name", confirmLabel: "Create folder" }).then(function (folderName) {

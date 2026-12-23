@@ -55,6 +55,9 @@ dashboard; never commit `backend/.env`.
 | `AI_TIMEOUT_MS`, `AI_BREAKER_TTL_MS`, `AI_BREAKER_MAX_MS`, `AI_MIN_INTERVAL_MS` | 20000, 3600000, 86400000, 4000 | AI reliability tuning |
 | `MENTOR_MAX_CONCURRENT`, `MENTOR_SENDS_PER_MINUTE` | 4, 6 | ACEIIIT Mentor limits per instance: replies generated at the same time, and messages per student per minute. It uses `GEMINI_API_KEY`/`GEMINI_MODEL`/`AI_TIMEOUT_MS` and works whether or not `AI_INTERPRETATION_ENABLED` is on. Allowances, programme codes and the daily cap are set in Studio → ACEIIIT Mentor (see below) |
 | `ACEIIIT_SITE_URL` | (unset) | The AceIIIT site's origin. With the shared `INTERNAL_API_SECRET` it powers programme-enrolment checks for the mentor and the "On the AceIIIT site" orders in Studio user details. Unset turns both off |
+| `VIDEO_WORKER_URL`, `VIDEO_WORKER_SECRET` | (unset) | Class videos from Cloudflare R2 instead of Google Drive, see "Class videos on Cloudflare R2". Set both or neither; unset, they play from Drive through this server |
+| `VIDEO_COOKIE_DOMAIN` | (unset) | `.aceiiit.in`. Must cover the portal and the Worker, or the portal won't start in production |
+| `VIDEO_STORAGE_GB` | `9.5` | Nothing is copied to R2 beyond this. R2 is free up to 10 GB |
 | `SENTRY_DSN` | (unset) | Error monitoring (no bodies, cookies or auth headers are sent) |
 | `LOG_LEVEL` | `info` | pino JSON logs to stdout |
 | `UV_THREADPOOL_SIZE` | 4 | Password hashing runs here; set it to the host's vCPU count (minimum 4) |
@@ -230,6 +233,35 @@ check the host's bandwidth allowance against the batch size.
 
 If Google revokes access (password change, access removed in the Google Account), Studio shows
 "Reconnect"; students see the materials again once it's reconnected.
+
+## Class videos on Cloudflare R2
+
+Without this, every class video goes from Google Drive through Render to the student and counts
+against Render's outbound bandwidth. With it, the portal copies each video in the course-only folder
+to a private R2 bucket, and students stream it from the Worker in `video-worker/`. Uploading, the
+folder in Studio, and watching stay the same. PDFs stay on Drive.
+
+Switching on (one Cloudflare account must hold both the zone `aceiiit.in` and R2):
+
+1. Cloudflare dashboard: Storage & databases > R2 > Overview, finish the checkout.
+2. In `video-worker/`: the four deploy commands in its README. Use a random secret of at least 32
+   characters (`openssl rand -hex 32`).
+3. Render, environment of the portal: `VIDEO_WORKER_URL=https://class.aceiiit.in`,
+   `VIDEO_WORKER_SECRET` (the same secret), `VIDEO_COOKIE_DOMAIN=.aceiiit.in`.
+4. Studio, course folder: wait until every class says Ready. Until then students see "being
+   prepared" for that class. They never fall back to Drive, so Render's bandwidth stays safe.
+
+Switching off: remove `VIDEO_WORKER_URL` and `VIDEO_WORKER_SECRET`. Videos play from Drive again.
+
+Good to know:
+
+- Upload H.264 MP4 files of up to about 500 MB, so 18 to 20 classes fit. A file needs regular
+  keyframes, or students can't skip around in it. Ubuntu's screen recorder writes only one.
+- When space runs out the video says "No space left" in Studio and nothing is billed. The limit is
+  the portal's, not Cloudflare's, so keep other files out of this R2 account.
+- A video deleted from the folder stops playing at the next sync; its copy goes a day later.
+- If Studio says a copy failed, check that Cloudflare's bot protection isn't blocking the portal
+  (`class.aceiiit.in/copy/*`) or the Worker (`mock.aceiiit.in/api/internal/video/*`).
 
 ## ACEIIIT Mentor
 

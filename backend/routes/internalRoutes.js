@@ -1,9 +1,9 @@
-const crypto = require("crypto");
 const express = require("express");
 const rateLimit = require("express-rate-limit");
 const { z } = require("zod");
 
 const { provisionFromCommerce, revokeFromCommerce } = require("../services/paymentSyncService");
+const { secretsMatch } = require("../utils/crypto");
 
 // Server-to-server API for the AceIIIT commerce backend. Authenticated by a shared secret
 // (INTERNAL_API_SECRET, required in production); exempt from browser CSRF.
@@ -18,13 +18,6 @@ router.use(
     message: { error: "Too many internal requests." },
   })
 );
-
-function secretsMatch(provided, expected) {
-  // Hash both sides so the comparison is constant-time and length-safe.
-  const a = crypto.createHash("sha256").update(String(provided || "")).digest();
-  const b = crypto.createHash("sha256").update(String(expected || "")).digest();
-  return crypto.timingSafeEqual(a, b);
-}
 
 function requireInternalSecret(req, res, next) {
   const expected = String(process.env.INTERNAL_API_SECRET || "");

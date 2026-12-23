@@ -19,6 +19,7 @@
   var SPINNER_MS = 300; // shorter waits show nothing
   var WHY_MS = 3000;
   var STUCK_MS = 20000; // no picture for this long: ask the server and reconnect
+  var PREPARE_MS = 20000; // a class that isn't ready yet: ask again
   var DOUBLE_TAP_MS = 300;
   var RESUME_FROM = 15; // seconds
   var PLACES_KEPT = 150;
@@ -209,7 +210,7 @@
     p.mark = null;
     p.video = null;
     p.target = null;
-    [p.busyTimer, p.seekTimer, p.idleTimer, p.sayTimer, p.tapTimer].forEach(function (t) { window.clearTimeout(t); });
+    [p.busyTimer, p.seekTimer, p.idleTimer, p.sayTimer, p.tapTimer, p.prepareTimer].forEach(function (t) { window.clearTimeout(t); });
     if (!video) return;
     video.pause();
     video.removeAttribute("src");
@@ -256,16 +257,27 @@
   }
 
   // ---- Playback ----
-  /** `at`: seconds, or null for wherever the student stopped last time. */
-  function start(p, at, autoplay) {
+  /** Not ready to play yet: say so once, then keep asking and start by itself when it is. */
+  function prepare(p, at, text) {
+    if (text) fail(p, text);
+    p.prepareTimer = window.setTimeout(function () { if (current === p) start(p, at, true, true); }, PREPARE_MS);
+  }
+
+  /**
+   * `at`: seconds, or null for wherever the student stopped last time.
+   * `preparing`: the "being prepared" message is up and stays until there is something else to show.
+   */
+  function start(p, at, autoplay, preparing) {
     p.still = stillOf(p);
     p.startAt = at || 0;
     dropVideo(p);
     var stage = el(p, "stage");
-    stage.classList.remove("is-playing", "is-paused", "is-idle");
-    stage.classList.add("is-busy");
-    stage.innerHTML = '<div class="rp-over"><div class="rp-spinner" role="status" aria-label="Loading the recording"></div></div>';
-    stage.insertBefore(p.still, stage.firstChild);
+    if (!preparing) {
+      stage.classList.remove("is-playing", "is-paused", "is-idle");
+      stage.classList.add("is-busy");
+      stage.innerHTML = '<div class="rp-over"><div class="rp-spinner" role="status" aria-label="Loading the recording"></div></div>';
+      stage.insertBefore(p.still, stage.firstChild);
+    }
     Promise.all([store().startRecording(p.id), guard().context()]).then(function (got) {
       if (current !== p) return;
       p.info = got[0];
@@ -277,6 +289,9 @@
       build(p, at, autoplay);
     }).catch(function (error) {
       if (current !== p) return;
+      if (error && error.code === "RECORDING_PREPARING") return prepare(p, at, preparing ? "" : error.message);
+      // While waiting, a lost connection or a restarting server is no reason to give up.
+      if (preparing && error && !(error.status < 500)) return prepare(p, at);
       fail(p, (error && error.message) || "The recording couldn't be opened.", "Try again", function () { start(p, at, true); });
     });
   }

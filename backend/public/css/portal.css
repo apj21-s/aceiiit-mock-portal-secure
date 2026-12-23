@@ -23039,6 +23039,9 @@ body[data-theme="dark"] .cg-watermark-micro { opacity: 0.05; filter: invert(1); 
 .drive-crumbs:has(.drive-lock) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .drive-folder .drive-lock { white-space: normal; max-width: 84px; border-radius: 8px; line-height: 1.2; }
 .drive-file-path.is-warn { color: var(--red); white-space: normal; }
+/* Under the name of a class video that couldn't be copied. */
+.drive-copy-retry { grid-column: 1 / -1; justify-self: start; }
+.drive[data-view="list"] .drive-copy-retry { grid-column: 2; }
 
 /* A class gets the page: no section header or tabs, and the whole picture fits the window. */
 body:has(.rp) .section-page-header { display: none; }

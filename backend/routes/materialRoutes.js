@@ -27,6 +27,8 @@ router.post("/drive/root", requireAuth, requireAdmin, readLimiter(), audit("MATE
 router.post("/course-folder", requireAuth, requireAdmin, readLimiter(), audit("MATERIALS_COURSE_FOLDER_SET", "AppConfig"), materials.setCourseFolder);
 router.post("/refresh", requireAuth, requireAdmin, readLimiter(), materials.refresh);
 
+router.post("/files/:id/copy", requireAuth, requireAdmin, readLimiter(), materials.retryCopy);
+
 router.post("/folders", requireAuth, requireAdmin, readLimiter(), audit("MATERIAL_FOLDER_CREATED", "DriveItem"), materials.createFolder);
 router.patch("/items/:id", requireAuth, requireAdmin, readLimiter(), audit("MATERIAL_ITEM_UPDATED", "DriveItem"), materials.updateItem);
 router.delete("/items/:id", requireAuth, requireAdmin, readLimiter(), audit("MATERIAL_ITEM_TRASHED", "DriveItem"), materials.deleteItem);

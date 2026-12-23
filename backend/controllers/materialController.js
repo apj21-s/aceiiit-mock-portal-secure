@@ -3,7 +3,9 @@ const { z } = require("zod");
 
 const drive = require("../services/driveService");
 const { hasCourseAccess } = require("../services/courseAccessService");
-const { startPlay, checkPlay, pace } = require("../services/recordingPlayService");
+const { startPlay, checkPlay, pace, PLAY_TTL_MS } = require("../services/recordingPlayService");
+const videoCopies = require("../services/videoCopyService");
+const { videoSettings } = require("../config/env");
 const { stampForStudent } = require("../services/pdfStampService");
 const { logger, errorSummary } = require("../utils/logger");
 const { logAuditEvent } = require("../services/auditLogService");
@@ -16,6 +18,7 @@ const { logAuditEvent } = require("../services/auditLogService");
 // and driveService refuses course content unless courseAccessService says yes.
 
 const STATE_COOKIE = "google_drive_oauth_state";
+const PLAY_COOKIE = "aceiiit_play"; // read by the video Worker only
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/, "Invalid id");
 
 function sendError(res, err, next) {
@@ -35,8 +38,11 @@ function viewerOf(req) {
     exactRanges: !TAKES_SHORT_ANSWERS.test(req.get("user-agent") || ""),
     admin: req.auth.role === "admin",
     hasCourseAccess: () => (answer = answer || hasCourseAccess(req.auth)),
-    /** Before each chunk. `more`: a later chunk of an answer that's already being sent. */
-    onRecording: async ({ id, bytes, size, durationMs, signal, more }) => {
+    /**
+     * Before each chunk. `more`: a later chunk of an answer that's already being sent. Not there
+     * once videos play from R2: then no student gets a recording's bytes from this server.
+     */
+    onRecording: videoSettings() ? null : async ({ id, bytes, size, durationMs, signal, more }) => {
       // Browsers say what a request is for; a recording opened in a tab or fetched by a script
       // or a download extension doesn't say "video". Older browsers send nothing.
       const dest = req.get("sec-fetch-dest");
@@ -125,10 +131,19 @@ async function listMaterials(req, res, next) {
     if (!status.connected) return res.json({ connected: false });
     const folder = req.query.folder ? idSchema.parse(String(req.query.folder)) : null;
     const listing = await drive.listFolder(folder, viewerOf(req));
+    if (req.auth.role === "admin" && listing.folder.course && videoSettings()) await addCopyStatus(listing);
     return res.json({ connected: true, ...listing, maxBytes: drive.maxUploadBytes() });
   } catch (err) {
     return sendError(res, err, next);
   }
+}
+
+/** Studio: whether each class video is on R2 yet, and how much space is left there. */
+async function addCopyStatus(listing) {
+  const videos = listing.files.filter((file) => file.studentsCanOpen && /^video\//.test(file.mimeType));
+  const { copies, storage } = await videoCopies.copyStatus(videos.map((file) => file.id));
+  videos.forEach((file) => { file.copy = copies.get(file.id); });
+  listing.storage = storage;
 }
 
 async function searchMaterials(req, res, next) {
@@ -162,7 +177,19 @@ async function playRecording(req, res, next) {
   try {
     const id = idSchema.parse(req.params.id);
     const info = await drive.recordingInfo(id, viewerOf(req));
-    const play = req.auth.role === "admin" ? "" : await startPlay(req.auth, id);
+    const video = videoSettings();
+    const copy = video && (await videoCopies.readyCopy(id));
+    if (copy) {
+      const { id: play, ticket } = await startPlay(req.auth, id, { ticketed: true });
+      res.set("Cache-Control", "no-store");
+      res.cookie(PLAY_COOKIE, ticket, { ...cookieOptions(), sameSite: "strict", path: "/v/", maxAge: PLAY_TTL_MS, ...(video.cookieDomain ? { domain: video.cookieDomain } : {}) });
+      return res.json({ ...info, play, url: `${video.url}/v/${id}/${copy.version}?play=${play}` });
+    }
+    // Admins can look at it on Drive meanwhile; every student doing so would use up this server's bandwidth.
+    if (video && req.auth.role !== "admin") {
+      return res.status(409).json({ error: "This class is being prepared. It starts here by itself when it's ready, usually within a few minutes.", code: "RECORDING_PREPARING" });
+    }
+    const play = req.auth.role === "admin" ? "" : (await startPlay(req.auth, id)).id;
     res.set("Cache-Control", "no-store");
     return res.json({ ...info, play, url: `/api/materials/files/${id}/content${play ? `?play=${play}` : ""}` });
   } catch (err) {
@@ -176,7 +203,8 @@ async function checkRecording(req, res, next) {
     res.set("Cache-Control", "no-store");
     const id = idSchema.parse(req.params.id);
     await drive.recordingInfo(id, viewerOf(req));
-    if (req.auth.role !== "admin") await checkPlay(req.auth, id, String(req.query.play || ""));
+    // An admin has a play id only for a video on R2.
+    if (req.auth.role !== "admin" || req.query.play) await checkPlay(req.auth, id, String(req.query.play || ""));
     return res.json({ ok: true });
   } catch (err) {
     return sendError(res, err, next);
@@ -186,7 +214,9 @@ async function checkRecording(req, res, next) {
 async function setCourseFolder(req, res, next) {
   try {
     const { folderId } = z.object({ folderId: idSchema.nullable() }).strict().parse(req.body || {});
-    return res.json({ folder: await drive.setCourseFolder(folderId, req.auth.userId) });
+    const folder = await drive.setCourseFolder(folderId, req.auth.userId);
+    videoCopies.sync();
+    return res.json({ folder });
   } catch (err) {
     return sendError(res, err, next);
   }
@@ -289,7 +319,9 @@ async function updateItem(req, res, next) {
     const id = idSchema.parse(req.params.id);
     const input = updateSchema.parse(req.body || {});
     if (!Object.keys(input).length) return res.status(400).json({ error: "Nothing to change", code: "VALIDATION_ERROR" });
-    return res.json({ item: await drive.updateItem(id, input) });
+    const item = await drive.updateItem(id, input);
+    videoCopies.sync();
+    return res.json({ item });
   } catch (err) {
     return sendError(res, err, next);
   }
@@ -298,6 +330,7 @@ async function updateItem(req, res, next) {
 async function deleteItem(req, res, next) {
   try {
     await drive.trashItem(idSchema.parse(req.params.id));
+    videoCopies.sync(); // it stops playing now; its copy goes after a day
     return res.json({ ok: true });
   } catch (err) {
     return sendError(res, err, next);
@@ -321,7 +354,9 @@ async function startUpload(req, res, next) {
 async function finishUpload(req, res, next) {
   try {
     const { fileId } = z.object({ fileId: idSchema }).strict().parse(req.body || {});
-    return res.json({ file: await drive.finishUpload(fileId) });
+    const file = await drive.finishUpload(fileId);
+    videoCopies.sync();
+    return res.json({ file });
   } catch (err) {
     return sendError(res, err, next);
   }
@@ -329,7 +364,19 @@ async function finishUpload(req, res, next) {
 
 async function refresh(_req, res) {
   drive.clearDriveCache();
+  videoCopies.sync();
   return res.json({ ok: true });
+}
+
+/** Studio's Retry on a class video that couldn't be copied. */
+async function retryCopy(req, res, next) {
+  try {
+    if (!videoSettings()) return next();
+    await videoCopies.retryCopy(idSchema.parse(req.params.id));
+    return res.json({ ok: true });
+  } catch (err) {
+    return sendError(res, err, next);
+  }
 }
 
 module.exports = {
@@ -352,4 +399,5 @@ module.exports = {
   startUpload,
   finishUpload,
   refresh,
+  retryCopy,
 };

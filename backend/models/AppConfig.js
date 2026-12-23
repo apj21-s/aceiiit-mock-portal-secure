@@ -29,6 +29,8 @@ const appConfigSchema = new mongoose.Schema(
     // not on DriveConnection, so disconnecting and reconnecting Drive can never unlock it.
     course: {
       folderId: { type: String, trim: true, maxlength: 128, default: "" },
+      // The server now copying its videos to R2, so two never do (services/videoCopyService.js).
+      copier: { by: String, until: Date },
     },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
   },
