@@ -224,7 +224,7 @@ One folder inside the study materials can be course-only. It uses the same Drive
 
 Access follows an ACTIVE `COURSE_RESOURCE_CODES` entitlement on the AceIIIT site for the
 student's email, so `ACEIIIT_SITE_URL` and `INTERNAL_API_SECRET` must be set. The answer is cached
-for 5 minutes, so after a refund on the site the classes close within 5 minutes; blocking the student
+for 5 minutes, so after a refund on the site the classes close within 5 minutes; **Remove access**
 in Studio closes them at once. For a different email or an offline payment: Studio → Payments → the student's
 Details → Class recordings → **Give access**. How the content is protected:
 `docs/CONTENT_PROTECTION.md`, section 3.6.
