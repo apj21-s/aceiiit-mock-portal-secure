@@ -11007,6 +11007,12 @@
       { fluid: true }
     );
     
+    // Narrow phones scroll the tabs sideways: bring the open one fully into view.
+    var openTab = app.querySelector(".section-sub-tabs .is-active");
+    if (openTab) {
+      openTab.parentNode.scrollLeft += Math.max(0, openTab.getBoundingClientRect().right - openTab.parentNode.getBoundingClientRect().right);
+    }
+
     if (subTab === "class") {
       bmxTeardown();
       mountClassRecordings(document.getElementById("class-recordings"));

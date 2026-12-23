@@ -84,6 +84,19 @@ const VIDEO = "recordingVideo01";
     check(await until(outsider, () => /for Class \+ Notes students/.test(document.body.innerText)), "without the course: a locked card");
     check((await outsider.$eval("#class-recordings a.button", (a) => a.href)) === "https://www.aceiiit.in/ugee-course", "the card links to the course page");
     await shot(outsider, "locked-1366");
+    const cutOff = [];
+    for (const width of [320, 360, 390]) {
+      await outsider.setViewport({ width, height: 800, isMobile: true, hasTouch: true });
+      await outsider.reload({ waitUntil: "networkidle2" });
+      await until(outsider, () => document.querySelector(".section-sub-tabs .is-active"));
+      const over = await outsider.evaluate(() => {
+        const tab = document.querySelector(".section-sub-tabs .is-active").getBoundingClientRect();
+        return Math.round(tab.right - document.querySelector(".section-sub-tabs").getBoundingClientRect().right);
+      });
+      if (over > 1) cutOff.push(`${width}: ${over}px`);
+    }
+    check(!cutOff.length, `the open tab is fully visible on narrow phones (${cutOff.join(", ") || "320, 360, 390"})`);
+    await outsider.setViewport({ width: 1366, height: 900 });
     await outsider.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
     check(await until(outsider, () => /are for Class \+ Notes students/.test((document.querySelector(".rp-stage") || {}).innerText || "")), "a shared watch link doesn't play for them");
     await outsider.goto(`${BASE}/#/resources/materials`, { waitUntil: "networkidle2" });
