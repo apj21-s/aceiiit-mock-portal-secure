@@ -16,7 +16,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:e2e": "node tests/e2e/production.e2e.js && node tests/e2e/exam.e2e.js && node tests/e2e/practice.e2e.js && node tests/e2e/mentor.e2e.js && node tests/e2e/materials.e2e.js && node tests/e2e/admin.e2e.js && node tests/e2e/responsive.e2e.js && node tests/e2e/mobile-flows.e2e.js && node tests/e2e/content-guard.e2e.js",
+    "test:e2e": "node tests/e2e/production.e2e.js && node tests/e2e/exam.e2e.js && node tests/e2e/practice.e2e.js && node tests/e2e/mentor.e2e.js && node tests/e2e/materials.e2e.js && node tests/e2e/class-recordings.e2e.js && node tests/e2e/admin.e2e.js && node tests/e2e/responsive.e2e.js && node tests/e2e/mobile-flows.e2e.js && node tests/e2e/content-guard.e2e.js",
     "load-test": "node scripts/load-test.js"
   },
   "dependencies": {
@@ -39,6 +39,7 @@
     "mongoose": "^8.24.5",
     "multer": "^2.4.0",
     "nodemailer": "^10.0.15",
+    "pdf-lib": "^1.17.1",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
     "resend": "^4.8.0",

@@ -41,6 +41,15 @@ const userSchema = new mongoose.Schema(
     // Short code printed in the review-page watermark (services/contentGuardService.js).
     // Admins paste a code read off a leaked screenshot to find the account.
     watermarkCode: { type: String, default: undefined, unique: true, sparse: true },
+    // Class recordings (services/courseAccessService.js). manual: an admin's decision, which wins
+    // over the purchase; siteActive: the AceIIIT site's last answer, used while it's unreachable.
+    courseAccess: {
+      manual: { type: String, enum: ["", "granted", "blocked"], default: "" },
+      siteActive: { type: Boolean, default: false },
+      // The one recording playing now, and today's different ones (services/recordingPlayService.js).
+      play: { id: String, sid: String, fileId: String, at: Date },
+      watched: { day: String, files: { type: [String], default: undefined } },
+    },
     // Paid access revoked from Studio → Content protection. Holds exactly what was switched off
     // so "Restore access" can switch the same records back on (and nothing else).
     accessRevocation: {
@@ -104,6 +113,7 @@ userSchema.set("toJSON", {
     delete ret.nameHistory;
     delete ret.activeSessions;
     delete ret.watermarkCode;
+    delete ret.courseAccess;
     // Only the fact that access is paused reaches the student; the reason and records stay here.
     ret.accessPaused = Boolean(ret.accessRevocation && ret.accessRevocation.at);
     delete ret.accessRevocation;

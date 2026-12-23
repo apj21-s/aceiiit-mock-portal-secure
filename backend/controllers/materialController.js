@@ -2,6 +2,9 @@ const crypto = require("crypto");
 const { z } = require("zod");
 
 const drive = require("../services/driveService");
+const { hasCourseAccess } = require("../services/courseAccessService");
+const { startPlay, checkPlay, pace } = require("../services/recordingPlayService");
+const { stampForStudent } = require("../services/pdfStampService");
 const { logger, errorSummary } = require("../utils/logger");
 const { logAuditEvent } = require("../services/auditLogService");
 
@@ -9,14 +12,33 @@ const { logAuditEvent } = require("../services/auditLogService");
 // live in the admin's Google Drive under one root folder (services/driveService.js); this
 // controller is the portal's window onto it: students browse, search, open and download;
 // admins also connect Drive, make folders (any depth), upload, rename, move and delete.
+// One folder can be course-only (Resources → Class recordings): every read passes the viewer,
+// and driveService refuses course content unless courseAccessService says yes.
 
 const STATE_COOKIE = "google_drive_oauth_state";
 const idSchema = z.string().regex(/^[A-Za-z0-9_-]{8,128}$/, "Invalid id");
 
 function sendError(res, err, next) {
-  if (err instanceof drive.DriveError) return res.status(err.status).json({ error: err.message, code: err.code });
+  if (err && err.expose && err.status && err.code) return res.status(err.status).json({ error: err.message, code: err.code });
   if (err instanceof z.ZodError) return res.status(400).json({ error: err.issues[0] ? err.issues[0].message : "Invalid input", code: "VALIDATION_ERROR" });
   return next(err);
+}
+
+/** Who is reading. The course check runs only if the item turns out to be course content. */
+function viewerOf(req) {
+  let answer = null;
+  return {
+    admin: req.auth.role === "admin",
+    hasCourseAccess: () => (answer = answer || hasCourseAccess(req.auth)),
+    onRecording: async ({ id, bytes, size, durationMs }) => {
+      // Browsers say what a request is for; a recording opened in a tab or fetched by a script
+      // or a download extension doesn't say "video". Older browsers send nothing.
+      const dest = req.get("sec-fetch-dest");
+      if (dest && dest !== "video") throw new drive.DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
+      await checkPlay(req.auth, id, String(req.query.play || ""));
+      return pace(req.auth, bytes, { size, durationMs });
+    },
+  };
 }
 
 function cookieOptions() {
@@ -95,7 +117,7 @@ async function listMaterials(req, res, next) {
     const status = await drive.status();
     if (!status.connected) return res.json({ connected: false });
     const folder = req.query.folder ? idSchema.parse(String(req.query.folder)) : null;
-    const listing = await drive.listFolder(folder);
+    const listing = await drive.listFolder(folder, viewerOf(req));
     return res.json({ connected: true, ...listing, maxBytes: drive.maxUploadBytes() });
   } catch (err) {
     return sendError(res, err, next);
@@ -107,7 +129,57 @@ async function searchMaterials(req, res, next) {
     const status = await drive.status();
     if (!status.connected) return res.json({ connected: false, items: [] });
     const q = z.string().max(80).parse(String(req.query.q || ""));
-    return res.json({ connected: true, ...(await drive.search(q)) });
+    return res.json({ connected: true, ...(await drive.search(q, { viewer: viewerOf(req), course: req.query.course === "1" })) });
+  } catch (err) {
+    return sendError(res, err, next);
+  }
+}
+
+/**
+ * Resources → Class recordings: may this student open it, and where it starts. Without access
+ * the answer is only { access: false }: no folder id, no names, no counts.
+ */
+async function courseStatus(req, res, next) {
+  try {
+    res.set("Cache-Control", "no-store");
+    if (!(await hasCourseAccess(req.auth))) return res.json({ access: false });
+    const [status, folderId] = await Promise.all([drive.status(), drive.getCourseFolderId()]);
+    return res.json({ access: true, folderId: status.connected ? folderId : "" });
+  } catch (err) {
+    return sendError(res, err, next);
+  }
+}
+
+/** The student pressed play: the URL their player may stream from, until the next play. */
+async function playRecording(req, res, next) {
+  try {
+    const id = idSchema.parse(req.params.id);
+    const info = await drive.recordingInfo(id, viewerOf(req));
+    const play = req.auth.role === "admin" ? "" : await startPlay(req.auth, id);
+    res.set("Cache-Control", "no-store");
+    return res.json({ ...info, play, url: `/api/materials/files/${id}/content${play ? `?play=${play}` : ""}` });
+  } catch (err) {
+    return sendError(res, err, next);
+  }
+}
+
+/** Why did the player stop? 200 if its play id is still the current one, else the reason. */
+async function checkRecording(req, res, next) {
+  try {
+    res.set("Cache-Control", "no-store");
+    const id = idSchema.parse(req.params.id);
+    await drive.recordingInfo(id, viewerOf(req));
+    if (req.auth.role !== "admin") await checkPlay(req.auth, id, String(req.query.play || ""));
+    return res.json({ ok: true });
+  } catch (err) {
+    return sendError(res, err, next);
+  }
+}
+
+async function setCourseFolder(req, res, next) {
+  try {
+    const { folderId } = z.object({ folderId: idSchema.nullable() }).strict().parse(req.body || {});
+    return res.json({ folder: await drive.setCourseFolder(folderId, req.auth.userId) });
   } catch (err) {
     return sendError(res, err, next);
   }
@@ -124,18 +196,34 @@ async function fileContent(req, res, next) {
     const id = idSchema.parse(req.params.id);
     const download = String(req.query.download || "") === "1";
     const range = typeof req.headers.range === "string" && /^bytes=\d*-\d*$/.test(req.headers.range) ? req.headers.range : null;
-    const file = await drive.openFile(id, { range, download });
+    const file = await drive.openFile(id, { range, download, viewer: viewerOf(req) });
+    if (file.stamp) {
+      const pdf = await stampForStudent(file.stream, req.auth);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", contentDisposition("inline", file.name));
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.send(pdf);
+    }
     res.status(file.status);
     res.setHeader("Content-Type", file.contentType);
     res.setHeader("Content-Disposition", contentDisposition(file.inline ? "inline" : "attachment", file.name));
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=300");
+    // Course files aren't kept by the browser, so removed access takes effect at once.
+    res.setHeader("Cache-Control", file.course ? "private, no-store" : "private, max-age=300");
     res.setHeader("Accept-Ranges", "bytes");
     if (file.length) res.setHeader("Content-Length", String(file.length));
     if (file.contentRange) res.setHeader("Content-Range", file.contentRange);
     file.stream.on("error", (err) => {
       logger.warn({ err: errorSummary(err) }, "drive stream failed");
       res.destroy(err);
+    });
+    let sent = 0;
+    if (file.refund) file.stream.on("data", (chunk) => { sent += chunk.length; });
+    // A seek cancels the old request; stop pulling that part of the file from Drive too.
+    res.on("close", () => {
+      if (file.refund) file.refund(Number(file.length || 0) - sent);
+      if (!res.writableFinished && typeof file.stream.destroy === "function") file.stream.destroy();
     });
     return file.stream.pipe(res);
   } catch (err) {
@@ -146,7 +234,7 @@ async function fileContent(req, res, next) {
 async function fileThumbnail(req, res, next) {
   try {
     const id = idSchema.parse(req.params.id);
-    const upstream = await drive.openThumbnail(id);
+    const upstream = await drive.openThumbnail(id, viewerOf(req));
     const type = upstream.headers.get("content-type") || "image/jpeg";
     if (!/^image\/(png|jpeg|gif|webp)$/.test(type.split(";")[0])) return res.status(404).json({ error: "No preview", code: "DRIVE_NO_THUMBNAIL" });
     res.setHeader("Content-Type", type);
@@ -239,6 +327,10 @@ module.exports = {
   setRoot,
   listMaterials,
   searchMaterials,
+  courseStatus,
+  setCourseFolder,
+  playRecording,
+  checkRecording,
   fileContent,
   fileThumbnail,
   createFolder,

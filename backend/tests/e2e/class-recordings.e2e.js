@@ -1,0 +1,262 @@
+// Browser checks for Resources → Class recordings, on the real server with a fake Google Drive:
+// - a student without the course sees one locked card and no names;
+// - a course student browses, watches (play, seek, speed, fullscreen) with their name on the
+//   video, has no download, and can't open the video's address on its own;
+// - removing the watermark pauses and reports; a second device takes over; leaving stops it;
+// - admins: the course-only mark, sharing warnings, and giving or removing access.
+// Usage: node tests/e2e/class-recordings.e2e.js [locked|student|admin]
+// The three parts are independent (own server, database and port), so they can run side by side.
+const path = require("path");
+const fs = require("fs");
+const { spawn } = require("child_process");
+const puppeteer = require("puppeteer-core");
+const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
+
+const PARTS = ["locked", "student", "admin"];
+const ONLY = process.argv[2] || "";
+if (ONLY && !PARTS.includes(ONLY)) throw new Error(`Unknown part "${ONLY}". Use one of: ${PARTS.join(", ")}`);
+const runs = (part) => !ONLY || ONLY === part;
+const PORT = 5001 + PARTS.indexOf(ONLY) + 1;
+const BASE = `http://127.0.0.1:${PORT}`;
+const TOKEN_KEY = "test-calendar-token-key-0123456789abcdef";
+process.env.CALENDAR_TOKEN_KEY = TOKEN_KEY;
+const req = (m) => require(path.join(BACKEND, m));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log("[class-recordings-e2e]", ...a);
+const SHOTS = path.join(SHOTS_DIR, "class-recordings");
+const VIDEO = "recordingVideo01";
+
+(async () => {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const { MongoMemoryServer } = req("node_modules/mongodb-memory-server");
+  const mongoose = req("node_modules/mongoose");
+  const bcrypt = req("node_modules/bcryptjs");
+  const dataRoot = path.join(BACKEND, "node_modules/.cache/mongodb-test-data");
+  fs.mkdirSync(dataRoot, { recursive: true });
+  const dbPath = fs.mkdtempSync(path.join(dataRoot, "class-e2e-"));
+  const mongod = await MongoMemoryServer.create({ instance: { dbPath } });
+  const uri = mongod.getUri() + "classe2e";
+  await mongoose.connect(uri);
+  const User = req("models/User");
+  await req("models/Season").create({ name: "UGEE 2026", year: 2026, status: "active", isDefaultActive: true });
+  const hash = await bcrypt.hash("Passw0rd!long", 4);
+  const person = (name, email, extra) => User.create({ name, email, status: "active", isActivated: true, emailVerified: true, passwordHash: hash, ...extra });
+  await person("Riya Sharma", "riya@test.local", { courseAccess: { manual: "granted" } });
+  const free = await person("Karan Free", "karan@test.local");
+  await person("Admin", "admin@test.local", { role: "admin" });
+  await req("models/DriveConnection").create({ refreshToken: req("utils/crypto").encryptSecret(req("tests/helpers/fakeDrive").REFRESH), accountEmail: "owner@gmail.test", rootFolderId: "rootFolderId0001", rootFolderName: "AceIIIT Study Materials" });
+  await req("models/AppConfig").create({ key: "global", course: { folderId: "courseFolder0001" } });
+
+  const server = spawn(process.execPath, ["-r", path.join(__dirname, "fakeDrivePreload.js"), "server.js"], { cwd: BACKEND, env: serverEnv({ MONGODB_URI: uri, PORT: String(PORT), ADMIN_EMAILS: "admin@test.local", CALENDAR_TOKEN_KEY: TOKEN_KEY }) });
+  let serverLog = "";
+  server.stdout.on("data", (d) => (serverLog += d));
+  server.stderr.on("data", (d) => (serverLog += d));
+  for (let i = 0; i < 160; i += 1) { try { if ((await fetch(`${BASE}/ready`)).status === 200) break; } catch (_e) { /* not up yet */ } await sleep(250); }
+
+  const browser = await puppeteer.launch({ executablePath: CHROME_PATH, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--autoplay-policy=no-user-gesture-required"] });
+  const failures = [];
+  const pageErrors = [];
+  const check = (cond, msg) => { (cond ? log("PASS", msg) : (log("FAIL", msg), failures.push(msg))); };
+  const until = (page, fn, arg, timeout = 10000) => page.waitForFunction(fn, { timeout }, arg).then(() => true).catch(() => false);
+  const open = async (email) => {
+    const context = await browser.createBrowserContext();
+    const page = await newHermeticPage(context);
+    await page.setViewport({ width: 1366, height: 900 });
+    page.on("pageerror", (e) => pageErrors.push(e.stack || e.message));
+    answerDialogs(page, () => "accept");
+    await page.goto(`${BASE}/#/login`, { waitUntil: "networkidle2" });
+    await page.waitForSelector("#login-email");
+    await page.type("#login-email", email);
+    await page.type("#login-password", "Passw0rd!long");
+    await page.click("#login-submit-btn");
+    await page.waitForFunction(() => location.hash.length > 2 && !/login/.test(location.hash), { timeout: 15000 });
+    return page;
+  };
+  const playing = (page, past) => until(page, (t) => { const v = document.querySelector(".rp-video"); return Boolean(v && !v.paused && v.currentTime > t); }, past);
+  const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
+  try {
+    // ---------------- Without the course ----------------
+    if (runs("locked")) {
+    const outsider = await open("karan@test.local");
+    const bodies = [];
+    outsider.on("response", (r) => { if (/\/api\/materials/.test(r.url())) r.text().then((t) => bodies.push(t)).catch(() => {}); });
+    await outsider.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
+    check(await until(outsider, () => /for Class \+ Notes students/.test(document.body.innerText)), "without the course: a locked card");
+    check((await outsider.$eval("#class-recordings a.button", (a) => a.href)) === "https://www.aceiiit.in/ugee-course", "the card links to the course page");
+    await shot(outsider, "locked-1366");
+    const cutOff = [];
+    for (const width of [320, 360, 390]) {
+      await outsider.setViewport({ width, height: 800, isMobile: true, hasTouch: true });
+      await outsider.reload({ waitUntil: "networkidle2" });
+      await until(outsider, () => document.querySelector(".section-sub-tabs .is-active"));
+      const over = await outsider.evaluate(() => {
+        const tab = document.querySelector(".section-sub-tabs .is-active").getBoundingClientRect();
+        return Math.round(tab.right - document.querySelector(".section-sub-tabs").getBoundingClientRect().right);
+      });
+      if (over > 1) cutOff.push(`${width}: ${over}px`);
+    }
+    check(!cutOff.length, `the open tab is fully visible on narrow phones (${cutOff.join(", ") || "320, 360, 390"})`);
+    await outsider.setViewport({ width: 1366, height: 900 });
+    await outsider.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
+    check(await until(outsider, () => /are for Class \+ Notes students/.test((document.querySelector(".rp-stage") || {}).innerText || "")), "a shared watch link doesn't play for them");
+    await outsider.goto(`${BASE}/#/resources/materials`, { waitUntil: "networkidle2" });
+    await until(outsider, () => document.querySelectorAll(".drive-folder").length > 0);
+    await sleep(300);
+    check(!/Rotational|courseFolder|Class recordings"/.test(bodies.join("")) && bodies.length >= 3, `no recording names or ids reach their browser (${bodies.length} responses)`);
+    await outsider.close();
+    }
+
+    // ---------------- Course student ----------------
+    if (runs("student")) {
+    const page = await open("riya@test.local");
+    await page.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
+    await until(page, () => document.querySelectorAll(".drive-file").length === 3);
+    const list = await page.evaluate(() => ({
+      crumbs: document.querySelector(".drive-crumbs").innerText.trim(),
+      downloads: document.querySelectorAll('[href*="download=1"]').length,
+      video: Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).getAttribute("href"),
+      overflow: document.documentElement.scrollWidth > innerWidth + 1,
+    }));
+    check(list.crumbs === "Class recordings" && list.downloads === 0 && !list.overflow, "a course student sees the files, with no download buttons");
+    check(list.video === `#resources/class/watch/${VIDEO}`, "videos open in the portal's player");
+    await shot(page, "list-1366");
+
+    await page.evaluate(() => Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click());
+    check(await until(page, () => { const v = document.querySelector(".rp-video"); return v && v.readyState >= 1 && v.duration > 80; }), "the player loads the recording");
+    await page.click('[data-rp="play"]');
+    check(await playing(page, 0.5), "it plays");
+    const mark = await page.evaluate(() => (document.querySelector(".rp-mark-tag") || {}).textContent || "");
+    check(/Riya Sharma/.test(mark) && /ri\*\*\*@test\.local/.test(mark) && /ID [0-9A-Z]{4}-[0-9A-Z]{4}/.test(mark), `the student's name and ID are on the video (${mark})`);
+    await sleep(400);
+    await shot(page, "player-1366");
+    const covered = await page.evaluate(() => {
+      document.querySelector(".rp-controls").scrollIntoView({ block: "end" });
+      return Array.from(document.querySelectorAll(".rp-controls > :not(.rp-time)")).filter((c) => { const b = c.getBoundingClientRect(); return !c.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }).map((c) => c.dataset.rp);
+    });
+    check(!covered.length, `nothing covers the controls (${covered.join(", ") || "none"})`);
+
+    await page.evaluate(() => { const s = document.querySelector('[data-rp="seek"]'); s.value = "60"; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); });
+    check(await playing(page, 60.3), "skipping to the middle keeps playing");
+    await page.select('[data-rp="speed"]', "1.5");
+    check((await page.$eval(".rp-video", (v) => v.playbackRate)) === 1.5, "speed can be changed");
+
+    // A background refresh redraws the page under the player.
+    const before = await page.$eval(".rp-video", (v) => { v.dataset.same = "1"; return v.currentTime; });
+    await page.evaluate(() => window.dispatchEvent(new HashChangeEvent("hashchange")));
+    await sleep(500);
+    check(await page.evaluate((t) => { const v = document.querySelector(".rp-video"); return v.dataset.same === "1" && v.currentTime >= t; }, before), "a page refresh in the background doesn't restart the class");
+
+    await page.click('[data-rp="full"]');
+    check(await until(page, () => document.fullscreenElement === document.querySelector(".rp-stage") && document.fullscreenElement.contains(document.querySelector(".rp-mark"))), "fullscreen keeps the name on the video");
+    await sleep(300);
+    await shot(page, "fullscreen");
+    await page.evaluate(() => document.exitFullscreen());
+    await until(page, () => !document.fullscreenElement);
+
+    const url = await page.$eval(".rp-video", (v) => v.src);
+    const fetched = await page.evaluate((u) => fetch(u, { headers: { Range: "bytes=0-" } }).then((r) => r.status), url);
+    const tab = await page.browserContext().newPage();
+    const direct = await tab.goto(url).catch(() => null);
+    check(fetched === 403 && direct && [403, 416].includes(direct.status()), `the video's address doesn't work outside the player (fetch ${fetched}, tab ${direct && direct.status()})`);
+    await tab.close();
+    await page.bringToFront();
+
+    if (await page.$eval(".rp-video", (v) => v.paused)) await page.click('[data-rp="play"]');
+    await page.evaluate(() => document.querySelector(".rp-mark").remove());
+    check(await until(page, () => document.querySelector(".rp-video").paused && document.querySelector(".rp-mark")), "removing the name pauses the video and puts the name back");
+    await page.evaluate(() => { document.querySelector(".rp-mark").style.opacity = "0"; });
+    check(await until(page, () => getComputedStyle(document.querySelector(".rp-mark")).opacity === "1"), "hiding it doesn't work either");
+    await sleep(4500);
+    const signals = await req("models/ContentGuardEvent").find({}).lean();
+    check(signals.some((s) => s.type === "watermark_tamper" && s.detail === "class recording") && signals.some((s) => s.type === "recording_play"), "it's reported for Content protection");
+
+    const notes = await page.evaluate(() => fetch("/api/materials/files/recordingNotes01/content").then(async (r) => ({ status: r.status, size: (await r.arrayBuffer()).byteLength, type: r.headers.get("content-type") })));
+    check(notes.status === 200 && notes.type === "application/pdf" && notes.size > 600, `notes come stamped (${notes.size} bytes)`);
+
+    // The same account on a second device.
+    const phone = await open("riya@test.local");
+    await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await phone.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
+    await until(phone, () => document.querySelectorAll(".drive-file").length === 3);
+    await shot(phone, "list-390");
+    await phone.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
+    await until(phone, () => { const v = document.querySelector(".rp-video"); return v && v.readyState >= 1; });
+    await phone.evaluate(() => document.querySelector('[data-rp="play"]').click());
+    check(await playing(phone, 0.5), "a second device can take over");
+    const fit = await phone.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth + 1, tap: Math.min(...Array.from(document.querySelectorAll(".rp-btn")).map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))), cut: Array.from(document.querySelectorAll(".rp-controls > *")).some((c) => c.getBoundingClientRect().right > innerWidth), opacity: getComputedStyle(document.querySelector(".rp-controls")).opacity }));
+    check(!fit.overflow && !fit.cut && fit.tap >= 44 && fit.opacity === "1", `phones: no sideways scroll, every control visible, 44px targets (${JSON.stringify(fit)})`);
+    await sleep(300);
+    await shot(phone, "player-390");
+    await page.bringToFront();
+    // The short test clip is already buffered, so make the first device ask for more, as a real
+    // class does every few MB.
+    await page.evaluate(() => { const v = document.querySelector(".rp-video"); v.src += "&more=1"; });
+    check(await until(page, () => /another device/.test((document.querySelector(".rp-stage") || {}).innerText || "")), "the first device stops and says why");
+    await shot(page, "replaced-1366");
+    await page.click(".rp-message button");
+    check(await playing(page, 0.5), "and can take it back");
+
+    const kept = await page.evaluateHandle(() => document.querySelector(".rp-video"));
+    await page.goto(`${BASE}/#/dashboard`, { waitUntil: "networkidle2" });
+    check(await until(page, (v) => v.paused && !v.getAttribute("src"), kept), "leaving the page stops the sound");
+    await phone.close();
+    await page.close();
+    }
+
+    // ---------------- Admin ----------------
+    if (runs("admin")) {
+    const admin = await open("admin@test.local");
+    await admin.goto(`${BASE}/#/admin`, { waitUntil: "networkidle2" });
+    await admin.waitForSelector('.js-studio-tab[data-tab="materials"]', { timeout: 20000 });
+    await admin.evaluate(() => document.querySelector('.js-studio-tab[data-tab="materials"]').click());
+    await until(admin, () => document.querySelectorAll(".drive-folder").length === 2);
+    check((await admin.$$eval(".drive-folder", (f) => f.map((x) => x.innerText.replace(/\s+/g, " ")).join("|"))).includes("Course students only"), "Studio marks the course-only folder");
+    await shot(admin, "studio-root");
+    await admin.evaluate(() => Array.from(document.querySelectorAll(".drive-folder-link")).find((b) => /Class recordings/.test(b.innerText)).click());
+    await until(admin, () => document.querySelectorAll(".drive-file").length === 3);
+    const studio = await admin.evaluate(() => document.getElementById("materials-studio").innerText);
+    check(/Shared outside the portal/.test(studio) && /Class 1 - Notes\.pdf/.test(studio) && /Restricted/.test(studio), "Studio warns about a file with a public Drive link");
+    check(/Students can't open this type/.test(studio), "Studio says which files students can't open");
+    await shot(admin, "studio-course");
+    const menu = async (name) => {
+      await admin.evaluate(() => { const c = document.querySelector(".drive-crumbs button.drive-crumb"); if (c) c.click(); });
+      await until(admin, () => document.querySelectorAll(".drive-folder").length === 2);
+      await admin.evaluate((n) => Array.from(document.querySelectorAll(".drive-folder")).find((f) => f.innerText.includes(n)).querySelector("[data-drive-menu]").click(), name);
+    };
+    await menu("Physics");
+    await admin.click('[data-drive-do="course-on"]');
+    check(await until(admin, () => Array.from(document.querySelectorAll(".drive-folder")).some((f) => /Physics/.test(f.innerText) && /Course students only/.test(f.innerText))), "a folder can be made course-only from its menu");
+    await menu("Class recordings");
+    await admin.click('[data-drive-do="course-on"]');
+    await until(admin, () => Array.from(document.querySelectorAll(".drive-folder")).some((f) => /Class recordings/.test(f.innerText) && /Course students only/.test(f.innerText)));
+
+    await admin.evaluate(() => document.querySelector('.js-studio-tab[data-tab="payments"]').click());
+    await sleep(500);
+    await admin.waitForSelector('.js-admin-user-filter[data-filter="all"]', { timeout: 10000 });
+    await admin.evaluate(() => document.querySelector('.js-admin-user-filter[data-filter="all"]').click());
+    await admin.waitForSelector(`.js-view-user-details[data-id="${free._id}"]`, { timeout: 10000 });
+    await admin.evaluate((id) => document.querySelector(`.js-view-user-details[data-id="${id}"]`).click(), String(free._id));
+    check(await until(admin, () => /no access/i.test((document.querySelector("[data-course-access]") || {}).innerText || "")), "user details show the student has no access");
+    await admin.click('[data-course-set="granted"]');
+    check(await until(admin, () => /can watch/i.test(document.querySelector("[data-course-access]").innerText) && /given by an admin/.test(document.querySelector("[data-course-access]").innerText)), "an admin can give access");
+    await shot(admin, "studio-access");
+    check((await User.findById(free._id).lean()).courseAccess.manual === "granted", "and it's saved");
+    }
+    check(pageErrors.length === 0, `no page errors (${pageErrors.length})`);
+  } catch (err) {
+    failures.push(`exception: ${err.message}`);
+    log("EXCEPTION", err.stack);
+  } finally {
+    await browser.close();
+    server.kill("SIGTERM");
+    await mongoose.disconnect();
+    await sleep(300);
+    await mongod.stop();
+    fs.rmSync(dbPath, { recursive: true, force: true });
+  }
+  if (pageErrors.length) log("page errors:", pageErrors.slice(0, 5));
+  const serverErrors = serverLog.split("\n").filter((l) => /Error|rror:/.test(l) && !/MONGOOSE/.test(l));
+  if (serverErrors.length) log("server errors:", serverErrors.slice(0, 10));
+  log(failures.length ? `FAILED (${failures.length})` : "ALL PASSED");
+  process.exit(failures.length ? 1 : 0);
+})();

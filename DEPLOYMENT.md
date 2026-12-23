@@ -42,6 +42,8 @@ dashboard; never commit `backend/.env`.
 | `RESEND_FROM`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME`, `REMINDER_FROM_EMAIL`, `SMTP_*` | | Senders must be verified with the provider; SMTP is a last-resort fallback |
 | `CLOUDINARY_URL` (or `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET`) | | Question images |
 | `MATERIAL_MAX_BYTES` | 104857600 (100 MB) | Largest study-material upload from the portal (files go straight to Google Drive) |
+| `COURSE_RESOURCE_CODES` | `CLASS_NOTES` | AceIIIT site entitlement codes (comma-separated) that open Class recordings |
+| `COURSE_VIDEOS_PER_DAY` | 6 | Different class recordings a student can open per IST day. `0` = no limit |
 | `GOOGLE_DRIVE_REDIRECT_URI` | `<PORTAL_BASE_URL>/api/materials/drive/callback` | Study materials' Google Drive connection (uses `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and `CALENDAR_TOKEN_KEY` to encrypt the token) |
 | `SESSION_TTL_HOURS` | 24 | Session lifetime (sliding renewal while active) |
 | `MAX_ACTIVE_SESSIONS`, `ADMIN_MAX_ACTIVE_SESSIONS` | 2, 10 | Devices a student / admin can stay signed in on; one more sign-in signs the oldest out. `0` = no cap. See docs/CONTENT_PROTECTION.md |
@@ -204,6 +206,27 @@ for study material.
    node scripts/migrations/2026-10-delete-cloudinary-materials.js           # review
    node scripts/migrations/2026-10-delete-cloudinary-materials.js --apply   # delete
    ```
+
+**Class recordings (Class + Notes students only)**
+
+One folder inside the study materials can be course-only. It uses the same Drive connection.
+
+1. In the connected Drive, make a folder inside the study materials folder, for example "Class
+   recordings". Keep its sharing at **Restricted**: anyone with a public Drive link gets around
+   the portal. Studio warns when something in the folder is shared by link.
+2. Studio → Study Materials → the folder's menu → **Make course-only**, before adding files.
+3. Add each class as **MP4** and its notes as **PDF** (Google Docs and Slides also work). Portal
+   uploads stop at `MATERIAL_MAX_BYTES`, so put full recordings into Drive directly. Students
+   can't open other file types there. PDFs over 30 MB or with a password can't be opened either.
+
+Access follows an ACTIVE `COURSE_RESOURCE_CODES` entitlement on the AceIIIT site for the
+student's email, so `ACEIIIT_SITE_URL` and `INTERNAL_API_SECRET` must be set. The answer is cached
+for 5 minutes. For a different email or an offline payment: Studio → Payments → the student's
+Details → Class recordings → **Give access**. How the content is protected:
+`docs/CONTENT_PROTECTION.md`, section 3.6.
+
+Every view streams through this server. A 1.5 hour class at about 1 Mbps is roughly 675 MB, so
+check the host's bandwidth allowance against the batch size.
 
 If Google revokes access (password change, access removed in the Google Account), Studio shows
 "Reconnect"; students see the materials again once it's reconnected.

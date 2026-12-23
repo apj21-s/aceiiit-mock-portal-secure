@@ -136,6 +136,24 @@ Bookmarks are unaffected: they rebuild their snapshot from server data in the or
 - `public/privacy.html`: new "Paid-content protection" bullet (watermark, signals, device list with hashed IP/UA, 180-day retention).
 - **Owner: review this wording before merging.** It is a policy statement, including "end paid access without a refund".
 
+### 3.6 Class recordings and course notes
+
+| Leak | What covers it |
+|---|---|
+| Opening them without paying | `courseAccessService` is asked on every listing, search, thumbnail and byte. Paused access (3.4) closes them too. |
+| Copying the video file | A play id is needed for every byte, only the newest one works, and only in the player. Files come 8 MB at a time, paced to about 4 times watching speed, with `COURSE_VIDEOS_PER_DAY` different recordings a day (`recordingPlayService`). |
+| Sharing a login | One recording plays on one device at a time, on top of the device cap. |
+| Screen recording | The name, masked email and ID code move over the video, in fullscreen too (`public/js/recordingPlayer.js`). Removing them pauses the video, and the third time stops it. |
+| Forwarding notes | The server writes the name, masked email and ID code into every PDF page before sending it (`pdfStampService`). A PDF that can't be stamped isn't sent. |
+| A public Google Drive link | Studio warns about it. The portal can't block it. |
+
+**What this can't do:** a screen recorder or a phone camera still works, and a determined developer
+could save the video slowly, or remove a stamp from a PDF. Blocking screen recording needs a paid
+video host with DRM.
+
+New signals: `recording_play` (opened), `recording_limited` (daily limit, or loading faster than
+watching), and `watermark_tamper` with detail "class recording".
+
 ## 4. Configuration
 
 All are optional environment variables, also listed in `DEPLOYMENT.md` and `backend/.env.example`.
@@ -149,7 +167,8 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
 | `REVIEW_DAILY_QUESTION_CAP` | 1500 | Review questions per student per IST day. `0` = no cap. |
 | `REVIEW_FLAG_QUESTIONS` | 600 | Daily review volume that flags a student on the watch list. |
 | `DEVICE_FLAG_COUNT` | 4 | Browsers signing in within 30 days that flags a student. |
-| `REVIEW_WATERMARK` | on | `off` hides the watermark. Blocks and limits stay. |
+| `COURSE_VIDEOS_PER_DAY` | 6 | Different class recordings per student per IST day. `0` = no cap. |
+| `REVIEW_WATERMARK` | on | `off` hides the watermark, on class recordings too (PDF stamps stay). Blocks and limits stay. |
 
 **Tuning advice:**
 - If students complain about being signed out, raise `MAX_ACTIVE_SESSIONS` to 3 before turning the cap off.
@@ -180,6 +199,7 @@ All are optional environment variables, also listed in `DEPLOYMENT.md` and `back
 
 **What is stored:**
 - on the user: the watermark code and the list of signed-in devices, each with a browser/OS label and 16-hex-char HMAC hashes of IP and user agent
+- on the user, for course students: the recording playing now and which recordings were opened today
 - per day: counters of review volume and blocked actions (`ContentGuardEvent`)
 
 **What is never stored:** raw IPs, raw user agents or screenshots.
