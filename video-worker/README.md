@@ -24,6 +24,8 @@ Local only: no Cloudflare account needed. Uses ports 5400 to 5402 and about 300 
 - Reads: R2 bills above 10 million a month. A piece takes at most 2 reads, a request at most 2 more,
   the portal allows 50,000 pieces a day, and the Workers Free plan stops at 100,000 requests a day.
   Together that is at most 9.3 million in a month of 31 days.
+- Writes: R2 bills above 1 million a month. Copying one class takes about 21. Even if 20 classes
+  failed and were tried again every hour, a month would stay below 0.4 million.
 - So keep the account on **Workers Free**: the paid plan has no daily stop. Keep the bucket on
   Standard storage, and put nothing else on R2 in this account.
 
