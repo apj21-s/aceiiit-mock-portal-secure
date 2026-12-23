@@ -230,6 +230,32 @@
     }
   }
 
+  /** What to show while (re)starting: the last picture, or else the class's thumbnail. */
+  function stillOf(p) {
+    var video = p.video;
+    var still;
+    if (video && video.videoWidth && video.readyState >= 2) {
+      still = document.createElement("canvas");
+      still.width = video.videoWidth;
+      still.height = video.videoHeight;
+      still.getContext("2d").drawImage(video, 0, 0);
+    } else {
+      if (p.still) return p.still;
+      still = new Image();
+      still.alt = "";
+      still.addEventListener("error", function () { still.remove(); });
+      still.src = "/api/materials/files/" + encodeURIComponent(p.id) + "/thumbnail";
+    }
+    still.className = "rp-still";
+    still.setAttribute("aria-hidden", "true");
+    return still;
+  }
+
+  function dropStill(p) {
+    if (p.still) p.still.remove();
+    p.still = null;
+  }
+
   // ---- Playback ----
   /** Not ready to play yet: say so once, then keep asking and start by itself when it is. */
   function prepare(p, at, text) {
@@ -237,11 +263,21 @@
     p.prepareTimer = window.setTimeout(function () { if (current === p) start(p, at, true, true); }, PREPARE_MS);
   }
 
-  /** `preparing`: the "being prepared" message is up and stays until there is something else to show. */
+  /**
+   * `at`: seconds, or null for wherever the student stopped last time.
+   * `preparing`: the "being prepared" message is up and stays until there is something else to show.
+   */
   function start(p, at, autoplay, preparing) {
+    p.still = stillOf(p);
+    p.startAt = at || 0;
     dropVideo(p);
     var stage = el(p, "stage");
-    if (!preparing) stage.innerHTML = '<div class="rp-message" aria-busy="true"><p>Loading the recording…</p></div>';
+    if (!preparing) {
+      stage.classList.remove("is-playing", "is-paused", "is-idle");
+      stage.classList.add("is-busy");
+      stage.innerHTML = '<div class="rp-over"><div class="rp-spinner" role="status" aria-label="Loading the recording"></div></div>';
+      stage.insertBefore(p.still, stage.firstChild);
+    }
     Promise.all([store().startRecording(p.id), guard().context()]).then(function (got) {
       if (current !== p) return;
       p.info = got[0];
@@ -292,7 +328,12 @@
     p.seeking = false;
     p.target = null;
     p.movedAt = Date.now();
-    video.poster = "/api/materials/files/" + encodeURIComponent(p.id) + "/thumbnail";
+    if (p.still) video.insertAdjacentElement("afterend", p.still);
+    video.volume = p.volume;
+    video.muted = p.muted;
+    showSound(p);
+    el(p, "speed").value = String(p.speed);
+    showTime(p);
     if (p.ctx.watermark) drawMark(p);
     stage.classList.add("is-paused");
     busy(p, true);
@@ -300,13 +341,10 @@
     var seek = el(p, "seek");
     var on = function (name, fn) { video.addEventListener(name, function (event) { if (current === p && p.video === video && !p.stopped) fn(event); }); };
     on("loadedmetadata", function () {
-      seek.max = String(Math.floor(video.duration || 0));
+      p.duration = video.duration || 0;
+      seek.max = String(Math.floor(p.duration));
       video.playbackRate = p.speed;
-      video.volume = p.volume;
-      video.muted = p.muted;
-      showSound(p);
-      el(p, "speed").value = String(p.speed);
-      var place = at ? null : progress(p.userId, p.id);
+      var place = at === null ? progress(p.userId, p.id) : null;
       if (at) seekTo(p, at);
       else if (place && place.t >= RESUME_FROM && place.t < video.duration - 5) {
         seekTo(p, place.t);
@@ -317,7 +355,7 @@
     });
     on("loadeddata", function () {
       if (!video.videoWidth) say(p, "Only the sound plays here: this browser can't show this video's format. Tell your instructor.");
-      if (!video.seeking) busy(p, false);
+      if (!video.seeking) { busy(p, false); if (p.target === null) dropStill(p); }
     });
     on("timeupdate", function () {
       p.lastTime = video.currentTime;
@@ -335,17 +373,24 @@
     on("playing", function () {
       busy(p, false);
       p.retries = 0;
+      if (p.target === null) dropStill(p);
       // iPhones can drop a jump made before the video first plays: make it again.
       if (p.target !== null && !p.seeking && !p.seekTimer && !video.seeking && Math.abs(video.currentTime - p.target) > 2) video.currentTime = p.target;
     });
     on("canplay", function () { if (!video.seeking) busy(p, false); });
     on("seeked", function () {
       if (!p.seekTimer) p.target = null;
+      dropStill(p);
       if (video.readyState >= 3) busy(p, false);
       showPlay(p);
       showTime(p);
     });
-    on("error", function () { recover(p); });
+    on("error", function () {
+      // 3 is MEDIA_ERR_DECODE: the bytes arrived, but the browser can't play on from here.
+      if (video.error && video.error.code === 3) p.broken += 1;
+      if (p.broken > 1) return fail(p, "This browser can't jump around in this recording. It can play from the start. Tell your instructor that the file needs converting to MP4.", "Play from the start", function () { p.broken = 0; p.target = null; start(p, 0, true); });
+      recover(p);
+    });
     on("enterpictureinpicture", function () { if (document.exitPictureInPicture) document.exitPictureInPicture().catch(function () {}); });
     // iPhones can only make the bare video fullscreen: leave that and fill the screen ourselves.
     on("webkitbeginfullscreen", function () { if (video.webkitExitFullscreen) video.webkitExitFullscreen(); stage.classList.add("is-filled"); });
@@ -382,9 +427,10 @@
   function showTime(p) {
     var video = p.video;
     if (!video) return;
-    var d = video.duration || 0;
-    var t = p.target === null ? video.currentTime : p.target;
+    var d = video.duration || p.duration || 0;
+    var t = p.target !== null ? p.target : video.readyState ? video.currentTime : p.startAt;
     var seek = el(p, "seek");
+    if (seek.max === "0") seek.max = String(Math.floor(d));
     if (!p.seeking) seek.value = String(Math.floor(t));
     el(p, "time").textContent = clock(t) + " / " + clock(d);
     seek.setAttribute("aria-valuetext", clock(t) + " of " + clock(d));
@@ -585,7 +631,7 @@
 
   /** The video stopped loading: ask the server why, then resume, take over, or explain. */
   function recover(p) {
-    var at = p.target || p.lastTime || 0;
+    var at = p.target || p.lastTime || (p.started ? 0 : null);
     store().checkRecording(p.id, p.info.play).then(function () {
       if (current !== p) return;
       if (!navigator.onLine || p.retries >= MAX_RETRIES) {
@@ -594,7 +640,7 @@
       }
       p.retries += 1;
       say(p, "Reconnecting…");
-      window.setTimeout(function () { if (current === p) start(p, at, true); }, 2000 * p.retries);
+      window.setTimeout(function () { if (current === p) start(p, at, true); }, 2000 * (p.retries - 1));
     }).catch(function (error) {
       if (current !== p) return;
       var code = error && error.code;
@@ -671,7 +717,7 @@
     var taste = read("aceiiit_player");
     var p = {
       root: root, id: opts.id, userId: opts.userId || "", onInfo: opts.onInfo, video: null, mark: null, timers: [],
-      retries: 0, tampers: 0, lastTime: 0, target: null, started: false,
+      retries: 0, broken: 0, tampers: 0, lastTime: 0, startAt: 0, duration: 0, target: null, still: null, started: false,
       speed: SPEEDS.indexOf(taste.speed) >= 0 ? taste.speed : 1,
       volume: taste.volume > 0 && taste.volume <= 1 ? taste.volume : 1,
       muted: taste.muted === true
@@ -701,7 +747,7 @@
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", onFullscreen);
     document.addEventListener("webkitfullscreenchange", onFullscreen);
-    start(p, 0, true); // they just chose this class
+    start(p, null, true); // they just chose this class
   }
 
   function unmount() {

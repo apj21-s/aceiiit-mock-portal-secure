@@ -23066,6 +23066,8 @@ body:has(.rp) .support-chat-button { display: none; }
 .rp-stage.is-filled { position: fixed; inset: 0; z-index: 2147482000; border-radius: 0; aspect-ratio: auto; }
 .rp-stage.is-playing.is-idle { cursor: none; }
 .rp-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; touch-action: manipulation; }
+/* The last picture (or the thumbnail) while a recording opens or reconnects. */
+.rp-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .rp-message { place-self: center; display: grid; justify-items: center; gap: 14px; padding: 20px; max-width: 460px; text-align: center; }
 .rp-message p { margin: 0; font-family: var(--font-body); color: #fff; }
 
