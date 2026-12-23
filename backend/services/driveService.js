@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { Readable } = require("stream");
 const { google } = require("googleapis");
 
@@ -115,6 +116,10 @@ const realImplementation = {
     });
     if (!res.ok) throw Object.assign(new Error(`Drive upload session failed (${res.status})`), { status: res.status });
     return res.headers.get("location");
+  },
+  /** A short-lived token, for the Worker that copies class videos (services/videoCopyService.js). */
+  async accessToken(refreshToken) {
+    return (await signedIn(refreshToken).getAccessToken()).token;
   },
   async thumbnail(refreshToken, link) {
     const auth = signedIn(refreshToken);
@@ -349,15 +354,52 @@ function itemView(item, counts) {
   };
 }
 
-async function listAll(files, params) {
+/** With `complete`, throws instead of returning a list that may be missing something. */
+async function listAll(files, params, { complete = false } = {}) {
   const out = [];
   let pageToken;
   do {
     const res = await files.list({ ...params, pageSize: 1000, pageToken, supportsAllDrives: true, includeItemsFromAllDrives: true });
+    if (complete && (!Array.isArray(res.data.files) || res.data.incompleteSearch)) throw new Error("Drive returned part of a listing");
     (res.data.files || []).forEach((f) => out.push(f));
     pageToken = res.data.nextPageToken;
-  } while (pageToken && out.length < 5000);
+  } while (pageToken && (complete || out.length < 5000));
   return out;
+}
+
+/** Changes whenever the file's bytes do. */
+function versionOf(item) {
+  return item.md5Checksum || crypto.createHash("sha256").update(`${item.modifiedTime}:${item.size}`).digest("hex").slice(0, 32);
+}
+
+/**
+ * Every video students can play in the course folder, at any depth, for copying to R2
+ * (services/videoCopyService.js). A file missing from this list loses its copy, so it's the whole
+ * list or an error.
+ */
+async function listCourseVideos() {
+  const courseFolderId = await getCourseFolderId();
+  if (!courseFolderId) return [];
+  return call(async (token, connection) => {
+    const files = impl.files(token);
+    await pathTo(files, connection, courseFolderId);
+    const videos = [];
+    const folders = [courseFolderId];
+    for (let read = 0; read < folders.length;) {
+      const some = folders.slice(read, read + 40);
+      read += some.length;
+      const q = `(${some.map((id) => `'${id}' in parents`).join(" or ")}) and trashed = false`;
+      const items = await listAll(files, { q, fields: "nextPageToken, incompleteSearch, files(id,name,mimeType,size,modifiedTime,md5Checksum,videoMediaMetadata(durationMillis))" }, { complete: true });
+      items.forEach((item) => {
+        if (isFolder(item)) {
+          if (!folders.includes(item.id)) folders.push(item.id);
+        } else if (courseKind(item.mimeType || "") === "video" && Number(item.size) > 0) {
+          videos.push({ fileId: item.id, version: versionOf(item), name: item.name, size: Number(item.size), contentType: item.mimeType, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0 });
+        }
+      });
+    }
+    return videos;
+  });
 }
 
 /** One folder's contents: folders first, then files, in natural name order. */
@@ -745,6 +787,8 @@ module.exports = {
   disconnect,
   status,
   listFolder,
+  listCourseVideos,
+  accessToken: () => call((token) => impl.accessToken(token)),
   search,
   openFile,
   recordingInfo,

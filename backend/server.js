@@ -20,6 +20,7 @@ const { attemptSweeper } = require("./services/attemptSweeper");
 const { testScheduler } = require("./services/testScheduler");
 const { accountPurger } = require("./services/accountPurgeService");
 const { interpretationWorker } = require("./services/aiInterpretationService");
+const { videoCopier } = require("./services/videoCopyService");
 
 const SHUTDOWN_TIMEOUT_MS = Number(process.env.SHUTDOWN_TIMEOUT_MS || 10000);
 let server = null;
@@ -32,6 +33,7 @@ function stopJobs() {
   testScheduler.stop();
   accountPurger.stop();
   interpretationWorker.stop();
+  videoCopier.stop();
   if (dbRetryTimer) clearTimeout(dbRetryTimer);
 }
 
@@ -93,6 +95,7 @@ async function main() {
         testScheduler.start();
         accountPurger.start();
         interpretationWorker.start();
+        videoCopier.start();
         // Production runs with autoIndex off: warn loudly if required indexes are missing.
         // Bookmarks are a new, small collection: build its indexes here so no manual step is needed.
         require("./models/Bookmark").createIndexes().catch((err) => logger.error({ err: err.message }, "bookmark index build failed"));

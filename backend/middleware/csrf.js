@@ -10,7 +10,8 @@ const CSRF_HEADER = "x-csrf-token";
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // The only exemptions: routes authenticated independently of the browser session.
-// - /api/internal/*: server-to-server, authenticated by INTERNAL_API_SECRET.
+// - /api/internal/*: server-to-server, authenticated by INTERNAL_API_SECRET, or by
+//   VIDEO_WORKER_SECRET for /api/internal/video/*.
 const EXEMPT_PREFIXES = ["/api/internal/"];
 
 function cookieOptions() {

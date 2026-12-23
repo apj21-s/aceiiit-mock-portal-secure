@@ -34,4 +34,11 @@ function decryptSecret(value, secret) {
   return Buffer.concat([decipher.update(Buffer.from(dataB64, "base64")), decipher.final()]).toString("utf8");
 }
 
-module.exports = { encryptSecret, decryptSecret, isEncrypted };
+/** Compares two secrets in constant time (both are hashed first, so their lengths don't matter). */
+function secretsMatch(provided, expected) {
+  const a = crypto.createHash("sha256").update(String(provided || "")).digest();
+  const b = crypto.createHash("sha256").update(String(expected || "")).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+module.exports = { encryptSecret, decryptSecret, isEncrypted, secretsMatch };

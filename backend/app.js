@@ -14,6 +14,7 @@ const { errorHandler, notFound } = require("./middleware/error");
 const { requestTimeout } = require("./middleware/timeout");
 const { logger, redactUrl } = require("./utils/logger");
 const { getDbStatus } = require("./config/db");
+const { videoSettings } = require("./config/env");
 
 // Builds the Express application without listening or starting background jobs.
 // server.js owns process lifecycle; tests import this module directly.
@@ -24,6 +25,7 @@ function createApp() {
   require("./services/aiInterpretationService").registerEventHandlers();
 
   app.set("trust proxy", 1);
+  const video = videoSettings();
 
   app.use(
     helmet({
@@ -39,6 +41,8 @@ function createApp() {
           // connected Google Drive (a resumable session the server opened).
           "connect-src": ["'self'", "https://accounts.google.com", "https://oauth2.googleapis.com", "https://appleid.apple.com", "https://www.googleapis.com"],
           "frame-src": ["'self'", "https://accounts.google.com", "https://appleid.apple.com"],
+          // Class videos, once they play from R2 through the Worker.
+          ...(video ? { "media-src": ["'self'", video.url] } : {}),
         },
       },
       // Avoid blocking KaTeX/font/images in some browsers.
@@ -157,6 +161,7 @@ function createApp() {
   app.use("/api/whats-new", require("./routes/whatsNewRoutes"));
   app.use("/api/questions", require("./routes/questionRoutes"));
   app.use("/api/content-guard", require("./routes/contentGuardRoutes"));
+  app.use("/api/internal/video", require("./routes/internalVideoRoutes"));
   app.use("/api/internal", require("./routes/internalRoutes"));
 
   // Only backend/public is web-served. The repo root and backend source are never exposed.

@@ -47,7 +47,8 @@ const userSchema = new mongoose.Schema(
       manual: { type: String, enum: ["", "granted", "blocked"], default: "" },
       siteActive: { type: Boolean, default: false },
       // The one recording playing now, and today's different ones (services/recordingPlayService.js).
-      play: { id: String, sid: String, fileId: String, at: Date },
+      // ticketHash: SHA-256 of the cookie the video Worker sends back for checking; tv: tokenVersion.
+      play: { id: String, sid: String, fileId: String, at: Date, tv: Number, ticketHash: String },
       watched: { day: String, files: { type: [String], default: undefined } },
     },
     // Paid access revoked from Studio → Content protection. Holds exactly what was switched off

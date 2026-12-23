@@ -4,6 +4,7 @@ const { z } = require("zod");
 // security-critical setting; development and test stay lenient so local work is easy.
 
 const MIN_SECRET_LENGTH = 32;
+const DEFAULT_VIDEO_STORAGE_GB = 9.5; // R2's free plan ends at 10
 
 function isTruthy(value) {
   return String(value || "").trim().toLowerCase() === "true";
@@ -48,6 +49,33 @@ const productionSchema = z
     }
   });
 
+/**
+ * Class videos on Cloudflare R2 behind a Worker (services/videoCopyService.js): { url, secret,
+ * cookieDomain, maxBytes }, or null while they stay on Google Drive. Throws if it's half set.
+ */
+function videoSettings(env = process.env) {
+  const value = (name) => String(env[name] || "").trim();
+  const url = value("VIDEO_WORKER_URL");
+  const secret = value("VIDEO_WORKER_SECRET");
+  if (!url && !secret) return null;
+  if (!url || !secret) throw new Error("VIDEO_WORKER_URL and VIDEO_WORKER_SECRET must be set together");
+  const worker = URL.canParse(url) ? new URL(url) : null;
+  if (!worker || worker.origin !== url) throw new Error("VIDEO_WORKER_URL must look like https://class.example.com, with nothing after the domain");
+  if (secret.length < MIN_SECRET_LENGTH) throw new Error(`VIDEO_WORKER_SECRET must be at least ${MIN_SECRET_LENGTH} characters`);
+  const cookieDomain = value("VIDEO_COOKIE_DOMAIN").toLowerCase();
+  if (cookieDomain && !/^\.?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cookieDomain)) throw new Error("VIDEO_COOKIE_DOMAIN must be a domain like .example.com");
+  if (isProduction(env)) {
+    if (worker.protocol !== "https:") throw new Error("VIDEO_WORKER_URL must use https:// in production");
+    // The portal sets the cookie, the Worker must receive it: otherwise no video would ever play.
+    const portalHost = URL.canParse(value("PORTAL_BASE_URL")) ? new URL(value("PORTAL_BASE_URL")).hostname : "";
+    const reached = cookieDomain ? `.${worker.hostname}`.endsWith(`.${cookieDomain.replace(/^\./, "")}`) : worker.hostname === portalHost;
+    if (!reached) throw new Error("VIDEO_COOKIE_DOMAIN must cover the domain in VIDEO_WORKER_URL");
+  }
+  const storageGb = Number(value("VIDEO_STORAGE_GB") || DEFAULT_VIDEO_STORAGE_GB);
+  if (!(storageGb > 0)) throw new Error("VIDEO_STORAGE_GB must be a number above 0");
+  return { url, secret, cookieDomain, maxBytes: Math.floor(storageGb * 1e9) };
+}
+
 function formatIssues(error) {
   return error.issues.map((issue) => `${issue.path.join(".") || "env"} ${issue.message}`).join("; ");
 }
@@ -63,12 +91,14 @@ function validateEnv(env = process.env) {
     if (!result.success) {
       throw new Error(`Invalid production environment: ${formatIssues(result.error)}`);
     }
+    videoSettings(env);
     return { nodeEnv, insecureDevAuth: false };
   }
 
   if (!String(env.JWT_SECRET || "").trim()) {
     throw new Error("JWT_SECRET is required (set it in backend/.env)");
   }
+  videoSettings(env);
   return { nodeEnv, insecureDevAuth: isTruthy(env.ALLOW_INSECURE_DEV_AUTH) };
 }
 
@@ -106,4 +136,4 @@ function adminEmailsStrictStatus(env = process.env) {
   return { strict, active: true, unrecognized, adminCount: entries.length, reason: null };
 }
 
-module.exports = { validateEnv, isInsecureDevAuthAllowed, isProduction, adminEmailsStrictStatus, MIN_SECRET_LENGTH };
+module.exports = { validateEnv, videoSettings, isInsecureDevAuthAllowed, isProduction, adminEmailsStrictStatus, MIN_SECRET_LENGTH };

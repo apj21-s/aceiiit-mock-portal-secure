@@ -3,12 +3,15 @@ const { Readable } = require("stream");
 const { FOLDER_MIME: FOLDER } = require("../../services/driveService");
 
 const REFRESH = "1//refresh-token-secret-never-shown";
+const DRIVE_TOKEN = "ya29.short-lived-token-never-shown";
 
 /** An in-memory Google Drive for driveService.setDriveImplementation(fake.impl). */
 function fakeDrive() {
   const items = new Map();
   let n = 0;
   const calls = { sessions: [], revoked: [] };
+  // A file's size comes from its content, or is just stated (size: "500000000") for a big one.
+  const sizeOf = (item) => (item.content ? String(Buffer.byteLength(item.content)) : item.size);
   const fake = { items, calls, failNext: null };
   const add = (props) => {
     n += 1;
@@ -41,7 +44,7 @@ function fakeDrive() {
     async list({ q }) {
       check();
       const out = [...items.values()].filter((it) => matches(q, it)).sort((a, b) => (a.mimeType === FOLDER) === (b.mimeType === FOLDER) ? a.name.localeCompare(b.name, undefined, { numeric: true }) : a.mimeType === FOLDER ? -1 : 1);
-      return { data: { files: out.map(({ content, ...rest }) => ({ ...rest, size: content ? String(Buffer.byteLength(content)) : undefined })) } };
+      return { data: { files: out.map(({ content, ...rest }) => ({ ...rest, size: sizeOf({ content, ...rest }) })) } };
     },
     async get({ fileId, alt, fields }, opts = {}) {
       check();
@@ -61,7 +64,7 @@ function fakeDrive() {
       }
       if (fields === "thumbnailLink") return { data: { thumbnailLink: item.hasThumbnail ? `https://thumbs.test/${item.id}` : "" } };
       const { content, ...rest } = item;
-      return { data: { ...rest, size: content ? String(Buffer.byteLength(content)) : undefined } };
+      return { data: { ...rest, size: sizeOf(item) } };
     },
     async export({ fileId }) {
       if (!items.get(fileId)) throw notFound();
@@ -96,9 +99,10 @@ function fakeDrive() {
         calls.sessions.push(meta);
         return `https://www.googleapis.test/upload/session/${calls.sessions.length}`;
       },
+      accessToken: async () => DRIVE_TOKEN,
       thumbnail: async () => new Response(Buffer.from("PNGDATA"), { status: 200, headers: { "content-type": "image/png" } }),
     },
   });
 }
 
-module.exports = { fakeDrive, REFRESH };
+module.exports = { fakeDrive, REFRESH, DRIVE_TOKEN };
