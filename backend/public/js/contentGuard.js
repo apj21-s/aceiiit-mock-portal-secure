@@ -192,6 +192,8 @@
 
   function ensureOverlay() {
     if (!active || !active.ctx || !active.ctx.watermark) return;
+    // Printing hides the page and the watermark on purpose (portal.css): that isn't tampering.
+    if (window.matchMedia && window.matchMedia("print").matches) return;
     var overlay = active.overlay;
     if (overlayLooksIntact(overlay)) return;
     // Safety stop: an extension fighting the overlay (or a bug) must never spin the page.
@@ -244,6 +246,8 @@
     h.contextmenu = function (event) {
       if (!insideProtected(event.target)) return;
       event.preventDefault();
+      // Holding a finger on a class plays it at 2x (recordingPlayer.js); phones also call that this.
+      if (event.pointerType === "touch" && event.target.closest && event.target.closest(".rp-stage")) return;
       report("context_menu", event.target && event.target.tagName === "IMG" ? "image" : "");
     };
     h.dragstart = function (event) {

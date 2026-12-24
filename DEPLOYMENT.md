@@ -228,6 +228,10 @@ One folder inside the study materials can be course-only. It uses the same Drive
 3. Add each class as **MP4** and its notes as **PDF** (Google Docs and Slides also work). Portal
    uploads stop at `MATERIAL_MAX_BYTES`, so put full recordings into Drive directly. Students
    can't open other file types there. PDFs over 30 MB or with a password can't be opened either.
+4. Put each week or topic in its own folder and number the files: `Class 2 - Torque.mp4` with
+   `Class 2 - Notes.pdf`. Students see the file name (without `.mp4`) as the title. The folder's
+   classes stand beside the player in number order, **Next class** follows that order, and notes
+   with the same number appear under the class.
 
 Access follows an ACTIVE `COURSE_RESOURCE_CODES` entitlement on the AceIIIT site for the
 student's email, so `ACEIIIT_SITE_URL` and `INTERNAL_API_SECRET` must be set. The answer is cached

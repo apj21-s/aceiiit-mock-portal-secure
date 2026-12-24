@@ -339,6 +339,9 @@ async function setCourseFolder(folderId, actorUserId) {
   return folder;
 }
 
+/** A video's length; 0 while Google is still working it out. */
+const durationOf = (item) => Number((item.videoMediaMetadata || {}).durationMillis) || 0;
+
 function itemView(item, counts) {
   const folder = isFolder(item);
   return {
@@ -352,6 +355,7 @@ function itemView(item, counts) {
     hasThumbnail: Boolean(item.hasThumbnail),
     googleType: !folder && /^application\/vnd\.google-apps\./.test(item.mimeType || "") ? item.mimeType.split(".").pop() : "",
     ...(folder ? { itemCount: counts ? counts.get(item.id) || 0 : null } : {}),
+    ...(durationOf(item) ? { durationMs: durationOf(item) } : {}),
   };
 }
 
@@ -395,7 +399,7 @@ async function listCourseVideos() {
         if (isFolder(item)) {
           if (!folders.includes(item.id)) folders.push(item.id);
         } else if (courseKind(item.mimeType || "") === "video" && Number(item.size) > 0) {
-          videos.push({ fileId: item.id, version: versionOf(item), name: item.name, size: Number(item.size), contentType: item.mimeType, durationMs: Number((item.videoMediaMetadata || {}).durationMillis) || 0 });
+          videos.push({ fileId: item.id, version: versionOf(item), name: item.name, size: Number(item.size), contentType: item.mimeType, durationMs: durationOf(item) });
         }
       });
     }
@@ -537,7 +541,7 @@ async function recordingInfo(id, viewer = NO_COURSE_VIEWER) {
       throw new DriveError(415, "NOT_A_RECORDING", "This video can't play here. Ask your instructor to upload it as MP4.");
     }
     const parent = chain[chain.length - 2];
-    return { id: item.id, name: item.name, folderId: parent ? parent.id : "" };
+    return { id: item.id, name: item.name, folderId: parent ? parent.id : "", durationMs: durationOf(item) };
   });
 }
 
@@ -607,7 +611,7 @@ async function openFile(id, { range, download, viewer = NO_COURSE_VIEWER, signal
       if (!viewer.onRecording) throw new DriveError(403, "PLAY_REQUIRED", "Open this recording from Class recordings.");
       const chunk = recordingRange(range, size, viewer.exactRanges);
       asked = chunk.header;
-      const durationMs = Number((item.videoMediaMetadata || {}).durationMillis) || 0;
+      const durationMs = durationOf(item);
       admit = (bytes, more) => viewer.onRecording({ id, bytes, size, durationMs, signal, more });
       unsent = Math.min(chunk.bytes, VIDEO_CHUNK_BYTES);
       refund = await admit(unsent, false);

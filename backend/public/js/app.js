@@ -11191,11 +11191,10 @@
       window.AceIIIT.recordingPlayer.mount(root, {
         id: decode(parts[3]),
         userId: String((auth.getCurrentUser() || {}).id || ""),
-        backHref: "#resources/class",
-        onInfo: function (info) {
-          var back = root.querySelector(".rp-back");
-          if (back && info.folderId) back.setAttribute("href", "#resources/class/" + encodeURIComponent(info.folderId));
-        }
+        watchHref: classWatchHref,
+        folderHref: function (id) { return "#resources/class" + (id ? "/" + encodeURIComponent(id) : ""); },
+        fileHref: function (id) { return driveFileUrl(id, false); },
+        loadFolder: function (id) { return loadDriveFolder(id, false); }
       });
       return;
     }
@@ -11234,9 +11233,13 @@
 
   function renderResources(user, subTab) {
     subTab = subTab || "bookmarks";
-    // A background refresh redraws the page; a class that's playing must not restart.
+    // A background refresh redraws the page; a class that's playing must not restart. Another class
+    // opens in the same player, which keeps fullscreen.
     var watching = routeParts();
-    if (subTab === "class" && watching[2] === "watch" && window.AceIIIT.recordingPlayer.isShowing(watching[3])) return;
+    if (subTab === "class" && watching[2] === "watch" && watching[3] && window.AceIIIT.recordingPlayer.open(watching[3])) {
+      document.body.classList.toggle("has-tabbar", Boolean(document.querySelector(".bottom-tabbar"))); // renderRoute() took it off
+      return;
+    }
 
     var latestReport = (store.getDashboardSnapshot ? store.getDashboardSnapshot(user.id).attempts : []).filter(function (a) {
       return a.status === "submitted" && a.result;
@@ -11269,7 +11272,7 @@
       '<div class="section-sub-tabs">' +
       '<a href="#resources/bookmarks" class="sub-tab-btn' + (subTab === "bookmarks" ? ' is-active' : '') + '">BOOKMARKS</a>' +
       '<a href="#resources/materials" class="sub-tab-btn' + (subTab === "materials" ? ' is-active' : '') + '">STUDY MATERIAL</a>' +
-      '<a href="#resources/class" class="sub-tab-btn' + (subTab === "class" ? ' is-active' : '') + '"><span class="sub-tab-extra">CLASS </span>RECORDINGS</a>' +
+      '<a href="#resources/class" class="sub-tab-btn' + (subTab === "class" ? ' is-active' : '') + '"><span class="sub-tab-extra">CLASS&nbsp;</span>RECORDINGS</a>' +
       '</div>' +
       '</header>' +
       '<main>' + activeContentHtml + '</main>' +
@@ -12851,7 +12854,8 @@
 
     // Class recordings load their own data, so they open at once instead of after a full sync.
     var parts = routeParts();
-    if (settings.navigation && currentView === "resources" && parts[1] === "class" && auth.getCurrentUser && auth.getCurrentUser()) {
+    var classPage = currentView === "resources" && parts[1] === "class";
+    if (settings.navigation && classPage && auth.getCurrentUser && auth.getCurrentUser()) {
       try {
         renderRoute();
       } catch (renderError) {
@@ -12864,7 +12868,8 @@
     // Page changes keep the current page on screen (no full-screen "Syncing…" blur) with a thin
     // top progress bar while the new page's data loads, then draw it once with fresh data.
     var navigation = !!settings.navigation;
-    if (navigation) shouldShowOverlay = false;
+    // The same for a class that's already playing while the portal's data still loads.
+    if (navigation || classPage) shouldShowOverlay = false;
 
     if (syncInFlight) {
       syncQueued = true;
@@ -17674,12 +17679,12 @@
       '<div class="drive-tools">' +
       '<div class="drive-search" role="search">' +
       '<label class="sr-only" for="drive-search-input">' + (driveInCourse() ? 'Search class recordings' : 'Search study material') + '</label>' +
-      '<input id="drive-search-input" type="search" placeholder="Search files" autocomplete="off" value="' + escapeAttribute(driveUi.query) + '" data-drive-search>' +
+      '<input id="drive-search-input" type="search" placeholder="' + (driveInCourse() ? 'Search classes and notes' : 'Search files') + '" autocomplete="off" value="' + escapeAttribute(driveUi.query) + '" data-drive-search>' +
       '</div>' +
-      '<div class="drive-view" role="group" aria-label="Layout">' +
-      '<button type="button" class="drive-view-btn" data-drive-view="list" aria-pressed="' + (driveUi.view === "list") + '" aria-label="List view" title="List">' + DRIVE_ICON_LIST + '</button>' +
-      '<button type="button" class="drive-view-btn" data-drive-view="grid" aria-pressed="' + (driveUi.view === "grid") + '" aria-label="Grid view" title="Grid">' + DRIVE_ICON_GRID + '</button>' +
-      '</div>' +
+      (driveInCourse() ? '' : '<div class="drive-view" role="group" aria-label="Layout">' +
+        '<button type="button" class="drive-view-btn" data-drive-view="list" aria-pressed="' + (driveUi.view === "list") + '" aria-label="List view" title="List">' + DRIVE_ICON_LIST + '</button>' +
+        '<button type="button" class="drive-view-btn" data-drive-view="grid" aria-pressed="' + (driveUi.view === "grid") + '" aria-label="Grid view" title="Grid">' + DRIVE_ICON_GRID + '</button>' +
+        '</div>') +
       (admin
         ? '<button type="button" class="button button-secondary button-compact" data-drive-action="new-folder">New folder</button>' +
           '<button type="button" class="button button-primary button-compact" data-drive-action="upload">Upload</button>' +
@@ -17708,13 +17713,36 @@
     return '<button type="button" class="drive-more" data-drive-menu="' + escapeAttribute(item.id) + '" aria-haspopup="menu" aria-expanded="false" aria-label="' + escapeAttribute("More actions for " + item.name) + '">' + DRIVE_ICON_MORE + '</button>';
   }
 
-  /** "42 min left" with a bar, or "Watched", for a class started on this browser. */
-  function buildWatchedHtml(file) {
-    var seen = window.AceIIIT.recordingPlayer.progress(String((auth.getCurrentUser() || {}).id || ""), file.id);
-    if (!seen || !seen.d || (!seen.done && !seen.t)) return "";
-    var percent = seen.done ? 100 : Math.max(2, Math.min(100, Math.round(seen.t / seen.d * 100)));
-    return '<span class="drive-watch"><span class="drive-watch-bar"><span style="width:' + percent + '%"></span></span>' +
-      (seen.done ? 'Watched' : Math.max(1, Math.ceil((seen.d - seen.t) / 60)) + ' min left') + '</span>';
+  // ---- Class recordings, for students: classes as pictures, notes as rows ----
+  function classWatchHref(id) {
+    return "#resources/class/watch/" + encodeURIComponent(id);
+  }
+
+  function buildClassCard(file, path) {
+    var player = window.AceIIIT.recordingPlayer;
+    var userId = String((auth.getCurrentUser() || {}).id || "");
+    var facts = [player.seenText(userId, file), path ? path.join(" › ") : driveDate(file.modifiedTime)].filter(Boolean);
+    return '<li><a class="class-card" href="' + classWatchHref(file.id) + '">' + player.thumbHtml(userId, file) +
+      '<span class="class-card-title">' + escapeHtml(player.titleOf(file.name)) + '</span>' +
+      '<span class="class-card-meta">' + facts.map(function (fact) { return '<span>' + escapeHtml(fact) + '</span>'; }).join("") + '</span></a></li>';
+  }
+
+  function buildCourseFilesHtml(files, search) {
+    var classes = files.filter(function (f) { return driveKindOf(f).kind === "video"; });
+    var others = files.filter(function (f) { return classes.indexOf(f) < 0; });
+    var head = function (text, list) { return '<h3 class="drive-section-label">' + text + ' <span class="drive-section-count">' + list.length + '</span></h3>'; };
+    return (classes.length ? '<section aria-label="Classes">' + head("Classes", classes) + '<ul class="class-cards">' + classes.map(function (f) { return buildClassCard(f, search && f.path); }).join("") + '</ul></section>' : '') +
+      (others.length ? '<section aria-label="Notes and files">' + head("Notes and files", others) + '<ul class="drive-files">' + others.map(function (f) { return buildDriveFileRow(f, false, search && f.path); }).join("") + '</ul></section>' : '');
+  }
+
+  /** The class they were in the middle of, on the first page of Class recordings. */
+  function buildContinueHtml() {
+    var player = window.AceIIIT.recordingPlayer;
+    var userId = String((auth.getCurrentUser() || {}).id || "");
+    var last = player.lastUnfinished(userId);
+    if (!last) return "";
+    return '<section aria-label="Continue watching"><a class="class-continue" href="' + classWatchHref(last.id) + '">' + player.thumbHtml(userId, { id: last.id }) +
+      '<span class="class-continue-text"><span>Continue watching</span><strong>' + escapeHtml(last.name) + '</strong><span>' + escapeHtml(player.seenText(userId, { id: last.id })) + '</span></span></a></section>';
   }
 
   // Class videos play from their own storage (R2). Studio shows how far each copy is.
@@ -17763,14 +17791,12 @@
 
   function buildDriveFileRow(file, admin, path) {
     var size = file.size ? formatBytes(file.size) : (file.googleType ? "Google " + file.googleType : "");
-    var thumb = driveUi.view === "grid"
+    var course = !admin && driveInCourse();
+    var thumb = driveUi.view === "grid" && !course
       ? '<span class="drive-thumb">' + (file.hasThumbnail ? '<img src="/api/materials/files/' + encodeURIComponent(file.id) + '/thumbnail" alt="" loading="lazy" onerror="this.remove()">' : '') + driveBadge(file) + '</span>'
       : driveBadge(file);
-    // Class content: videos play in the portal, notes open with the student's name, no downloads.
-    var course = !admin && driveInCourse();
-    var opens = course && driveKindOf(file).kind === "video"
-      ? 'href="#resources/class/watch/' + encodeURIComponent(file.id) + '"'
-      : 'href="' + driveFileUrl(file.id, false) + '" target="_blank" rel="noopener"';
+    // Class notes open with the student's name on them and can't be downloaded.
+    var opens = 'href="' + driveFileUrl(file.id, false) + '" target="_blank" rel="noopener"';
     var copy = admin ? file.copy : null;
     return '<li class="drive-file">' +
       thumb +
@@ -17780,7 +17806,6 @@
       (file.publicLink ? '<span class="drive-file-path is-warn">Anyone with its Drive link can open this.</span>' : '') +
       (copy ? buildDriveCopyHtml(file) : '') +
       (path ? '<span class="drive-file-path">' + escapeHtml(path.join(" › ")) + '</span>' : '') +
-      (course ? buildWatchedHtml(file) : '') +
       '</a>' +
       '<span class="drive-file-size">' + escapeHtml(size) + '</span>' +
       '<span class="drive-file-date">' + escapeHtml(driveDate(file.modifiedTime)) + '</span>' +
@@ -17804,7 +17829,7 @@
       var files = found.filter(function (i) { return i.kind !== "folder"; });
       return '<p class="drive-result-count" role="status">' + found.length + (found.length === 1 ? " result" : " results") + ' for “' + escapeHtml(driveUi.query.trim()) + '”</p>' +
         (folders.length ? '<ul class="drive-folders">' + folders.map(function (f) { return buildDriveFolderTile(f, admin); }).join("") + '</ul>' : '') +
-        (files.length ? '<ul class="drive-files">' + files.map(function (f) { return buildDriveFileRow(f, admin, f.path); }).join("") + '</ul>' : '') +
+        (!files.length ? '' : driveInCourse() ? buildCourseFilesHtml(files, true) : '<ul class="drive-files">' + files.map(function (f) { return buildDriveFileRow(f, admin, f.path); }).join("") + '</ul>') +
         (!found.length ? '<p class="drive-empty">No files match that name. Try a shorter word.</p>' : '');
     }
     if (error && !listing) {
@@ -17827,7 +17852,10 @@
     if (listing.folders.length) {
       html += '<section aria-label="Folders"><h3 class="drive-section-label">Folders</h3><ul class="drive-folders">' + listing.folders.map(function (f) { return buildDriveFolderTile(f, admin); }).join("") + '</ul></section>';
     }
-    if (listing.files.length) {
+    if (driveInCourse()) {
+      if (listing.breadcrumbs.length === 1) html = buildContinueHtml() + html;
+      html += buildCourseFilesHtml(listing.files);
+    } else if (listing.files.length) {
       html += '<section aria-label="Files"><h3 class="drive-section-label">Files <span class="drive-section-count">' + listing.files.length + '</span></h3>' +
         (driveUi.view === "list" ? '<div class="drive-list-head" aria-hidden="true"><span>Name</span><span>Size</span><span>Modified</span></div>' : '') +
         '<ul class="drive-files">' + listing.files.map(function (f) { return buildDriveFileRow(f, admin); }).join("") + '</ul></section>';
@@ -17850,7 +17878,7 @@
     var caret = focusedSearch ? document.activeElement.selectionStart : null;
     var showBrowser = !admin || (driveUi.status && driveUi.status.connected);
     root.innerHTML =
-      '<div class="drive' + (admin ? ' is-admin' : '') + '" data-view="' + driveUi.view + '">' +
+      '<div class="drive' + (admin ? ' is-admin' : '') + '" data-view="' + (driveInCourse() ? 'list' : driveUi.view) + '">' +
       (admin ? buildDriveConnectionHtml() : '') +
       (showBrowser && !(listing && listing.connected === false && !admin)
         ? buildDriveToolbarHtml(listing, admin) + '<div class="drive-body" data-drive-body>' + buildDriveBodyHtml() + '</div>'
