@@ -267,7 +267,7 @@ Switching off: remove `VIDEO_WORKER_URL` and `VIDEO_WORKER_SECRET`. Videos play 
 
 Good to know:
 
-- Upload H.264 MP4 files of up to about 500 MB, so 18 to 20 classes fit. A file needs regular
+- Upload H.264 MP4 files of up to 465 MB, so 20 classes fit. A file needs regular
   keyframes, or students can't skip around in it. Ubuntu's screen recorder writes only one.
 - R2 has no spending limit of its own, so these keep it free. Storage: when 9.5 GB is reached the
   video says "No space left" in Studio. The portal checks this (`VIDEO_STORAGE_GB`) and the Worker
@@ -277,7 +277,9 @@ Good to know:
 - They only hold while the account stays on Workers Free, and nothing else is stored on R2 in it.
 - As an alarm, set a budget alert of $1: Cloudflare dashboard, Manage Account > Billing > Billable
   Usage > Create budget alert. It sends an email and stops nothing.
-- A video deleted from the folder stops playing at the next sync; its copy goes a day later.
+- A video deleted from the folder stops playing at the next sync; its copy goes a day later, or as
+  soon as another video needs the room. A replaced video plays its old version until the new one is
+  copied; only when there is no room for both does the old one go first.
 - If Studio says a copy failed, check that Cloudflare's bot protection isn't blocking the portal
   (`class.aceiiit.in/copy/*`) or the Worker (`mock.aceiiit.in/api/internal/video/*`).
 

@@ -418,6 +418,45 @@ describe("copying", () => {
     expect((await row(second)).state).toBe("ready");
   });
 
+  test("without room, a changed class gives up its old copy, but only if the new one then fits", async () => {
+    configure({ ...SETTINGS, VIDEO_STORAGE_GB: "0.4" });
+    const lib = await library();
+    const video = addVideo(lib, { size: "300000000" });
+    const second = addVideo(lib, { name: "Class 2.mp4", size: "50000000", md5Checksum: "md5two" });
+    await copies.sync();
+    const replaceWith = async (md5Checksum, size) => {
+      Object.assign(fake.items.get(video.id), { md5Checksum, size });
+      await copies.sync();
+      return (await copies.readyCopy(video.id)).version;
+    };
+    expect(await replaceWith("md5huge", "350000001")).toBe("md5one"); // never fits: the old one keeps playing
+    expect(worker.count("/copy/delete")).toBe(0);
+    expect(await replaceWith("md5new", "350000000")).toBe("md5new"); // exactly fits
+    expect([...worker.objects.keys()].sort()).toEqual([`${video.id}/md5new`, `${second.id}/md5two`].sort());
+    expect(await states()).toEqual({ "Class 1.mp4": "ready", "Class 2.mp4": "ready" });
+  });
+
+  test("without room, copies of deleted classes go before their day is over: longest gone first, no more than needed", async () => {
+    configure({ ...SETTINGS, VIDEO_STORAGE_GB: "0.4" });
+    const lib = await library();
+    const [older, newer, kept] = ["older", "newer", "kept"].map((name) => addVideo(lib, { name: `${name}.mp4`, size: "100000000", md5Checksum: `md5${name}` }));
+    await copies.sync();
+    for (const video of [newer, older]) fake.items.get(video.id).trashed = true;
+    await copies.sync();
+    await VideoCopy.updateOne({ fileId: older.id }, { $set: { missingSince: new Date(Date.now() - 60 * 60 * 1000) } });
+    const left = () => [older, newer, kept].filter((video) => worker.objects.has(`${video.id}/${video.md5Checksum}`)).map((video) => video.name);
+
+    addVideo(lib, { name: "fits.mp4", size: "100000000", md5Checksum: "md5fits" });
+    await copies.sync();
+    expect(left()).toEqual(["older.mp4", "newer.mp4", "kept.mp4"]); // there was room
+    const next = addVideo(lib, { name: "next.mp4", size: "90000000", md5Checksum: "md5next" });
+    await copies.sync();
+    expect([left(), (await row(next)).state]).toEqual([["newer.mp4", "kept.mp4"], "ready"]);
+    const big = addVideo(lib, { name: "big.mp4", size: "200000000", md5Checksum: "md5big" });
+    await copies.sync();
+    expect([left(), (await row(big)).state]).toEqual([["newer.mp4", "kept.mp4"], "full"]); // wouldn't be enough
+  });
+
   test("the Worker's own limit holds when the portal's is set too high, and is shown as no space", async () => {
     configure({ ...SETTINGS, VIDEO_STORAGE_GB: "95" });
     const lib = await library();

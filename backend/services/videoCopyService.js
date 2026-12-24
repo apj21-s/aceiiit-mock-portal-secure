@@ -143,15 +143,35 @@ async function dropUnfinished() {
   }
 }
 
+/** Says whether the copy is gone. */
 async function remove(row) {
   try {
     await save(row, { state: "waiting" }); // not playable from here on, even if the rest fails
     await retrying(() => worker("POST", "/copy/delete", { key: row._id }));
     await VideoCopy.deleteOne({ _id: row._id });
+    return true;
   } catch (err) {
     if (!(err instanceof CopyError)) throw err;
     logger.warn({ err: errorSummary(err), video: row.fileId }, "old video copy couldn't be removed");
+    return false;
   }
+}
+
+/**
+ * Frees `over` bytes for a video by removing copies that would go later anyway: of files deleted
+ * from the folder, longest gone first, then this file's previous version. Removes only as many as
+ * needed, and none at all if they wouldn't be enough. Says whether the video fits now.
+ */
+async function makeRoom(row, over, objects) {
+  const sizes = new Map(objects.map((object) => [object.key, object.size]));
+  const old = (await VideoCopy.find({ _id: { $ne: row._id }, $or: [{ missingSince: { $ne: null } }, { fileId: row.fileId }] }).lean())
+    .filter((copy) => sizes.has(copy._id))
+    .sort((a, b) => (a.fileId === row.fileId) - (b.fileId === row.fileId) || a.missingSince - b.missingSince);
+  if (old.reduce((sum, copy) => sum + sizes.get(copy._id), 0) < over) return false;
+  for (const copy of old) {
+    if (over > 0 && (await remove(copy))) over -= sizes.get(copy._id);
+  }
+  return over <= 0;
 }
 
 /** Makes the rows match the folder's (complete) list; returns the rows of its current files. */
@@ -206,7 +226,8 @@ async function copy(row, contentType) {
     const stored = usage.objects.find((object) => object.key === row._id);
     // Already there: the server stopped between finishing the copy and writing that down.
     if (!stored || stored.size !== row.size) {
-      if (usage.bytes - (stored ? stored.size : 0) + row.size > videoSettings().maxBytes) {
+      const over = usage.bytes - (stored ? stored.size : 0) + row.size - videoSettings().maxBytes;
+      if (over > 0 && !(await makeRoom(row, over, usage.objects))) {
         await save(row, { state: "full", error: "", endedAt: new Date() });
         return;
       }
