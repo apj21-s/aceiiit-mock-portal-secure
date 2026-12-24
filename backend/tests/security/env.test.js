@@ -1,5 +1,5 @@
 // M1: production environment validation fails fast on unsafe configuration.
-const { validateEnv, isInsecureDevAuthAllowed } = require("../../config/env");
+const { validateEnv, driveClient, isInsecureDevAuthAllowed } = require("../../config/env");
 
 const SECRET = "x".repeat(40);
 
@@ -53,6 +53,23 @@ describe("validateEnv (production)", () => {
   test("ALLOW_INSECURE_DEV_AUTH is refused in production", () => {
     expect(() => validateEnv(prodEnv({ ALLOW_INSECURE_DEV_AUTH: "true" }))).toThrow(/ALLOW_INSECURE_DEV_AUTH/);
     expect(isInsecureDevAuthAllowed({ NODE_ENV: "production", ALLOW_INSECURE_DEV_AUTH: "true" })).toBe(false);
+  });
+});
+
+describe("the Google Drive client", () => {
+  const id = "222-drive.apps.googleusercontent.com";
+  const signIn = "111-signin.apps.googleusercontent.com";
+
+  test("is optional, but its id and secret come together", () => {
+    expect(driveClient({})).toBeNull();
+    expect(driveClient({ GOOGLE_CLIENT_ID: signIn, GOOGLE_DRIVE_CLIENT_ID: id, GOOGLE_DRIVE_CLIENT_SECRET: "s" })).toEqual({ id, secret: "s" });
+    expect(() => validateEnv(prodEnv({ GOOGLE_DRIVE_CLIENT_ID: id }))).toThrow(/set together/);
+    expect(() => validateEnv(prodEnv({ GOOGLE_DRIVE_CLIENT_SECRET: "s" }))).toThrow(/set together/);
+  });
+
+  test("can't come from the project students sign in with", () => {
+    const sameProject = { GOOGLE_CLIENT_ID: signIn, GOOGLE_DRIVE_CLIENT_ID: "111-other.apps.googleusercontent.com", GOOGLE_DRIVE_CLIENT_SECRET: "s" };
+    expect(() => validateEnv(prodEnv(sameProject))).toThrow(/different Google project/);
   });
 });
 

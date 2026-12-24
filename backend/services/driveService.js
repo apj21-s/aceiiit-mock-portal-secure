@@ -4,13 +4,15 @@ const { google } = require("googleapis");
 
 const AppConfig = require("../models/AppConfig");
 const DriveConnection = require("../models/DriveConnection");
+const { driveClient } = require("../config/env");
 const { encryptSecret, decryptSecret } = require("../utils/crypto");
 const { logger, errorSummary } = require("../utils/logger");
 
 // Study materials live in the admin's Google Drive, under one root folder; Drive is the source
 // of truth, so files added in Drive itself show up here. This service is the only code that
 // talks to Drive:
-// - OAuth (full Drive scope: drive.file would only see files the portal uploaded itself);
+// - OAuth (full Drive scope: drive.file would only see files the portal uploaded itself), through
+//   a Google project of its own: the one students sign in with must never ask for Drive;
 // - listings and metadata, cached briefly in memory and cleared on every portal write;
 // - the ancestry guard: an id is usable only if it lies under the root folder, so the portal
 //   can never expose anything else in that Drive;
@@ -53,10 +55,9 @@ function redirectUri() {
 }
 
 function oauthClient() {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new DriveError(503, "DRIVE_NOT_CONFIGURED", "Google sign-in isn't configured on the server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).");
-  return new google.auth.OAuth2(clientId, clientSecret, redirectUri());
+  const client = driveClient();
+  if (!client) throw new DriveError(503, "DRIVE_NOT_CONFIGURED", "Google Drive isn't set up on the server (GOOGLE_DRIVE_CLIENT_ID / GOOGLE_DRIVE_CLIENT_SECRET).");
+  return new google.auth.OAuth2(client.id, client.secret, redirectUri());
 }
 
 // One client per connected account. It keeps its access token (about an hour) and renews it by
@@ -82,7 +83,7 @@ const realImplementation = {
     let email = "";
     if (tokens.id_token) {
       try {
-        const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: process.env.GOOGLE_CLIENT_ID });
+        const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: driveClient().id });
         email = (ticket.getPayload() || {}).email || "";
       } catch (_err) {
         email = "";

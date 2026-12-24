@@ -68,7 +68,9 @@ function getAuthUrl(state) {
   return oauth2Client.generateAuthUrl({
     access_type: "offline",
     prompt: "consent", // Force consent to ensure we get a refresh token
-    scope: ["openid", "https://www.googleapis.com/auth/calendar.events"],
+    // The narrowest scope that can add, change and delete events in the user's main calendar.
+    // It must match the scopes on the Google project's Data Access page exactly.
+    scope: ["openid", "https://www.googleapis.com/auth/calendar.events.owned"],
     state: state,
   });
 }

@@ -38,13 +38,14 @@ dashboard; never commit `backend/.env`.
 | Variable | Default | Notes |
 |---|---|---|
 | `APPLE_CLIENT_ID`, `APPLE_REDIRECT_URI` | (unset) | Apple sign-in is disabled unless set |
-| `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI` | (unset) | Google Calendar sync |
+| `GOOGLE_CLIENT_SECRET`, `GOOGLE_CALENDAR_REDIRECT_URI` | (unset) | Google Calendar sync. Its scope, `.../auth/calendar.events.owned`, must be the only sensitive one on the project's Data Access page |
 | `RESEND_FROM`, `MAIL_FROM_EMAIL`, `MAIL_FROM_NAME`, `REMINDER_FROM_EMAIL`, `SMTP_*` | | Senders must be verified with the provider; SMTP is a last-resort fallback |
 | `CLOUDINARY_URL` (or `CLOUDINARY_CLOUD_NAME/API_KEY/API_SECRET`) | | Question images |
 | `MATERIAL_MAX_BYTES` | 104857600 (100 MB) | Largest study-material upload from the portal (files go straight to Google Drive) |
 | `COURSE_RESOURCE_CODES` | `CLASS_NOTES` | AceIIIT site entitlement codes (comma-separated) that open Class recordings |
 | `COURSE_VIDEOS_PER_DAY` | 6 | Different class recordings a student can open per IST day. `0` = no limit |
-| `GOOGLE_DRIVE_REDIRECT_URI` | `<PORTAL_BASE_URL>/api/materials/drive/callback` | Study materials' Google Drive connection (uses `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` and `CALENDAR_TOKEN_KEY` to encrypt the token) |
+| `GOOGLE_DRIVE_REDIRECT_URI` | `<PORTAL_BASE_URL>/api/materials/drive/callback` | Study materials' Google Drive connection (`CALENDAR_TOKEN_KEY` encrypts its token) |
+| `GOOGLE_DRIVE_CLIENT_ID`, `GOOGLE_DRIVE_CLIENT_SECRET` | (unset) | OAuth client for that connection, from its own Google project. See "Study materials (Google Drive)" |
 | `SESSION_TTL_HOURS` | 24 | Session lifetime (sliding renewal while active) |
 | `MAX_ACTIVE_SESSIONS`, `ADMIN_MAX_ACTIVE_SESSIONS` | 2, 10 | Devices a student / admin can stay signed in on; one more sign-in signs the oldest out. `0` = no cap. See docs/CONTENT_PROTECTION.md |
 | `REVIEW_PAGE_MAX`, `REVIEW_PAGES_PER_MINUTE`, `REVIEW_DAILY_QUESTION_CAP` | 12, 30, 1500 | Question-wise review: questions per request, requests per student per minute, questions per student per IST day (`0` = no daily cap) |
@@ -193,16 +194,22 @@ for study material.
 
 **One-time setup**
 
-1. Google Cloud, in the project that owns `GOOGLE_CLIENT_ID`:
-   - APIs & Services → Library → enable **Google Drive API**.
-   - Credentials → the OAuth client → add the redirect URI
+1. Google Cloud: Drive has a project of its own, never the one that owns `GOOGLE_CLIENT_ID`.
+   Google verifies that one for students, and full Drive access there needs a yearly security
+   assessment. The portal doesn't start with both clients from one project.
+   - Sign in to Google Cloud with the Google account that owns the files and create a
+     **Personal** project at <https://console.cloud.google.com/auth/overview/personal>. Only the
+     account that created it can connect, so Google asks for no verification, shows no
+     "unverified app" screen and doesn't expire the login after 7 days. An existing project
+     can't be changed to Personal.
+   - Application type **Web application**, with the redirect URI
      `https://mock.aceiiit.in/api/materials/drive/callback`.
-   - OAuth consent screen → add the scope `.../auth/drive`, and set publishing status to
-     **In production** (in "Testing", Google expires the refresh token after 7 days). The admin
-     sees a one-time "Google hasn't verified this app" screen; choose Advanced → Continue.
-2. Deploy, then in Studio → Study Materials click **Connect Google Drive** and sign in with the
-   Google account that should own the files. To use an existing folder, choose "Use another
-   folder" and paste its link.
+   - APIs & Services → Library → enable **Google Drive API** in that project.
+   - Set its client id and secret as `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET`.
+2. Deploy, then in Studio → Study Materials click **Connect Google Drive** and sign in with that
+   same Google account. To use an existing folder, choose "Use another folder" and paste its link.
+   A Drive connected before the client changed has to be connected again: Disconnect (this ends
+   the old login at Google too), then Connect.
 3. Remove the old Cloudinary study files (dry run first):
    ```bash
    cd backend
@@ -365,7 +372,7 @@ portal page or an https address. Notes are stored in the `releasenotes` collecti
 - [ ] Optional: create a Sentry project and set `SENTRY_DSN`.
 - [ ] Optional: enable Gemini (`AI_INTERPRETATION_ENABLED=true`, `GEMINI_API_KEY`) after reviewing the current model list and pricing.
 - [ ] ACEIIIT Mentor: confirm the Gemini project can generate content (a 403 "project has been denied access" must be resolved with Google), run the index migration, set the programme resource code(s) in Studio → ACEIIIT Mentor, deploy the site's internal lookup endpoints and set `ACEIIIT_SITE_URL`.
-- [ ] Study materials: enable the Google Drive API, add the Drive redirect URI and scope, publish the consent screen, connect Drive in Studio, then run the Cloudinary cleanup script.
+- [ ] Study materials: create the Personal Google project for Drive, set `GOOGLE_DRIVE_CLIENT_ID` and `GOOGLE_DRIVE_CLIENT_SECRET`, connect Drive in Studio, then run the Cloudinary cleanup script.
 - [ ] Review Google's data-use terms for the Gemini tier in use (free-tier content may be used to improve Google's products).
 - [ ] Have the Privacy Policy and Terms (`backend/public/privacy.html`, `terms.html`) legally reviewed.
 - [ ] Run `npm run load-test` (or the same flow) against staging sized like production before a large exam.
