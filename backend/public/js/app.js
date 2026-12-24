@@ -10985,6 +10985,20 @@
   // centre; pointing at "See the course" (or tapping the board) opens the lock and draws the rest.
   var courseLockedPlayed = false;
 
+  // The padlock's combination is the wordmark: seven drums, each a strip that starts and ends on
+  // its own letter, so opening the lock rolls every drum once and lands on AceIIIT again.
+  function courseLockDrumsHtml() {
+    return "AceIIIT".split("").map(function (letter, index) {
+      var x = 347 + index * 19.5;
+      var strip = [letter, "7", "R", "4", letter].map(function (mark, row) {
+        return '<text x="' + (x + 9.5) + '" y="' + (155.5 + row * 36) + '">' + mark + '</text>';
+      }).join("");
+      return '<rect class="course-drum" x="' + x + '" y="129" width="18" height="36" rx="2"/>' +
+        '<g class="course-drum-strip' + (index > 2 ? ' is-gold' : '') + '" style="--drum:' + index + '">' + strip + '</g>' +
+        '<rect x="' + x + '" y="129" width="18" height="36" rx="2" fill="url(#course-drum)"/>';
+    }).join("");
+  }
+
   function courseLockedHtml(email) {
     return '<section class="course-locked" aria-labelledby="course-locked-title">' +
       '<div class="course-locked-copy">' +
@@ -10994,27 +11008,38 @@
       '<div class="course-locked-help"><h3>Already enrolled?</h3>' +
       '<p>' + (email ? 'You\'re signed in as <strong>' + escapeHtml(email) + '</strong>. ' : '') +
       'Sign in with the email you paid with. Access opens a few minutes after your payment is approved.</p></div>' +
-      '<figure class="course-board">' +
+      '<figure class="course-board"><div class="course-slate">' +
       '<figcaption>A ball is dropped into a tunnel through the Earth. What does it do?</figcaption>' +
-      '<svg viewBox="0 0 640 310" aria-hidden="true" focusable="false">' +
-      '<defs><filter id="course-chalk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.8"/></filter></defs>' +
-      '<path class="course-hatch" d="M62 112l18-18M52 146l44-44M50 172l62-62M56 192l64-64M66 208l54-54M80 220l40-40M96 230l24-24"/>' +
+      '<svg viewBox="0 14 640 270" aria-hidden="true" focusable="false">' +
+      '<defs><filter id="course-chalk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G"/></filter></defs>' +
       '<g class="course-chalk" filter="url(#course-chalk)">' +
+      '<path class="is-faint" d="M62 112l18-18M52 146l44-44M50 172l62-62M56 192l64-64M66 208l54-54M80 220l40-40M96 230l24-24"/>' +
       '<path d="M138 37.7A110 110 0 0 0 138 256.3M162 37.7A110 110 0 0 1 162 256.3"/>' +
       '<path d="M138 37.7V256.3M162 37.7V256.3"/>' +
-      '<path d="M300 26V270M300 147H618M610 141l9 6-9 6M294 34l6-9 6 9"/>' +
-      '<path class="is-faint" d="M294 37h12M294 257h12"/>' +
+      '<path d="M300 26V270M300 147H618M609 140l10 7-10 7M293 35l7-10 7 10M294 37h12M294 257h12"/>' +
       '</g>' +
-      '<g class="course-board-labels"><text x="282" y="43">R</text><text x="282" y="263">\u2212R</text><text x="612" y="172">t</text></g>' +
+      '<g class="course-board-labels"><text x="284" y="45">R</text><text x="284" y="265">\u2212R</text><text x="616" y="176">t</text></g></svg>' +
+      '<svg class="course-layer" viewBox="0 14 640 270" aria-hidden="true" focusable="false">' +
       '<path class="course-level" d=""/>' +
       '<path class="course-curve" d=""/>' +
       '<circle class="course-ball" cx="150" cy="37" r="9"/>' +
+      '</svg>' +
+      '<svg class="course-layer is-lock" viewBox="0 14 640 270" aria-hidden="true" focusable="false">' +
+      '<defs>' +
+      '<linearGradient id="course-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e09a"/><stop offset="0.35" stop-color="#cfa92f"/><stop offset="1" stop-color="#84620f"/></linearGradient>' +
+      '<linearGradient id="course-enamel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffdf6"/><stop offset="0.55" stop-color="#fbf3df"/><stop offset="1" stop-color="#e6d6b0"/></linearGradient>' +
+      '<linearGradient id="course-drum" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0.85"/><stop offset="0.3" stop-color="#000" stop-opacity="0"/><stop offset="0.42" stop-color="#fff" stop-opacity="0.13"/><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.85"/></linearGradient>' +
+      '<clipPath id="course-drums"><rect x="346" y="129" width="138" height="36"/></clipPath>' +
+      '</defs>' +
       '<g class="course-lock"><g class="course-lock-shake">' +
-      '<path class="course-lock-shackle" d="M352 128v-14a16 16 0 0 1 32 0v14"/>' +
-      '<rect class="course-lock-body" x="340" y="125" width="56" height="44" rx="7"/>' +
-      '<path class="course-lock-hole" d="M368 138a5 5 0 0 1 2.6 9.3l1.4 7.7h-8l1.4-7.7A5 5 0 0 1 368 138z"/>' +
+      '<g class="course-lock-shackle"><path class="is-edge" d="M379 118V84a36 36 0 0 1 72 0v34"/><path class="is-face" d="M379 118V84a36 36 0 0 1 72 0v34"/><path class="is-shine" d="M376 106V84a39 39 0 0 1 33-38.5"/></g>' +
+      '<rect class="course-lock-body" x="340" y="98" width="150" height="92" rx="19"/>' +
+      '<rect class="course-lock-face" x="344.5" y="102.5" width="141" height="83" rx="15"/>' +
+      '<rect class="course-lock-slot" x="346" y="127" width="138" height="40" rx="5"/>' +
+      '<g clip-path="url(#course-drums)">' + courseLockDrumsHtml() + '</g>' +
       '</g></g>' +
-      '</svg></figure></section>';
+      '<g class="course-lock-arrow">' + ACEIIIT_ARROW_SVG.replace('class="logo-arrow"', 'x="464" y="103" width="17" height="21.5"') + '</g></svg>' +
+      '</div><div class="course-ledge" aria-hidden="true"><i class="is-duster"></i><i class="is-chalk"></i><i class="is-chalk is-yellow"></i></div></figure></section>';
   }
 
   function mountCourseLocked(root) {
@@ -11027,7 +11052,7 @@
     var LOCKED = Math.PI / 2, SOLVED = 4 * Math.PI, SPEED = Math.PI / 1300; // radians per ms
     var still = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     var phase = still || courseLockedPlayed ? LOCKED : 0;
-    var target = LOCKED, last = 0, frame = 0;
+    var target = LOCKED, last = 0, frame = 0, opensAt = 0;
     var heightAt = function (angle) { return 147 - 110 * Math.cos(angle); };
     var timeAt = function (angle) { return 300 + angle * 80 / Math.PI; };
 
@@ -11045,6 +11070,7 @@
       if (!scene.isConnected) return;
       var elapsed = last ? Math.min(now - last, 50) : 0;
       last = now;
+      if (now < opensAt) { frame = window.requestAnimationFrame(step); return; }
       if (phase < target) phase = Math.min(target, phase + elapsed * SPEED);
       else phase = Math.max(target, phase - elapsed * SPEED * 6);
       draw();
@@ -11059,6 +11085,8 @@
 
     function goTo(next) {
       target = next;
+      if (next === SOLVED && !scene.classList.contains("is-open")) opensAt = window.performance.now() + 900; // the drums roll first
+      if (next === LOCKED) opensAt = 0;
       if (next === SOLVED) scene.classList.add("is-open");
       if (still) { phase = next; draw(); scene.classList.toggle("is-open", next === SOLVED); return; }
       if (!frame) { last = 0; frame = window.requestAnimationFrame(step); }
