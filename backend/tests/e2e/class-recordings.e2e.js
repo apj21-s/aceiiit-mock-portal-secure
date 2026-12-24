@@ -315,7 +315,7 @@ const VIDEO = "recordingVideo01";
     });
     await until(page, () => window.seen.still);
     const again = await playing(page, 39);
-    await sleep(300);
+    await until(page, () => !document.querySelector(".rp-still")); // stays until the new video has a picture
     const seen = await page.evaluate(() => { clearInterval(window.watcher); return { ...window.seen, times: [...new Set(window.seen.times)], speeds: [...new Set(window.seen.speeds)], left: Boolean(document.querySelector(".rp-still")) }; });
     check(again && seen.times.every((t) => /^0:4\d \/ 1:30$/.test(t)) && seen.speeds.join() === "1.25" && seen.still === "CANVAS" && !seen.blank && !seen.left, `a reconnect keeps the picture, time and speed (${JSON.stringify(seen)})`);
 
