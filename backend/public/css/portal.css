@@ -23394,3 +23394,76 @@ body:has(.rp) .support-chat-button { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .rp-controls, .rp-mid, .rp-volume, .rp-track { transition: none; }
 }
+
+/* Resources, Class recordings, without the course: the copy, and a class blackboard whose
+   solution is stopped by a padlock (mountCourseLocked draws the curve and moves the ball). */
+.course-locked { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: clamp(28px, 4vw, 64px); margin: 28px 0 16px; }
+.course-locked-copy { align-self: end; }
+.course-locked-copy h2 { max-width: 13em; margin: 0 0 14px; font: 800 clamp(1.6rem, 2.7vw, 2.3rem)/1.12 var(--font-display); letter-spacing: -0.02em; color: var(--ink); text-wrap: balance; }
+.course-locked :is(.course-locked-copy, .course-locked-help) p { max-width: 27rem; margin: 0; font: 500 1rem/1.55 var(--font-body); color: var(--ink-soft); }
+.course-locked-copy .button { margin-top: 22px; color: #14110f; }
+.course-locked-help { align-self: start; width: 100%; max-width: 27rem; margin-top: 30px; padding-top: 18px; border-top: 1px solid rgba(128, 118, 104, 0.32); }
+.course-locked-help h3 { margin: 0 0 4px; font: 700 0.94rem/1.4 var(--font-body); color: var(--ink); }
+.course-locked .course-locked-help p { font-size: 0.9rem; }
+.course-locked-help strong { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+
+.course-board { grid-area: 1 / 2 / span 2; align-self: center; margin: 0 8px; cursor: pointer; }
+/* Green slate in a wooden frame; the four border shades make the mitred corners. */
+.course-slate { position: relative; padding: clamp(14px, 1.8vw, 24px) clamp(14px, 2vw, 28px) clamp(12px, 1.4vw, 18px); border: 13px solid; border-color: #a06f3f #85582f #6f4724 #93643a; border-radius: 4px; outline: 1px solid #4f3118; outline-offset: -1px; background: radial-gradient(ellipse 46% 26% at 70% 78%, rgba(240, 240, 226, 0.09), transparent), radial-gradient(ellipse 40% 20% at 30% 20%, rgba(240, 240, 226, 0.07), transparent), #2a4236; box-shadow: inset 0 0 0 1px #1b2c24, inset 0 5px 14px rgba(0, 0, 0, 0.38), 0 12px 26px rgba(20, 17, 15, 0.2); color: #f0eee0; }
+/* Slate-coloured specks over the drawing: every stroke, moving or not, looks like dry chalk. */
+.course-slate::after { content: ""; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .165 0 0 0 0 .259 0 0 0 0 .212 7 0 0 0 -3.6'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)'/%3E%3C/svg%3E"); pointer-events: none; }
+.course-slate figcaption { font: 400 clamp(1.08rem, 1.55vw, 1.32rem)/1.35 "Kalam", "Segoe Print", "Bradley Hand", cursive; color: #f0eee0; text-wrap: balance; }
+.course-slate > svg { display: block; width: 100%; height: auto; margin-top: 8px; overflow: visible; }
+/* Each part is its own layer: painted once, then only moved, so the chalk effects run once. */
+.course-slate > svg, .course-reveal, .course-reveal svg, .course-slate::after { will-change: transform; }
+.course-reveal { aspect-ratio: 640 / 270; overflow: hidden; }
+.course-reveal svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.course-slate .course-layer { position: absolute; right: clamp(14px, 2vw, 28px); bottom: clamp(12px, 1.4vw, 18px); width: calc(100% - 2 * clamp(14px, 2vw, 28px)); margin: 0; }
+.course-chalk path { fill: none; stroke: #f0eee0; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
+.course-chalk .is-faint { stroke-width: 2.2; opacity: 0.36; }
+.course-board-labels text { text-anchor: end; fill: #f0eee0; font: 400 21px "Kalam", "Segoe Print", "Bradley Hand", cursive; }
+.course-level path { fill: none; stroke: #f0eee0; stroke-width: 1.8; stroke-dasharray: 4 8; opacity: 0.5; }
+.course-curve path { fill: none; stroke: #f5d86e; stroke-width: 4.6; stroke-linecap: round; stroke-linejoin: round; }
+.course-ball, .course-tip { fill: #f5d86e; }
+.course-ledge { position: relative; height: 11px; margin: 0 -8px; border-radius: 2px 2px 4px 4px; background: #8a5c33; box-shadow: inset 0 2px 0 #b07e4b, 0 7px 12px rgba(20, 17, 15, 0.24); }
+.course-ledge i { position: absolute; bottom: 100%; left: 118px; width: 38px; height: 6px; border-radius: 2px; background: #f3f0e4; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14); }
+.course-ledge .is-yellow { left: 164px; width: 25px; background: #f0d36a; }
+.course-ledge .is-duster { position: absolute; bottom: 100%; min-height: 0; padding: 0; border: 0; cursor: pointer; left: 34px; width: 66px; height: 17px; border-radius: 3px 3px 1px 1px; background: linear-gradient(#c79a63 0 9px, #4a443c 9px); }
+/* The AceIIIT padlock, drawn in chalk. The duster wipes it off (mountCourseLocked moves both). */
+.course-lock { transform-box: fill-box; transform-origin: 50% 0; }
+.course-lock-gap { fill: #2a4236; }
+.course-lock-lines path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.course-lock-lines .is-shade { stroke: #f5d86e; stroke-width: 5; opacity: 0.2; }
+.course-lock-lines .is-shackle { stroke: #f0eee0; stroke-width: 3.4; }
+.course-lock-lines .is-body { stroke: #f5d86e; stroke-width: 5; }
+.course-lock-word { fill: #fbf9ee; font: 900 28px var(--font-display); }
+.course-lock-word tspan { fill: #ffe27a; }
+.course-lock-arrow path { fill: #f25f5c; }
+.course-wipe { fill: none; stroke-width: 50; stroke-linejoin: round; }
+.course-slate .is-smear { opacity: 0; transition: opacity 200ms ease; will-change: opacity; }
+.is-smear path { fill: none; stroke: #f0eee0; stroke-width: 44; stroke-linecap: round; stroke-linejoin: round; filter: blur(5px); }
+.course-locked.is-open .is-smear { opacity: 0.07; transition: opacity 700ms ease 420ms; }
+/* What to do, in the same chalk. */
+.course-hint { transition: opacity 180ms ease; }
+.course-hint path { fill: none; stroke: #f0eee0; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.course-hint text { fill: #f0eee0; font: 400 21px "Kalam", "Segoe Print", "Bradley Hand", cursive; }
+.course-locked.is-open .course-hint { opacity: 0; }
+.course-ledge .is-duster::before { content: ""; position: absolute; inset: -16px -10px -12px; } /* finger-sized */
+.course-ledge .is-duster:focus-visible { outline: 2px solid #f5d86e; outline-offset: 3px; }
+.course-board:hover .course-hint text { fill: #ffe27a; }
+.course-locked.is-stopped:not(.is-open) .is-duster { animation: course-duster-hop 620ms ease-in-out 500ms 2; }
+@keyframes course-duster-hop { 35% { transform: translateY(-11px) rotate(-7deg); } 65% { transform: translateY(0) rotate(0); } 80% { transform: translateY(-3px); } }
+.course-ledge .is-duster { z-index: 2; transition: transform 340ms var(--ease-out); }
+.course-locked.is-wiping .is-duster { transition: none; }
+.course-locked.is-stopped .course-lock { animation: course-lock-stop 420ms ease-out; }
+@keyframes course-lock-stop { 25% { transform: rotate(-3deg); } 55% { transform: rotate(2deg); } 80% { transform: rotate(-1deg); } }
+
+@media (max-width: 860px) {
+  .course-locked { grid-template-columns: minmax(0, 1fr); margin-top: 20px; }
+  .course-board { grid-area: auto; order: 1; margin-top: 26px; }
+  .course-locked-help { order: 2; margin-top: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .course-locked.is-stopped :is(.course-lock, .is-duster) { animation: none; }
+  .course-locked.is-open .course-lock { opacity: 0; }
+}
