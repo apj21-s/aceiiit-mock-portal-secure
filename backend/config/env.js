@@ -76,6 +76,22 @@ function videoSettings(env = process.env) {
   return { url, secret, cookieDomain, maxBytes: Math.floor(storageGb * 1e9) };
 }
 
+/**
+ * The OAuth client that connects the admin's Google Drive: { id, secret }, or null while it isn't
+ * set. It must belong to its own Google project (DEPLOYMENT.md, "Study materials"): full Drive
+ * access on the sign-in project would put that project's Google verification at risk.
+ */
+function driveClient(env = process.env) {
+  const id = String(env.GOOGLE_DRIVE_CLIENT_ID || "").trim();
+  const secret = String(env.GOOGLE_DRIVE_CLIENT_SECRET || "").trim();
+  if (!id && !secret) return null;
+  if (!id || !secret) throw new Error("GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CLIENT_SECRET must be set together");
+  // A client id starts with its project's number.
+  const project = (clientId) => String(clientId || "").trim().split("-")[0];
+  if (project(id) === project(env.GOOGLE_CLIENT_ID)) throw new Error("GOOGLE_DRIVE_CLIENT_ID must come from a different Google project than GOOGLE_CLIENT_ID");
+  return { id, secret };
+}
+
 function formatIssues(error) {
   return error.issues.map((issue) => `${issue.path.join(".") || "env"} ${issue.message}`).join("; ");
 }
@@ -92,6 +108,7 @@ function validateEnv(env = process.env) {
       throw new Error(`Invalid production environment: ${formatIssues(result.error)}`);
     }
     videoSettings(env);
+    driveClient(env);
     return { nodeEnv, insecureDevAuth: false };
   }
 
@@ -99,6 +116,7 @@ function validateEnv(env = process.env) {
     throw new Error("JWT_SECRET is required (set it in backend/.env)");
   }
   videoSettings(env);
+  driveClient(env);
   return { nodeEnv, insecureDevAuth: isTruthy(env.ALLOW_INSECURE_DEV_AUTH) };
 }
 
@@ -136,4 +154,4 @@ function adminEmailsStrictStatus(env = process.env) {
   return { strict, active: true, unrecognized, adminCount: entries.length, reason: null };
 }
 
-module.exports = { validateEnv, videoSettings, isInsecureDevAuthAllowed, isProduction, adminEmailsStrictStatus, MIN_SECRET_LENGTH };
+module.exports = { validateEnv, videoSettings, driveClient, isInsecureDevAuthAllowed, isProduction, adminEmailsStrictStatus, MIN_SECRET_LENGTH };
