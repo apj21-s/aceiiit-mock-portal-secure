@@ -244,6 +244,8 @@
     h.contextmenu = function (event) {
       if (!insideProtected(event.target)) return;
       event.preventDefault();
+      // Holding a finger on a class plays it at 2x (recordingPlayer.js); phones also call that this.
+      if (event.pointerType === "touch" && event.target.closest && event.target.closest(".rp-stage")) return;
       report("context_menu", event.target && event.target.tagName === "IMG" ? "image" : "");
     };
     h.dragstart = function (event) {

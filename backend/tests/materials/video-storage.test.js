@@ -443,7 +443,7 @@ describe("copying", () => {
 describe("pressing play", () => {
   test("a ready class plays from the Worker, with a cookie only the Worker gets", async () => {
     const { res, cookie, piece, video, buyer } = await watching();
-    expect(res.body).toEqual({ id: video.id, name: "Class 1.mp4", folderId: expect.any(String), play: expect.stringMatching(/^[\w-]{24}$/), url: `${WORKER_URL}/v/${video.id}/md5one?play=${res.body.play}` });
+    expect(res.body).toEqual({ id: video.id, name: "Class 1.mp4", folderId: expect.any(String), durationMs: 5400000, play: expect.stringMatching(/^[\w-]{24}$/), url: `${WORKER_URL}/v/${video.id}/md5one?play=${res.body.play}` });
     expect(cookie).toMatch(/^aceiiit_play=[0-9a-f]{24}\.[\w-]{32}; Max-Age=21600; Domain=(\.)?test\.invalid; Path=\/v\/; Expires=[^;]+; HttpOnly; SameSite=Strict$/);
     expect(res.headers["cache-control"]).toBe("no-store");
     const user = await User.findOne({ email: "buyer@test.local" }).lean();
@@ -649,6 +649,7 @@ describe("the Worker asking before each piece", () => {
 
   test("a cancelled piece is given back once, and never more than was charged", async () => {
     const { piece } = await watching();
+    const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now()); // the allowance refills with time, also on a slow machine
     const refund = async (receipt, unsent) => (await internal("refund", { receipt, unsent })).status;
     const next = watchingOn(piece);
     const fill = async () => {
@@ -659,18 +660,22 @@ describe("the Worker asking before each piece", () => {
         receipts.push(answer.receipt);
       }
     };
-    const receipts = (await fill()).reverse(); // the last ones are whole pieces
-    expect(receipts).toHaveLength(10);
-    expect(await refund(receipts[0], PIECE)).toBe(204);
-    expect(await fill()).toHaveLength(1);
-    expect(await refund(receipts[0], PIECE)).toBe(204); // the same receipt again gives nothing
-    expect(await refund("made-up-receipt", PIECE)).toBe(204);
-    expect(await fill()).toHaveLength(0);
-    expect(await refund(receipts[1], 100 * PIECE)).toBe(204); // too much gives only what it cost
-    expect(await fill()).toHaveLength(1);
-    for (const unsent of [-1, 1.5, "8"]) expect(await refund(receipts[2], unsent)).toBe(400);
-    expect(await refund(receipts[2], 0)).toBe(204);
-    expect(await fill()).toHaveLength(0);
+    try {
+      const receipts = (await fill()).reverse(); // the last ones are whole pieces
+      expect(receipts).toHaveLength(10);
+      expect(await refund(receipts[0], PIECE)).toBe(204);
+      expect(await fill()).toHaveLength(1);
+      expect(await refund(receipts[0], PIECE)).toBe(204); // the same receipt again gives nothing
+      expect(await refund("made-up-receipt", PIECE)).toBe(204);
+      expect(await fill()).toHaveLength(0);
+      expect(await refund(receipts[1], 100 * PIECE)).toBe(204); // too much gives only what it cost
+      expect(await fill()).toHaveLength(1);
+      for (const unsent of [-1, 1.5, "8"]) expect(await refund(receipts[2], unsent)).toBe(400);
+      expect(await refund(receipts[2], 0)).toBe(204);
+      expect(await fill()).toHaveLength(0);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("skipping around doesn't use up the allowance", async () => {

@@ -131,6 +131,7 @@ describe("who can open it", () => {
     const inside = (await buyer.get(`/api/materials?folder=${lib.week.id}`)).body;
     expect(inside.breadcrumbs.map((b) => b.name)).toEqual(["Class recordings", "Week 1"]);
     expect(inside.files).toHaveLength(3);
+    expect(inside.files.filter((f) => f.durationMs).map((f) => [f.name, f.durationMs])).toEqual([["Class 1 Rotation.mp4", 5400000]]); // shown under its picture
     expect(JSON.stringify(inside)).not.toMatch(/publicLink|studentsCanOpen|permissions/);
     const found = (await buyer.get("/api/materials/search?q=rotation&course=1")).body.items;
     expect(found.map((i) => i.name).sort()).toEqual(["Class 1 Rotation.mp4", "Rotation notes.pdf", "Rotation.zip"]);

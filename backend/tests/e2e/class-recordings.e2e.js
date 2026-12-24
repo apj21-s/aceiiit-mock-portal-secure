@@ -5,7 +5,8 @@
 // - removing the watermark pauses and reports; a second device takes over; leaving stops it;
 // - comfort: starts by itself, skips add up, controls step aside, keys, double-tap, resume;
 // - admins: the course-only mark, sharing warnings, and giving or removing access.
-// Usage: node tests/e2e/class-recordings.e2e.js [locked|student|comfort|admin]
+// - the page: the folder's classes beside the player, its notes, next class, hold for 2x;
+// Usage: node tests/e2e/class-recordings.e2e.js [locked|student|comfort|page|admin]
 // The parts are independent (own server, database and port), so they can run side by side.
 const path = require("path");
 const fs = require("fs");
@@ -13,7 +14,7 @@ const { spawn } = require("child_process");
 const puppeteer = require("puppeteer-core");
 const { BACKEND, CHROME_PATH, SHOTS_DIR, serverEnv, newHermeticPage, answerDialogs } = require("./helpers");
 
-const PARTS = ["locked", "student", "comfort", "admin"];
+const PARTS = ["locked", "student", "comfort", "admin", "page"];
 const ONLY = process.argv[2] || "";
 if (ONLY && !PARTS.includes(ONLY)) throw new Error(`Unknown part "${ONLY}". Use one of: ${PARTS.join(", ")}`);
 const runs = (part) => !ONLY || ONLY === part;
@@ -111,18 +112,18 @@ const VIDEO = "recordingVideo01";
     if (runs("student")) {
     const page = await open("riya@test.local");
     await page.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
-    await until(page, () => document.querySelectorAll(".drive-file").length === 3);
+    await until(page, () => document.querySelectorAll(".class-card").length === 1 && document.querySelectorAll(".drive-file").length === 2);
     const list = await page.evaluate(() => ({
       crumbs: document.querySelector(".drive-crumbs").innerText.trim(),
       downloads: document.querySelectorAll('[href*="download=1"]').length,
-      video: Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).getAttribute("href"),
+      video: document.querySelector(".class-card").getAttribute("href"),
       overflow: document.documentElement.scrollWidth > innerWidth + 1,
     }));
     check(list.crumbs === "Class recordings" && list.downloads === 0 && !list.overflow, "a course student sees the files, with no download buttons");
     check(list.video === `#resources/class/watch/${VIDEO}`, "videos open in the portal's player");
     await shot(page, "list-1366");
 
-    await page.evaluate(() => Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click());
+    await page.evaluate(() => document.querySelector(".class-card").click());
     check(await until(page, () => { const v = document.querySelector(".rp-video"); return v && v.readyState >= 1 && v.duration > 80; }), "the player loads the recording");
     check(await playing(page, 0.5), "it starts by itself");
     const mark = await page.evaluate(() => (document.querySelector(".rp-mark-tag") || {}).textContent || "");
@@ -131,14 +132,15 @@ const VIDEO = "recordingVideo01";
     await shot(page, "player-1366");
     const covered = await page.evaluate(() => {
       document.querySelector(".rp-controls").scrollIntoView({ block: "end" });
-      return Array.from(document.querySelectorAll(".rp-controls > :not(.rp-time)")).filter((c) => { const b = c.getBoundingClientRect(); return !c.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }).map((c) => c.dataset.rp);
+      return Array.from(document.querySelectorAll(".rp-controls > :not(.rp-time)")).filter((c) => c.offsetParent).filter((c) => { const b = c.getBoundingClientRect(); return !c.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }).map((c) => c.dataset.rp);
     });
     check(!covered.length, `nothing covers the controls (${covered.join(", ") || "none"})`);
 
     await page.evaluate(() => { const s = document.querySelector('[data-rp="seek"]'); s.value = "60"; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); });
     check(await playing(page, 60.3), "skipping to the middle keeps playing");
-    await page.select('[data-rp="speed"]', "1.5");
-    check((await page.$eval(".rp-video", (v) => v.playbackRate)) === 1.5, "speed can be changed");
+    await page.click('[data-rp="speed"]');
+    await page.click('[data-speed="1.5"]');
+    check(await page.evaluate(() => document.querySelector(".rp-video").playbackRate === 1.5 && document.querySelector('[data-rp="speeds"]').hidden && document.querySelector('[data-rp="speed"]').textContent === "1.5×"), "speed can be changed in two clicks");
 
     // A background refresh redraws the page under the player.
     const before = await page.$eval(".rp-video", (v) => { v.dataset.same = "1"; return v.currentTime; });
@@ -177,7 +179,7 @@ const VIDEO = "recordingVideo01";
     const phone = await open("riya@test.local");
     await phone.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
     await phone.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
-    await until(phone, () => document.querySelectorAll(".drive-file").length === 3);
+    await until(phone, () => document.querySelectorAll(".class-card").length === 1);
     await shot(phone, "list-390");
     await phone.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
     await until(phone, () => { const v = document.querySelector(".rp-video"); return v && v.readyState >= 1; });
@@ -224,7 +226,7 @@ const VIDEO = "recordingVideo01";
     await shot(page, "comfort-idle");
 
     await page.mouse.click(...middle);
-    check(await until(page, () => document.querySelector(".rp-video").paused && getComputedStyle(document.querySelector(".rp-big")).display === "grid"), "a click pauses and shows the big play button");
+    check(await until(page, () => document.querySelector(".rp-video").paused && getComputedStyle(document.querySelector(".rp-big")).visibility === "visible"), "a click pauses and shows the big play button");
     await shot(page, "comfort-paused");
     await page.keyboard.press("k");
     check(await playing(page, 0), "k plays again");
@@ -258,9 +260,9 @@ const VIDEO = "recordingVideo01";
     await page.evaluate(() => { const s = document.querySelector('[data-rp="seek"]'); s.value = "50"; s.dispatchEvent(new Event("input", { bubbles: true })); s.dispatchEvent(new Event("change", { bubbles: true })); });
     await playing(page, 50.2);
     await page.click(".rp-back");
-    check(await until(page, () => /1 min left/.test((document.querySelector(".drive-watch") || {}).textContent || "")), "the list shows how much of a class is left");
+    check(await until(page, () => /1 min left/.test((document.querySelector(".class-card-meta") || {}).textContent || "") && document.querySelector(".class-continue") && document.querySelector(".class-card .rp-seen")), "the list shows how much of a class is left, and offers to continue it");
     await shot(page, "comfort-list");
-    await page.evaluate(() => Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click());
+    await page.evaluate(() => document.querySelector(".class-card").click());
     check(await until(page, () => /Continuing from 0:5\d/.test((document.querySelector(".rp-status") || {}).textContent || "")) && (await playing(page, 49)), "a class carries on from where it was left");
     await shot(page, "comfort-resume");
     const kept = await page.$eval(".rp-video", (v) => [v.playbackRate, Math.round(v.volume * 100)]);
@@ -305,12 +307,12 @@ const VIDEO = "recordingVideo01";
 
     // The rest of the portal syncing slowly doesn't hold up a class.
     await page.click(".rp-back");
-    await page.waitForSelector(".drive-file-name");
+    await page.waitForSelector(".class-card");
     const wait = await page.evaluate(async () => {
       const real = window.fetch;
       window.fetch = (url, opts) => (/materials/.test(String(url)) ? real(url, opts) : new Promise((r) => setTimeout(r, 5000)).then(() => real(url, opts)));
       const from = performance.now();
-      Array.from(document.querySelectorAll(".drive-file-name")).find((a) => /Rotational/.test(a.innerText)).click();
+      document.querySelector(".class-card").click();
       while (!document.querySelector(".rp-stage") && performance.now() - from < 4000) await new Promise((r) => setTimeout(r, 10));
       return Math.round(performance.now() - from);
     });
@@ -339,10 +341,110 @@ const VIDEO = "recordingVideo01";
       document.querySelector(".rp-video").pause();
       document.querySelector('[data-rp="time"]').textContent = "1:02:33 / 1:45:00";
       const top = (n) => Math.round(document.querySelector(`[data-rp="${n}"]`).getBoundingClientRect().top / 20);
-      return { buttons: new Set(["play", "back", "ahead", "speed", "full"].map(top)).size, bar: Math.round(document.querySelector('[data-rp="bar"]').getBoundingClientRect().width), sideways: document.documentElement.scrollWidth > innerWidth + 1 };
+      return { buttons: new Set(["speed", "full"].map(top)).size, middle: new Set(["mid-back", "big", "mid-ahead"].map((n) => Math.round((document.querySelector(`[data-rp="${n}"]`).getBoundingClientRect().top + document.querySelector(`[data-rp="${n}"]`).getBoundingClientRect().bottom) / 4))).size, bar: Math.round(document.querySelector('[data-rp="bar"]').getBoundingClientRect().width), sideways: document.documentElement.scrollWidth > innerWidth + 1 };
     });
-    check(rows.buttons === 1 && rows.bar > 180 && !rows.sideways, `a long class's controls fit a small phone (${JSON.stringify(rows)})`);
+    check(rows.buttons === 1 && rows.middle === 1 && rows.bar > 180 && !rows.sideways, `a long class's controls fit a small phone (${JSON.stringify(rows)})`);
     await phone.screenshot({ path: path.join(SHOTS, "comfort-360.png") });
+    await phone.close();
+    }
+
+    // ---------------- The page around the player ----------------
+    if (runs("page")) {
+    const W = (n) => `${BASE}/#/resources/class/watch/weekVideo000000${n}`;
+    const page = await open("riya@test.local");
+    const text = (sel) => page.$eval(sel, (n) => n.innerText.trim());
+    const title = (want) => until(page, (t) => document.querySelector(".rp-title").textContent === t, want);
+    await page.goto(W(1), { waitUntil: "networkidle2" });
+    await playing(page, 0.2);
+    check(await until(page, () => document.querySelectorAll(".rp-item").length === 3), "the folder's classes stand beside the player");
+    const list = await page.$$eval(".rp-item", (items) => items.map((i) => [i.querySelector(".rp-item-title").textContent, i.querySelector(".rp-len").textContent, i.getAttribute("aria-current")]));
+    check(JSON.stringify(list) === JSON.stringify([["Class 2 - Torque", "1:30", "true"], ["Class 3 - Rolling", "1:30", null], ["Class 10 - Revision", "1:30", null]]), `in order, with lengths, the open one marked (${JSON.stringify(list)})`);
+    check((await text(".rp-back")) === "‹ Week 2" && /^2 min\s+12 Dec 2026$/.test(await text(".rp-facts")), `title, folder, length and date (${await text(".rp-facts")})`);
+    check(/^Notes for this class\s+PDF\s+Class 2 - Notes\s+All 3 notes in Week 2$/.test(await text(".rp-notes")), "only this class's notes are under it, with a way to the rest");
+    const side = await page.evaluate(() => { const s = document.querySelector(".rp-stage").getBoundingClientRect(); const l = document.querySelector(".rp-side").getBoundingClientRect(); return l.left > s.right && Math.abs(l.top - s.top) < 4 && document.documentElement.scrollWidth <= innerWidth + 1; });
+    check(side, "the list is to the right of the picture");
+    await shot(page, "page-1366");
+
+    const box = await (await page.$(".rp-stage")).boundingBox();
+    await page.mouse.move(box.x + 200, box.y + 150);
+    await page.mouse.down();
+    const fast = await until(page, () => document.querySelector(".rp-video").playbackRate === 2 && !document.querySelector('[data-rp="hold"]').hidden);
+    await page.mouse.up();
+    await sleep(150);
+    check(fast && (await page.evaluate(() => { const v = document.querySelector(".rp-video"); return v.playbackRate === 1 && !v.paused && document.querySelector('[data-rp="hold"]').hidden; })), "press and hold plays at 2x, letting go carries on as before");
+
+    await page.click('[data-rp="speed"]');
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("Enter");
+    check((await page.$eval(".rp-video", (v) => v.playbackRate)) === 1.25, "speeds work from the keyboard");
+    await page.click('[data-rp="speed"]');
+    await page.mouse.click(box.x + 200, box.y + 150);
+    check(await page.evaluate(() => document.querySelector('[data-rp="speeds"]').hidden && !document.querySelector(".rp-video").paused), "a click beside the speeds only closes them");
+
+    // Next class, in fullscreen, in the same player.
+    await page.evaluate(() => { window.stage = document.querySelector(".rp-stage"); });
+    await page.click('[data-rp="full"]');
+    await until(page, () => document.fullscreenElement);
+    await page.keyboard.down("Shift");
+    await page.keyboard.press("N");
+    await page.keyboard.up("Shift");
+    check((await title("Class 3 - Rolling")) && (await playing(page, 0.2)) && (await page.evaluate(() => document.fullscreenElement === window.stage && Boolean(document.querySelector(".rp-mark")) && /weekVideo0000002$/.test(location.hash))), "Shift+N opens the next class without leaving fullscreen, with the name on it");
+    await page.evaluate(() => document.exitFullscreen());
+    check((await page.$eval('.rp-item[aria-current="true"]', (n) => n.innerText.includes("Now playing") && n.innerText.includes("Rolling"))) && (await text(".rp-side-head span")) === "2 of 3" && /Class 3 notes/.test(await text(".rp-notes")), "the list and the notes follow");
+
+    await page.evaluate(() => { const v = document.querySelector(".rp-video"); v.currentTime = v.duration - 0.6; });
+    check(await until(page, () => { const e = document.querySelector('[data-rp="end"]'); return e && !e.hidden && /Next class\s+Class 10 - Revision/.test(e.innerText); }), "at the end the next class is offered");
+    await sleep(1200);
+    check((await text(".rp-title")) === "Class 3 - Rolling", "and doesn't start by itself");
+    await shot(page, "page-end");
+    await page.click('[data-end="next"]');
+    check((await title("Class 10 - Revision")) && (await playing(page, 0.2)) && (await page.$eval('[data-rp="next"]', (n) => n.hidden)), "Play next opens it; the last class has no next");
+    check(/^Notes\s+PDF\s+Formula sheet\s+All 3 notes in Week 2$/.test(await text(".rp-notes")), "a class without its own notes shows the general ones, not another class's");
+    check(/Watched/.test(await page.$$eval(".rp-item", (items) => items[1].innerText)), "the finished one is marked Watched");
+    await page.goBack();
+    check(await title("Class 3 - Rolling"), "Back goes to the class before");
+    await page.click(".rp-back");
+    check(await until(page, () => document.querySelectorAll(".class-card").length === 3 && !document.querySelector(".rp")), "the folder link leads to its classes");
+    await shot(page, "page-list");
+    const placesOf = () => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("aceiiit_class_places_")).map(([, v]) => v).join());
+    await page.evaluate(() => { const k = Object.keys(localStorage).find((n) => n.startsWith("aceiiit_class_places_")); const v = JSON.parse(localStorage[k]); v.goneVideo0000001 = { t: 50, d: 90, done: false, at: Date.now(), name: "Deleted class" }; localStorage[k] = JSON.stringify(v); });
+    await page.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
+    const offered = await until(page, () => /Deleted class/.test((document.querySelector(".class-continue") || {}).innerText || ""));
+    await page.click(".class-continue");
+    await until(page, () => /isn't in the study materials/.test((document.querySelector(".rp") || {}).innerText || ""));
+    check(offered && !/Deleted class/.test(await placesOf()), "a class deleted from the folder isn't offered again");
+    await page.close();
+
+    const phone = await open("riya@test.local");
+    await phone.setViewport({ width: 390, height: 780, isMobile: true, hasTouch: true });
+    const guard = [];
+    phone.on("request", (r) => { if (/content-guard/.test(r.url()) && r.postData()) guard.push(r.postData()); });
+    await phone.goto(W(1), { waitUntil: "networkidle2" });
+    // On a slow phone the class plays before the portal's own data has loaded; that mustn't cover
+    // the class with the full-screen loader or throw the page back to the top.
+    await phone.evaluateOnNewDocument(() => {
+      window.loaders = 0;
+      new MutationObserver(() => { if (document.querySelector(".sync-overlay")) window.loaders += 1; }).observe(document, { childList: true, subtree: true });
+    });
+    const cdp = await phone.createCDPSession();
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 5 });
+    await phone.reload({ waitUntil: "domcontentloaded" });
+    await until(phone, () => document.querySelectorAll(".rp-item").length === 3);
+    await phone.evaluate(() => window.scrollTo(0, 300));
+    await sleep(4000);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    const slow = await phone.evaluate(() => [Math.round(scrollY), window.loaders, document.body.classList.contains("has-tabbar")]);
+    check(Math.abs(slow[0] - 300) < 40 && slow[1] === 0 && slow[2], `a slow phone keeps the place on the page, with no loader over the class (${slow})`);
+    await playing(phone, 0.2);
+    await until(phone, () => document.querySelectorAll(".rp-item").length === 3);
+    await phone.evaluate(() => window.scrollTo(0, 350));
+    await sleep(300);
+    const top = await phone.evaluate(() => { const b = document.querySelector(".rp-stage").getBoundingClientRect(); return [Math.round(b.top), Math.round(b.left), Math.round(b.width), scrollY > 200]; });
+    check(JSON.stringify(top) === "[0,0,390,true]", `phones: the picture is edge to edge and stays while the list scrolls (${top})`);
+    await phone.evaluate(() => { const v = document.querySelector(".rp-video"); v.dispatchEvent(new PointerEvent("contextmenu", { bubbles: true, cancelable: true, pointerType: "touch" })); });
+    await sleep(600);
+    check(!guard.some((body) => /context_menu/.test(body)), "holding a finger on the video isn't reported as a copy attempt");
+    await phone.screenshot({ path: path.join(SHOTS, "page-390.png") });
     await phone.close();
     }
 

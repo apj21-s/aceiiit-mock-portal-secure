@@ -4,8 +4,10 @@
   // Own controls instead of the browser's, because those offer "download", picture-in-picture
   // and a fullscreen that shows the bare video: here the whole stage goes fullscreen, so the
   // student's name and ID stay on top. Removing them pauses the video and is reported.
-  // They work the way students know from YouTube: same keys, double-tap to skip, controls that
-  // step aside, and a class carries on from where it was left.
+  // The page works the way students know from YouTube: same keys, double-tap to skip, hold for 2x,
+  // controls that step aside, the folder's other classes beside the player and its notes under it,
+  // and a class carries on from where it was left. The next class never starts by itself: students
+  // can open a limited number a day (COURSE_VIDEOS_PER_DAY).
   // The server decides who may watch and hands out the play id (services/recordingPlayService.js).
   window.AceIIIT = window.AceIIIT || {};
 
@@ -21,6 +23,8 @@
   var STUCK_MS = 20000; // no picture for this long: ask the server and reconnect
   var PREPARE_MS = 20000; // a class that isn't ready yet: ask again
   var DOUBLE_TAP_MS = 300;
+  var HOLD_MS = 500; // press and hold: 2x until you let go
+  var HOLD_SPEED = 2;
   var RESUME_FROM = 15; // seconds
   var PLACES_KEPT = 150;
   var ICON = {
@@ -29,6 +33,9 @@
     sound: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     muted: '<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path d="M16 9.5l5 5M21 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     replay: '<path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z" fill="currentColor"/>',
+    next: '<path d="M5 5v14l10.5-7zM16.5 5H19v14h-2.5z" fill="currentColor"/>',
+    back: '<path d="M12 5.4a7.8 7.8 0 1 1-7.8 7.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M12.6 1.6v7.6L7.8 5.4z" fill="currentColor"/><text x="12" y="16" text-anchor="middle" font-size="7.6" font-weight="800" fill="currentColor">10</text>',
+    ahead: '<path d="M12 5.4a7.8 7.8 0 1 0 7.8 7.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><path d="M11.4 1.6v7.6l4.8-3.8z" fill="currentColor"/><text x="12" y="16" text-anchor="middle" font-size="7.6" font-weight="800" fill="currentColor">10</text>',
     small: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
     full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
   };
@@ -44,6 +51,21 @@
 
   function icon(name) {
     return '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">' + ICON[name] + '</svg>';
+  }
+
+  function esc(text) {
+    return String(text === null || text === undefined ? "" : text).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; });
+  }
+
+  function titleOf(name) {
+    return String(name || "").replace(/\.(mp4|webm|ogv|ogg|m4v|mov)$/i, "");
+  }
+
+  /** "1 h 24 min" */
+  function spoken(seconds) {
+    var minutes = Math.max(1, Math.round(seconds / 60));
+    var h = Math.floor(minutes / 60);
+    return (h ? h + " h" + (minutes % 60 ? " " : "") : "") + (minutes % 60 || !h ? (minutes % 60) + " min" : "");
   }
 
   function clock(seconds) {
@@ -67,9 +89,51 @@
     return "aceiiit_class_places_" + (userId || "");
   }
 
-  /** { t, d, done } for a class this student has started on this browser, or null. */
+  /** { t, d, done } for a class this student got into on this browser, or null. */
   function progress(userId, id) {
-    return read(placesKey(userId))[id] || null;
+    var place = read(placesKey(userId))[id];
+    return place && place.d && (place.done || place.t >= RESUME_FROM) ? place : null;
+  }
+
+  /** The class they were last in the middle of, { id, name, t, d }, or null. */
+  function lastUnfinished(userId) {
+    var places = read(placesKey(userId));
+    var id = Object.keys(places).filter(function (key) { return places[key].name && !places[key].done && places[key].t >= RESUME_FROM; })
+      .sort(function (a, b) { return places[b].at - places[a].at; })[0];
+    return id ? { id: id, name: places[id].name, t: places[id].t, d: places[id].d } : null;
+  }
+
+  /** 0 to 1 */
+  function watchedPart(userId, id) {
+    var seen = progress(userId, id);
+    return !seen ? 0 : seen.done ? 1 : Math.min(1, seen.t / seen.d);
+  }
+
+  function percent(part) {
+    return Math.max(3, Math.round(part * 100)) + "%";
+  }
+
+  function seenBar(part) {
+    return '<span class="rp-seen"><span style="width:' + percent(part) + '"></span></span>';
+  }
+
+  /** A class's picture with its length and how much of it was watched, for any list of classes. */
+  function thumbHtml(userId, file) {
+    var seen = progress(userId, file.id);
+    var length = file.durationMs ? file.durationMs / 1000 : (seen && seen.d) || 0;
+    var part = watchedPart(userId, file.id);
+    return '<span class="rp-thumb">' + icon("play") +
+      (file.hasThumbnail === false ? '' : '<img src="/api/materials/files/' + encodeURIComponent(file.id) + '/thumbnail" alt="" loading="lazy" onerror="this.remove()">') +
+      (length ? '<span class="rp-len">' + clock(length) + '</span>' : '') +
+      (part ? seenBar(part) : '') + '</span>';
+  }
+
+  /** "42 min left", "Watched", or the length of a class not started yet. */
+  function seenText(userId, file) {
+    var seen = progress(userId, file.id);
+    if (seen && seen.done) return "Watched";
+    if (seen) return spoken(Math.max(60, seen.d - seen.t)) + " left";
+    return file.durationMs ? spoken(file.durationMs / 1000) : "";
   }
 
   function savePlace(p) {
@@ -78,13 +142,21 @@
     var places = read(placesKey(p.userId));
     var t = p.target === null ? video.currentTime : p.target;
     var done = video.ended || t > video.duration - Math.min(30, video.duration * 0.05);
-    places[p.id] = { t: done ? 0 : Math.floor(t), d: Math.floor(video.duration), done: done, at: Date.now() };
+    places[p.id] = { t: done ? 0 : Math.floor(t), d: Math.floor(video.duration), done: done, at: Date.now(), name: p.title };
     var ids = Object.keys(places);
     if (ids.length > PLACES_KEPT) {
       ids.sort(function (a, b) { return places[a].at - places[b].at; }).slice(0, ids.length - PLACES_KEPT).forEach(function (id) { delete places[id]; });
     }
     write(placesKey(p.userId), places);
     p.savedAt = Date.now();
+    showSeen(p);
+  }
+
+  /** A class that's gone from the folder shouldn't be offered under "Continue watching". */
+  function forgetPlace(p) {
+    var places = read(placesKey(p.userId));
+    delete places[p.id];
+    write(placesKey(p.userId), places);
   }
 
   function saveTaste(p) {
@@ -210,7 +282,7 @@
     p.mark = null;
     p.video = null;
     p.target = null;
-    [p.busyTimer, p.seekTimer, p.idleTimer, p.sayTimer, p.tapTimer, p.prepareTimer].forEach(function (t) { window.clearTimeout(t); });
+    [p.busyTimer, p.seekTimer, p.idleTimer, p.sayTimer, p.tapTimer, p.holdTimer, p.prepareTimer].forEach(function (t) { window.clearTimeout(t); });
     if (!video) return;
     video.pause();
     video.removeAttribute("src");
@@ -220,7 +292,7 @@
   function fail(p, text, actionLabel, action) {
     dropVideo(p);
     var stage = el(p, "stage");
-    stage.classList.remove("is-playing", "is-idle", "is-busy");
+    stage.classList.remove("is-playing", "is-idle", "is-busy", "is-ended");
     stage.innerHTML = '<div class="rp-message" role="alert"><p></p>' + (action ? '<button type="button" class="button button-primary"></button>' : '') + '</div>';
     stage.querySelector("p").textContent = text;
     if (action) {
@@ -273,7 +345,7 @@
     dropVideo(p);
     var stage = el(p, "stage");
     if (!preparing) {
-      stage.classList.remove("is-playing", "is-paused", "is-idle");
+      stage.classList.remove("is-playing", "is-paused", "is-idle", "is-ended", "is-choosing");
       stage.classList.add("is-busy");
       stage.innerHTML = '<div class="rp-over"><div class="rp-spinner" role="status" aria-label="Loading the recording"></div></div>';
       stage.insertBefore(p.still, stage.firstChild);
@@ -282,16 +354,18 @@
       if (current !== p) return;
       p.info = got[0];
       p.ctx = got[1] || {};
-      p.title = p.info.name.replace(/\.(mp4|webm|ogv|ogg|m4v)$/i, "");
-      p.root.querySelector(".rp-title").textContent = p.title;
+      p.title = titleOf(p.info.name);
+      p.duration = p.duration || (p.info.durationMs || 0) / 1000;
+      showAbout(p);
       mediaKeys(p);
-      if (p.onInfo) p.onInfo(p.info);
       build(p, at, autoplay);
+      loadFolder(p);
     }).catch(function (error) {
       if (current !== p) return;
       if (error && error.code === "RECORDING_PREPARING") return prepare(p, at, preparing ? "" : error.message);
       // While waiting, a lost connection or a restarting server is no reason to give up.
       if (preparing && error && !(error.status < 500)) return prepare(p, at);
+      if (error && error.code === "DRIVE_NOT_FOUND") forgetPlace(p);
       fail(p, (error && error.message) || "The recording couldn't be opened.", "Try again", function () { start(p, at, true); });
     });
   }
@@ -306,22 +380,29 @@
     stage.innerHTML =
       '<video class="rp-video" playsinline preload="metadata" disablepictureinpicture disableremoteplayback controlslist="nodownload nofullscreen noremoteplayback"></video>' +
       '<div class="rp-over"><div class="rp-spinner" role="status" aria-label="Loading"></div>' +
-      '<button type="button" class="rp-big" data-rp="big" tabindex="-1" aria-hidden="true">' + icon("play") + '</button>' +
+      '<div class="rp-mid">' + button("mid-back", "Back 10 seconds", icon("back"), " rp-side-skip") +
+      '<button type="button" class="rp-big" data-rp="big" tabindex="-1" aria-label="Play">' + icon("play") + '</button>' +
+      button("mid-ahead", "Forward 10 seconds", icon("ahead"), " rp-side-skip") + '</div>' +
       '<div class="rp-bubble" data-rp="bubble" aria-hidden="true"></div>' +
+      '<div class="rp-hold" data-rp="hold" hidden>' + HOLD_SPEED + '× while you hold</div>' +
       '<div class="rp-status" data-rp="status" role="status"></div></div>' +
+      '<div class="rp-end" data-rp="end" hidden></div>' +
       '<div class="rp-controls">' +
       '<div class="rp-bar" data-rp="bar"><span class="rp-track"><span class="rp-buffered"></span><span class="rp-played"></span></span>' +
       '<input type="range" class="rp-seek" data-rp="seek" min="0" max="0" step="1" value="0" aria-label="Position">' +
       '<span class="rp-tip" data-rp="tip" aria-hidden="true"></span></div>' +
       button("play", "Play (k)", icon("play")) +
-      button("back", "Back 10 seconds (j)", "-10", " rp-skip") +
-      button("ahead", "Forward 10 seconds (l)", "+10", " rp-skip") +
-      button("mute", "Mute (m)", icon("sound")) +
-      '<input type="range" class="rp-volume" data-rp="volume" min="0" max="100" step="5" value="100" aria-label="Volume">' +
+      button("next", "Next class (Shift+N)", icon("next")) +
+      button("back", "Back 10 seconds (j)", icon("back")) +
+      button("ahead", "Forward 10 seconds (l)", icon("ahead")) +
+      '<span class="rp-sound">' + button("mute", "Mute (m)", icon("sound")) +
+      '<input type="range" class="rp-volume" data-rp="volume" min="0" max="100" step="5" value="100" aria-label="Volume"></span>' +
       '<span class="rp-time" data-rp="time">0:00</span>' +
-      '<select class="rp-speed" data-rp="speed" aria-label="Speed" title="Speed (&lt; and &gt;)">' + SPEEDS.map(function (s) { return '<option value="' + s + '">' + s + '×</option>'; }).join("") + '</select>' +
+      button("speed", "Speed (&lt; and &gt;)", "1×", " rp-speed") +
       button("full", "Fullscreen (f)", icon("full")) +
-      '</div>';
+      '</div>' +
+      '<div class="rp-speeds" data-rp="speeds" role="group" aria-label="Speed" hidden>' +
+      SPEEDS.map(function (s) { return '<button type="button" data-speed="' + s + '">' + s + '×</button>'; }).join("") + '</div>';
     var video = stage.querySelector("video");
     p.video = video;
     p.stopped = false;
@@ -332,7 +413,11 @@
     video.volume = p.volume;
     video.muted = p.muted;
     showSound(p);
-    el(p, "speed").value = String(p.speed);
+    showSpeed(p);
+    showNext(p);
+    var place = at === null ? progress(p.userId, p.id) : null;
+    if (place && place.done) place = null;
+    if (place) p.startAt = place.t;
     showTime(p);
     if (p.ctx.watermark) drawMark(p);
     stage.classList.add("is-paused");
@@ -344,9 +429,8 @@
       p.duration = video.duration || 0;
       seek.max = String(Math.floor(p.duration));
       video.playbackRate = p.speed;
-      var place = at === null ? progress(p.userId, p.id) : null;
       if (at) seekTo(p, at);
-      else if (place && place.t >= RESUME_FROM && place.t < video.duration - 5) {
+      else if (place && place.t < video.duration - 5) {
         seekTo(p, place.t);
         say(p, "Continuing from " + clock(place.t), "Start over", function () { seekTo(p, 0); });
       }
@@ -396,13 +480,23 @@
     on("webkitbeginfullscreen", function () { if (video.webkitExitFullscreen) video.webkitExitFullscreen(); stage.classList.add("is-filled"); });
 
     bindTaps(p, video);
+    bindHold(p, video);
     el(p, "big").addEventListener("click", function () { toggle(p); });
+    el(p, "mid-back").addEventListener("click", function () { jump(p, -10); });
+    el(p, "mid-ahead").addEventListener("click", function () { jump(p, 10); });
+    el(p, "next").addEventListener("click", function () { goNext(p); });
     el(p, "play").addEventListener("click", function () { toggle(p); });
     el(p, "back").addEventListener("click", function () { jump(p, -10); });
     el(p, "ahead").addEventListener("click", function () { jump(p, 10); });
     el(p, "mute").addEventListener("click", function () { mute(p); });
     el(p, "volume").addEventListener("input", function () { setVolume(p, Number(this.value) / 100); });
-    el(p, "speed").addEventListener("change", function () { setSpeed(p, Number(this.value) || 1); this.blur(); });
+    el(p, "speed").addEventListener("click", function () { openSpeeds(p, el(p, "speeds").hidden); });
+    el(p, "speeds").addEventListener("click", function (event) {
+      var choice = event.target.closest("[data-speed]");
+      if (!choice) return;
+      setSpeed(p, Number(choice.dataset.speed) || 1);
+      openSpeeds(p, false);
+    });
     el(p, "full").addEventListener("click", function () { fullscreen(p); });
     // Dragging shows the time at once. Parts already loaded follow the finger; the rest loads on release.
     seek.addEventListener("input", function () {
@@ -449,6 +543,8 @@
     var label = video.ended ? "Watch again" : video.paused ? "Play" : "Pause";
     el(p, "play").innerHTML = icon(name);
     el(p, "big").innerHTML = icon(name);
+    el(p, "big").setAttribute("aria-label", label);
+    showEnd(p);
     el(p, "play").setAttribute("aria-label", label + " (k)");
     el(p, "play").title = label + " (k)";
     p.stage.classList.toggle("is-playing", !video.paused);
@@ -479,7 +575,7 @@
   }
 
   function hide(p) {
-    if (current !== p || !p.video || p.video.paused || p.seeking || document.activeElement === el(p, "speed")) return;
+    if (current !== p || !p.video || p.video.paused || p.seeking || !el(p, "speeds").hidden) return;
     p.stage.classList.add("is-idle");
   }
 
@@ -490,7 +586,7 @@
     var last = { at: 0, side: "" };
     video.addEventListener("pointerdown", function (event) { touch = event.pointerType === "touch"; });
     video.addEventListener("click", function (event) {
-      if (!p.video || p.stopped) return;
+      if (!p.video || p.stopped || p.swallow) return;
       if (!touch) {
         p.stage.focus({ preventScroll: true });
         toggle(p);
@@ -513,6 +609,162 @@
       last = { at: Date.now(), side: side, skipping: again };
     });
     video.addEventListener("dblclick", function () { if (!touch) fullscreen(p); });
+  }
+
+  /** Press and hold plays at 2x until it's let go. A finger that starts scrolling cancels it. */
+  function bindHold(p, video) {
+    var holding = false;
+    var stop = function () {
+      window.clearTimeout(p.holdTimer);
+      if (!holding) return;
+      holding = false;
+      p.swallow = true; // letting go isn't a click
+      if (p.video !== video) return;
+      video.playbackRate = p.speed;
+      el(p, "hold").hidden = true;
+    };
+    video.addEventListener("pointerdown", function (event) {
+      if (event.button || video.paused || p.speed >= HOLD_SPEED) return;
+      p.holdTimer = window.setTimeout(function () {
+        if (current !== p || p.video !== video || video.paused) return;
+        holding = true;
+        video.playbackRate = HOLD_SPEED;
+        el(p, "hold").hidden = false;
+        hide(p);
+      }, HOLD_MS);
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach(function (name) { video.addEventListener(name, stop); });
+  }
+
+  // ---- The page around the video: title, notes, the folder's other classes ----
+  function showAbout(p) {
+    var file = p.file;
+    var facts = [];
+    var length = p.duration || (file && file.durationMs ? file.durationMs / 1000 : 0);
+    if (length) facts.push(spoken(length));
+    if (file && file.modifiedTime) facts.push(new Date(file.modifiedTime).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }));
+    p.root.querySelector(".rp-title").textContent = p.title || "";
+    el(p, "facts").innerHTML = facts.map(function (fact) { return '<span>' + esc(fact) + '</span>'; }).join("");
+  }
+
+  function loadFolder(p) {
+    var id = p.info.folderId;
+    if (p.folder && p.folder.folder.id === id) return;
+    p.loadFolder(id).then(function (listing) {
+      if (current !== p || !listing || !listing.folder || p.info.folderId !== id) return;
+      p.folder = listing;
+      showFolder(p);
+    });
+  }
+
+  /** "Class 7", "Lecture 07" and "L7" all belong together. */
+  function classNumber(name) {
+    var m = /(?:^|[^a-z])(?:class|lecture|lec|session|day|l)[\s._#-]*0*(\d+)/i.exec(String(name || ""));
+    return m ? m[1] : "";
+  }
+
+  function showFolder(p) {
+    var files = p.folder.files || [];
+    var videos = files.filter(function (f) { return /^video\//.test(f.mimeType || ""); });
+    var at = videos.findIndex(function (f) { return f.id === p.id; });
+    p.file = videos[at] || null;
+    p.next = at >= 0 ? videos[at + 1] || null : null;
+    var back = p.root.querySelector(".rp-back");
+    back.textContent = "‹ " + p.folder.folder.name;
+    back.setAttribute("href", p.folderHref(p.folder.folder.id));
+    showAbout(p);
+    showNext(p);
+    showNotes(p, files.filter(function (f) { return f.mimeType === "application/pdf"; }));
+
+    var side = el(p, "side");
+    p.section.classList.toggle("has-side", videos.length > 1);
+    if (videos.length < 2) { side.innerHTML = ""; return; }
+    // Built once per folder, so changing class doesn't load the pictures again.
+    if (p.listed !== p.folder) {
+      p.listed = p.folder;
+      side.innerHTML = '<div class="rp-side-in"><div class="rp-side-head"><h3>' + esc(p.folder.folder.name) + '</h3><span></span></div>' +
+        '<ul class="rp-list">' + videos.map(function (f) {
+          return '<li><a class="rp-item" href="' + esc(p.watchHref(f.id)) + '">' + thumbHtml(p.userId, f) +
+            '<span class="rp-item-text"><span class="rp-item-title">' + esc(titleOf(f.name)) + '</span><span class="rp-item-meta"></span></span></a></li>';
+        }).join("") + '</ul></div>';
+    }
+    side.querySelector(".rp-side-head span").textContent = at >= 0 ? (at + 1) + " of " + videos.length : videos.length + " classes";
+    Array.prototype.forEach.call(side.querySelectorAll(".rp-item"), function (item, i) {
+      if (i === at) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+      item.querySelector(".rp-item-meta").textContent = i === at ? "Now playing" : seenText(p.userId, videos[i]);
+    });
+    // Bring the open class into view inside the list, without moving the page.
+    var list = side.firstChild;
+    var now = side.querySelector('[aria-current="true"]');
+    if (now) list.scrollTop = Math.max(0, now.offsetTop - list.clientHeight / 3);
+  }
+
+  /** Notes that share this class's number; without any, the folder's notes that aren't another class's. */
+  function showNotes(p, notes) {
+    var number = classNumber(p.title);
+    var mine = number ? notes.filter(function (f) { return classNumber(f.name) === number; }) : [];
+    var general = number ? notes.filter(function (f) { return !classNumber(f.name); }) : notes;
+    var list = (mine.length ? mine : general).slice(0, 4);
+    el(p, "notes").innerHTML = !notes.length ? "" : '<h3>' + (mine.length ? "Notes for this class" : "Notes") + '</h3><ul>' +
+      list.map(function (f) { return '<li><a href="' + esc(p.fileHref(f.id)) + '" target="_blank" rel="noopener"><span class="materials-type-badge is-pdf" aria-hidden="true">PDF</span><span>' + esc(f.name.replace(/\.pdf$/i, "")) + '</span></a></li>'; }).join("") + '</ul>' +
+      (notes.length > list.length ? '<a class="rp-more" href="' + esc(p.folderHref(p.folder.folder.id)) + '">All ' + notes.length + ' notes in ' + esc(p.folder.folder.name) + '</a>' : '');
+  }
+
+  /** Keeps the bar under this class's picture in the list up to date while it plays. */
+  function showSeen(p) {
+    var thumb = p.root.querySelector('.rp-item[aria-current="true"] .rp-thumb');
+    var part = watchedPart(p.userId, p.id);
+    if (!thumb || !part) return;
+    var bar = thumb.querySelector(".rp-seen");
+    if (bar) bar.firstChild.style.width = percent(part);
+    else thumb.insertAdjacentHTML("beforeend", seenBar(part));
+  }
+
+  function showNext(p) {
+    var node = p.video && el(p, "next");
+    if (!node) return;
+    node.hidden = !p.next;
+    if (p.next) node.title = "Next: " + titleOf(p.next.name) + " (Shift+N)";
+    showEnd(p);
+  }
+
+  /** After the last minute: the next class, one tap away. */
+  function showEnd(p) {
+    var box = el(p, "end");
+    var on = Boolean(p.video && p.video.ended && p.next);
+    p.stage.classList.toggle("is-ended", on);
+    if (box.hidden === !on) return;
+    box.hidden = !on;
+    box.innerHTML = !on ? "" : '<div class="rp-end-card">' + thumbHtml(p.userId, p.next) +
+      '<div class="rp-end-text"><p>Next class</p><strong>' + esc(titleOf(p.next.name)) + '</strong>' +
+      '<div class="rp-end-actions"><button type="button" class="is-main" data-end="next">Play next</button><button type="button" data-end="again">Watch again</button></div></div></div>';
+    if (!on) return;
+    box.querySelector('[data-end="next"]').addEventListener("click", function () { goNext(p); });
+    box.querySelector('[data-end="again"]').addEventListener("click", function () { toggle(p); });
+  }
+
+  function goNext(p) {
+    if (p.next) window.location.hash = p.watchHref(p.next.id);
+  }
+
+  function openSpeeds(p, on) {
+    var box = el(p, "speeds");
+    if (!box || box.hidden === !on) return;
+    box.hidden = !on;
+    p.stage.classList.toggle("is-choosing", on);
+    el(p, "speed").setAttribute("aria-expanded", String(on));
+    if (on) box.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    else if (box.contains(document.activeElement) || document.activeElement === document.body) el(p, "speed").focus({ preventScroll: true });
+    active(p);
+  }
+
+  function showSpeed(p) {
+    var node = el(p, "speed");
+    node.value = String(p.speed);
+    node.textContent = p.speed + "×";
+    node.setAttribute("aria-label", "Speed: " + p.speed + "×");
+    Array.prototype.forEach.call(el(p, "speeds").children, function (choice) { choice.setAttribute("aria-pressed", String(Number(choice.dataset.speed) === p.speed)); });
   }
 
   // ---- Actions ----
@@ -583,7 +835,7 @@
   function setSpeed(p, speed) {
     p.speed = speed;
     p.video.playbackRate = speed;
-    el(p, "speed").value = String(speed);
+    showSpeed(p);
     saveTaste(p);
     active(p);
   }
@@ -660,6 +912,15 @@
     var onButton = Boolean(target.closest && target.closest("button, a"));
     // Up, down, home and end scroll the page unless the student is using the player.
     var using = inStage || fullscreenElement() === p.stage || p.stage.classList.contains("is-filled");
+    var speeds = el(p, "speeds");
+    if (!speeds.hidden && key === "Escape") { openSpeeds(p, false); event.preventDefault(); return; }
+    if (speeds.contains(target) && (key === "ArrowLeft" || key === "ArrowRight")) {
+      var to = key === "ArrowLeft" ? target.previousElementSibling : target.nextElementSibling;
+      if (to) to.focus();
+      event.preventDefault();
+      return;
+    }
+    if (key === "n" && event.shiftKey) { goNext(p); event.preventDefault(); return; }
     if (key === " " && onButton) return;
     if (key === " " || key === "k") toggle(p);
     else if (key === "j") jump(p, -10);
@@ -711,12 +972,32 @@
     });
   }
 
-  /** opts: { id, userId, backHref, onInfo(info) } */
+  /** Another class in the page that's already there: fullscreen and the list stay as they are. */
+  function switchTo(p, id) {
+    dropVideo(p);
+    p.id = id;
+    p.still = null;
+    p.started = false;
+    p.retries = p.broken = p.lastTime = p.duration = 0;
+    p.jumped = null;
+    p.title = "";
+    if (p.folder) {
+      p.title = titleOf((p.folder.files.find(function (f) { return f.id === id; }) || {}).name);
+      showFolder(p);
+      p.duration = p.file && p.file.durationMs ? p.file.durationMs / 1000 : 0;
+    }
+    if (!fullscreenElement()) window.scrollTo(0, 0);
+    start(p, null, true);
+  }
+
+  /** opts: { id, userId, watchHref(id), folderHref(id), fileHref(id), loadFolder(id): Promise<listing or null> } */
   function mount(root, opts) {
     unmount();
     var taste = read("aceiiit_player");
     var p = {
-      root: root, id: opts.id, userId: opts.userId || "", onInfo: opts.onInfo, video: null, mark: null, timers: [],
+      root: root, id: opts.id, userId: opts.userId || "", video: null, mark: null, timers: [],
+      watchHref: opts.watchHref, folderHref: opts.folderHref, fileHref: opts.fileHref, loadFolder: opts.loadFolder,
+      folder: null, file: null, next: null, title: "", swallow: false,
       retries: 0, broken: 0, tampers: 0, lastTime: 0, startAt: 0, duration: 0, target: null, still: null, started: false,
       speed: SPEEDS.indexOf(taste.speed) >= 0 ? taste.speed : 1,
       volume: taste.volume > 0 && taste.volume <= 1 ? taste.volume : 1,
@@ -725,11 +1006,14 @@
     current = p;
     root.innerHTML =
       '<section class="rp" aria-label="Class recording">' +
-      '<a class="rp-back" href="' + opts.backHref + '">‹ All recordings</a>' +
-      '<div class="rp-stage" data-rp="stage" tabindex="-1"></div>' +
-      '<h2 class="rp-title"></h2>' +
-      '<p class="rp-note">Your name and ID are on this recording. Sharing it breaks the AceIIIT terms and can close your access.</p>' +
+      '<div class="rp-main"><div class="rp-stage" data-rp="stage" tabindex="-1"></div>' +
+      '<div class="rp-about"><h2 class="rp-title"></h2>' +
+      '<div class="rp-meta"><a class="rp-back" href="' + esc(opts.folderHref("")) + '">‹ All recordings</a><span class="rp-facts" data-rp="facts"></span></div>' +
+      '<div class="rp-notes" data-rp="notes"></div>' +
+      '<p class="rp-note">Your name and ID are on this recording. Sharing it breaks the AceIIIT terms and can close your access.</p></div></div>' +
+      '<aside class="rp-side" data-rp="side" aria-label="Classes in this folder"></aside>' +
       '</section>';
+    p.section = root.firstChild;
     p.timers.push(window.setInterval(function () { moveMark(p); }, MOVE_MS));
     p.timers.push(window.setInterval(function () {
       if (!root.isConnected) unmount();
@@ -743,6 +1027,13 @@
       stage.addEventListener(name, function (event) { if (event.pointerType !== "touch" && p.video) active(p); });
     });
     stage.addEventListener("pointerleave", function (event) { if (event.pointerType === "mouse" && p.video) hide(p); });
+    // A click outside the open speed list only closes it.
+    stage.addEventListener("pointerdown", function (event) {
+      p.swallow = false;
+      if (!p.video || el(p, "speeds").hidden || event.target.closest('.rp-speeds, [data-rp="speed"]')) return;
+      openSpeeds(p, false);
+      p.swallow = true;
+    }, true);
     window.addEventListener("pagehide", onLeave);
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", onFullscreen);
@@ -766,8 +1057,15 @@
   window.AceIIIT.recordingPlayer = {
     mount: mount,
     unmount: unmount,
-    progress: progress,
-    /** True while this recording is on screen, so a page refresh can leave it alone. */
-    isShowing: function (id) { return Boolean(current && current.id === id && current.root.isConnected); }
+    lastUnfinished: lastUnfinished,
+    thumbHtml: thumbHtml,
+    seenText: seenText,
+    titleOf: titleOf,
+    /** With a player on screen: shows this class in it (a page refresh changes nothing) and says true. */
+    open: function (id) {
+      if (!current || !current.root.isConnected) return false;
+      if (current.id !== id) switchTo(current, id);
+      return true;
+    }
   };
 })();
