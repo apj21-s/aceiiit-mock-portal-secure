@@ -23272,3 +23272,45 @@ body:has(.rp) .support-chat-button { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .rp-controls { transition: none; }
 }
+
+/* Resources, Class recordings, without the course: the copy, and a class blackboard whose
+   solution is stopped by a padlock (mountCourseLocked draws the curve and moves the ball). */
+.course-locked { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: clamp(28px, 4vw, 64px); margin: 28px 0 16px; }
+.course-locked-copy { align-self: end; }
+.course-locked-copy h2 { max-width: 13em; margin: 0 0 14px; font: 800 clamp(1.6rem, 2.7vw, 2.3rem)/1.12 var(--font-display); letter-spacing: -0.02em; color: var(--ink); text-wrap: balance; }
+.course-locked :is(.course-locked-copy, .course-locked-help) p { max-width: 27rem; margin: 0; font: 500 1rem/1.55 var(--font-body); color: var(--ink-soft); }
+.course-locked-copy .button { margin-top: 22px; color: #14110f; }
+.course-locked-help { align-self: start; width: 100%; max-width: 27rem; margin-top: 30px; padding-top: 18px; border-top: 1px solid rgba(128, 118, 104, 0.32); }
+.course-locked-help h3 { margin: 0 0 4px; font: 700 0.94rem/1.4 var(--font-body); color: var(--ink); }
+.course-locked .course-locked-help p { font-size: 0.9rem; }
+.course-locked-help strong { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+
+.course-board { grid-area: 1 / 2 / span 2; align-self: center; margin: 0; padding: clamp(18px, 2.4vw, 30px); border: 1px solid #3b342d; border-radius: 12px; background: #211d1a; color: #efe6d6; }
+.course-board figcaption { font: 600 clamp(1rem, 1.3vw, 1.1rem)/1.4 var(--font-body); color: #efe6d6; text-wrap: balance; }
+.course-board svg { display: block; width: 100%; height: auto; margin-top: 12px; overflow: visible; }
+.course-chalk path { fill: none; stroke: #efe6d6; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; opacity: 0.82; }
+.course-chalk .is-faint { opacity: 0.4; }
+.course-hatch { fill: none; stroke: #efe6d6; stroke-width: 1.6; stroke-linecap: round; opacity: 0.22; }
+.course-board-labels text { text-anchor: end; fill: #cfc4b2; font: italic 400 19px Georgia, "Times New Roman", serif; }
+.course-level { fill: none; stroke: #efe6d6; stroke-width: 1.4; stroke-dasharray: 3 7; opacity: 0.4; }
+.course-curve { fill: none; stroke: #d7b34a; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.course-ball { fill: #d7b34a; }
+.course-lock { transition: transform 420ms var(--ease-out) 160ms, opacity 260ms ease 200ms; transform-box: fill-box; transform-origin: 50% 60%; }
+.course-lock-shake { transform-box: fill-box; transform-origin: 50% 0; }
+.course-lock-shackle { fill: none; stroke: #efe6d6; stroke-width: 6; stroke-linecap: round; transition: transform 200ms var(--ease-out); }
+.course-lock-body { fill: #d7b34a; }
+.course-lock-hole { fill: #211d1a; }
+.course-locked.is-stopped .course-lock-shake { animation: course-lock-stop 460ms ease-out; }
+.course-locked.is-open .course-lock-shackle { transform: translateY(-11px); }
+.course-locked.is-open .course-lock { transform: translateY(34px) rotate(14deg); opacity: 0; }
+@keyframes course-lock-stop { 20% { transform: rotate(-9deg); } 45% { transform: rotate(6deg); } 70% { transform: rotate(-3deg); } }
+
+@media (max-width: 860px) {
+  .course-locked { grid-template-columns: minmax(0, 1fr); margin-top: 20px; }
+  .course-board { grid-area: auto; order: 1; margin-top: 26px; }
+  .course-locked-help { order: 2; margin-top: 26px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .course-lock, .course-lock-shackle { transition: none; }
+  .course-locked.is-stopped .course-lock-shake { animation: none; }
+}

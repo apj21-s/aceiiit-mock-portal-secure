@@ -1,5 +1,5 @@
 // Browser checks for Resources → Class recordings, on the real server with a fake Google Drive:
-// - a student without the course sees one locked card and no names;
+// - a student without the course sees one locked page and no names;
 // - a course student browses, watches (play, seek, speed, fullscreen) with their name on the
 //   video, has no download, and can't open the video's address on its own;
 // - removing the watermark pauses and reports; a second device takes over; leaving stops it;
@@ -84,8 +84,20 @@ const VIDEO = "recordingVideo01";
     await outsider.goto(`${BASE}/#/resources/class`, { waitUntil: "networkidle2" });
     check(await until(outsider, () => /for Class \+ Notes students/.test(document.body.innerText)), "without the course: a locked card");
     check((await outsider.$eval("#class-recordings a.button", (a) => a.href)) === "https://www.aceiiit.in/ugee-course", "the card links to the course page");
+    const lockedScene = () => outsider.evaluate(() => ({ open: document.querySelector(".course-locked").classList.contains("is-open"), end: Math.round(document.querySelector(".course-curve").getBBox().width) }));
+    await until(outsider, () => { const c = document.querySelector(".course-curve"); return c && Math.round(c.getBBox().width) === 40; });
+    const stopped = await lockedScene();
     await shot(outsider, "locked-1366");
+    await outsider.hover("#class-recordings a.button");
+    await until(outsider, () => { const c = document.querySelector(".course-curve"); return c && c.getBBox().width > 319; });
+    const solved = await lockedScene();
+    await shot(outsider, "locked-open-1366");
+    await outsider.mouse.move(5, 5);
+    await until(outsider, () => document.querySelector(".course-locked:not(.is-open)"));
+    const again = await lockedScene();
+    check(!stopped.open && stopped.end === 40 && solved.open && solved.end === 320 && !again.open && again.end === 40, `the padlock stops the curve, opens on the course link and closes again (${stopped.end}, ${solved.end}, ${again.end})`);
     const cutOff = [];
+    const wide = [];
     for (const width of [320, 360, 390]) {
       await outsider.setViewport({ width, height: 800, isMobile: true, hasTouch: true });
       await outsider.reload({ waitUntil: "networkidle2" });
@@ -95,8 +107,11 @@ const VIDEO = "recordingVideo01";
         return Math.round(tab.right - document.querySelector(".section-sub-tabs").getBoundingClientRect().right);
       });
       if (over > 1) cutOff.push(`${width}: ${over}px`);
+      await until(outsider, () => document.querySelector(".course-locked"));
+      if (await outsider.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) wide.push(width);
     }
     check(!cutOff.length, `the open tab is fully visible on narrow phones (${cutOff.join(", ") || "320, 360, 390"})`);
+    check(!wide.length, `the locked page fits narrow phones (${wide.join(", ") || "320, 360, 390"})`);
     await outsider.setViewport({ width: 1366, height: 900 });
     await outsider.goto(`${BASE}/#/resources/class/watch/${VIDEO}`, { waitUntil: "networkidle2" });
     check(await until(outsider, () => /are for Class \+ Notes students/.test((document.querySelector(".rp-stage") || {}).innerText || "")), "a shared watch link doesn't play for them");

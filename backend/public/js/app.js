@@ -10973,11 +10973,105 @@
 
   // ---- Resources → Class recordings (Class + Notes students only) ------------------------------
   // Routes: #resources/class[/<folderId>] browses, #resources/class/watch/<fileId> plays. The
-  // server decides who gets in; anyone else sees one locked card and nothing about the contents.
+  // server decides who gets in; anyone else sees one locked page and nothing about the contents.
   var COURSE_PAGE_URL = "https://www.aceiiit.in/ugee-course";
 
   function courseCardHtml(title, text, actionHtml) {
     return '<div class="portal-empty-card"><h4 class="portal-empty-title">' + title + '</h4><p class="portal-empty-text">' + text + '</p>' + (actionHtml || '') + '</div>';
+  }
+
+  // The locked page. The board shows the sample problem from the course page: a ball dropped into
+  // a tunnel through the Earth. Its height is drawn against time until the padlock stops it at the
+  // centre; pointing at "See the course" (or tapping the board) opens the lock and draws the rest.
+  var courseLockedPlayed = false;
+
+  function courseLockedHtml(email) {
+    return '<section class="course-locked" aria-labelledby="course-locked-title">' +
+      '<div class="course-locked-copy">' +
+      '<h2 id="course-locked-title">Class recordings are for Class + Notes students</h2>' +
+      '<p>Watch every live class again, with the course notes.</p>' +
+      '<a class="button button-primary" href="' + COURSE_PAGE_URL + '" target="_blank" rel="noopener">See the course</a></div>' +
+      '<div class="course-locked-help"><h3>Already enrolled?</h3>' +
+      '<p>' + (email ? 'You\'re signed in as <strong>' + escapeHtml(email) + '</strong>. ' : '') +
+      'Sign in with the email you paid with. Access opens a few minutes after your payment is approved.</p></div>' +
+      '<figure class="course-board">' +
+      '<figcaption>A ball is dropped into a tunnel through the Earth. What does it do?</figcaption>' +
+      '<svg viewBox="0 0 640 310" aria-hidden="true" focusable="false">' +
+      '<defs><filter id="course-chalk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="2" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="1.8"/></filter></defs>' +
+      '<path class="course-hatch" d="M62 112l18-18M52 146l44-44M50 172l62-62M56 192l64-64M66 208l54-54M80 220l40-40M96 230l24-24"/>' +
+      '<g class="course-chalk" filter="url(#course-chalk)">' +
+      '<path d="M138 37.7A110 110 0 0 0 138 256.3M162 37.7A110 110 0 0 1 162 256.3"/>' +
+      '<path d="M138 37.7V256.3M162 37.7V256.3"/>' +
+      '<path d="M300 26V270M300 147H618M610 141l9 6-9 6M294 34l6-9 6 9"/>' +
+      '<path class="is-faint" d="M294 37h12M294 257h12"/>' +
+      '</g>' +
+      '<g class="course-board-labels"><text x="282" y="43">R</text><text x="282" y="263">\u2212R</text><text x="612" y="172">t</text></g>' +
+      '<path class="course-level" d=""/>' +
+      '<path class="course-curve" d=""/>' +
+      '<circle class="course-ball" cx="150" cy="37" r="9"/>' +
+      '<g class="course-lock"><g class="course-lock-shake">' +
+      '<path class="course-lock-shackle" d="M352 128v-14a16 16 0 0 1 32 0v14"/>' +
+      '<rect class="course-lock-body" x="340" y="125" width="56" height="44" rx="7"/>' +
+      '<path class="course-lock-hole" d="M368 138a5 5 0 0 1 2.6 9.3l1.4 7.7h-8l1.4-7.7A5 5 0 0 1 368 138z"/>' +
+      '</g></g>' +
+      '</svg></figure></section>';
+  }
+
+  function mountCourseLocked(root) {
+    root.innerHTML = courseLockedHtml((auth.getCurrentUser() || {}).email);
+    var scene = root.querySelector(".course-locked");
+    var curve = scene.querySelector(".course-curve");
+    var level = scene.querySelector(".course-level");
+    var ball = scene.querySelector(".course-ball");
+    var link = scene.querySelector("a.button");
+    var LOCKED = Math.PI / 2, SOLVED = 4 * Math.PI, SPEED = Math.PI / 1300; // radians per ms
+    var still = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    var phase = still || courseLockedPlayed ? LOCKED : 0;
+    var target = LOCKED, last = 0, frame = 0;
+    var heightAt = function (angle) { return 147 - 110 * Math.cos(angle); };
+    var timeAt = function (angle) { return 300 + angle * 80 / Math.PI; };
+
+    function draw() {
+      var d = "M300 37";
+      for (var a = 0.1; a < phase; a += 0.1) d += "L" + timeAt(a).toFixed(1) + " " + heightAt(a).toFixed(1);
+      var y = heightAt(phase).toFixed(1), x = timeAt(phase).toFixed(1);
+      curve.setAttribute("d", d + "L" + x + " " + y);
+      level.setAttribute("d", "M164 " + y + "H" + x);
+      ball.setAttribute("cy", y);
+    }
+
+    function step(now) {
+      frame = 0;
+      if (!scene.isConnected) return;
+      var elapsed = last ? Math.min(now - last, 50) : 0;
+      last = now;
+      if (phase < target) phase = Math.min(target, phase + elapsed * SPEED);
+      else phase = Math.max(target, phase - elapsed * SPEED * 6);
+      draw();
+      if (phase !== target) { frame = window.requestAnimationFrame(step); return; }
+      last = 0;
+      if (target === LOCKED) {
+        scene.classList.remove("is-open");
+        if (!courseLockedPlayed) scene.classList.add("is-stopped");
+        courseLockedPlayed = true;
+      }
+    }
+
+    function goTo(next) {
+      target = next;
+      if (next === SOLVED) scene.classList.add("is-open");
+      if (still) { phase = next; draw(); scene.classList.toggle("is-open", next === SOLVED); return; }
+      if (!frame) { last = 0; frame = window.requestAnimationFrame(step); }
+    }
+
+    function settle() { if (!link.matches(":hover") && document.activeElement !== link) goTo(LOCKED); }
+    draw();
+    link.addEventListener("mouseenter", function () { goTo(SOLVED); });
+    link.addEventListener("focus", function () { goTo(SOLVED); });
+    link.addEventListener("mouseleave", settle);
+    link.addEventListener("blur", settle);
+    scene.querySelector(".course-board").addEventListener("click", function () { goTo(target === LOCKED ? SOLVED : LOCKED); });
+    if (phase !== LOCKED) window.setTimeout(function () { if (target === LOCKED) goTo(LOCKED); }, 500);
   }
 
   function mountClassRecordings(root) {
@@ -11001,11 +11095,7 @@
     var show = function (course) {
       if (!alive()) return;
       if (!course.access) {
-        root.innerHTML = courseCardHtml(
-          "Class recordings are for Class + Notes students",
-          "Recordings of every live class and the course notes. Already enrolled? Sign in with the email you paid with. Access opens a few minutes after your payment is approved.",
-          '<a class="button button-primary" href="' + COURSE_PAGE_URL + '" target="_blank" rel="noopener">See the course</a>'
-        );
+        mountCourseLocked(root);
       } else if (!course.folderId) {
         root.innerHTML = courseCardHtml("No recordings yet", "Each class appears here after it's held, with its notes.");
       } else {
