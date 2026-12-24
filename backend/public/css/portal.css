@@ -364,11 +364,24 @@ body.is-syncing #app {
   padding: 28px;
 }
 
+/* The drawing (scripts/build-loader.js) is bigger than the clipboard: the extra room is for the
+   jump and the turning page. The margin takes back the empty space on top, so the clipboard keeps
+   its size and place. */
 .app-loading-screen__animation {
-  width: clamp(140px, 20vw, 260px);
+  --loader-size: clamp(140px, 20vw, 260px);
+  width: calc(var(--loader-size) * 1.3672);
   height: auto;
   aspect-ratio: 1 / 1;
   object-fit: contain;
+  margin-top: calc(var(--loader-size) * -0.293);
+}
+
+/* Reduced motion shows the round logo instead, which has no spare room (see loaderSrc). */
+@media (prefers-reduced-motion: reduce) {
+  .app-loading-screen__animation {
+    width: var(--loader-size);
+    margin-top: 0;
+  }
 }
 
 /* Dark theme: the loader has its own dark SVG (see loaderSrc in app.js), so no filter here;

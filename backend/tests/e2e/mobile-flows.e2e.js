@@ -1033,7 +1033,12 @@ async function flowLoader(browser) {
     if (!content) return null;
     const r = content.getBoundingClientRect();
     const vv = window.visualViewport;
+    const img = content.querySelector(".app-loading-screen__animation");
+    const text = content.querySelector(".app-loading-screen__text").getBoundingClientRect();
+    const pic = img.getBoundingClientRect();
     return {
+      // The clipboard is 512 of the drawing's 700 units, 150 from its top (scripts/build-loader.js).
+      picture: { loaded: img.complete && img.naturalWidth > 0, file: img.src.split("/").pop().split("?")[0], board: Math.round(pic.width * 512 / 700), gap: Math.round(text.top - (pic.top + pic.height * 662 / 700)) },
       dx: Math.round(r.left + r.width / 2 - (vv.offsetLeft + vv.width / 2)),
       dy: Math.round(r.top + r.height / 2 - (vv.offsetTop + vv.height / 2)),
       inside: r.left >= vv.offsetLeft - 1 && r.top >= vv.offsetTop - 1 && r.right <= vv.offsetLeft + vv.width + 1 && r.bottom <= vv.offsetTop + vv.height + 1,
@@ -1054,6 +1059,8 @@ async function flowLoader(browser) {
   };
   const plain = await showLoader("#/progress");
   check(plain && Math.abs(plain.dx) <= 4 && Math.abs(plain.dy) <= 4 && plain.inside, "loader: centred on screen at normal zoom", plain);
+  const pic = (plain && plain.picture) || {};
+  check(pic.loaded && Math.abs(pic.board - 140) <= 2 && pic.gap >= 8 && pic.gap <= 40, "loader: the clipboard is drawn at its usual size, just above its label", pic);
   await shot(page, "loader-390");
   await page.waitForFunction(() => !document.querySelector("[data-sync-overlay='true']"), { timeout: 8000 }).catch(() => null);
   await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.7 });
@@ -1062,6 +1069,11 @@ async function flowLoader(browser) {
   check(zoomed && zoomed.scale > 1.5 && Math.abs(zoomed.dx) <= 4 && Math.abs(zoomed.dy) <= 4 && zoomed.inside, "loader: still centred and fully visible when the page is zoomed in", zoomed);
   await shot(page, "loader-390-zoomed");
   await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await page.waitForFunction(() => !document.querySelector("[data-sync-overlay='true']"), { timeout: 8000 }).catch(() => null);
+  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+  const still = await showLoader("#/progress");
+  check(still && still.picture.loaded && still.picture.file === "favicon-round.svg" && Math.abs(still.dy) <= 4 && still.inside, "loader: reduced motion shows the still logo, centred", still);
+  await page.emulateMediaFeatures([]);
   page.interceptHook = null;
 }
 
