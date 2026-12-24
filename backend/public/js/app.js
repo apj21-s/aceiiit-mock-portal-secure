@@ -1748,8 +1748,31 @@
 
   function uiDialogCancelValue(kind) {
     if (kind === "confirm") return false;
-    if (kind === "prompt") return null;
+    if (kind === "prompt" || kind === "form") return null;
     return undefined;
+  }
+
+  // One labelled control of a form dialog: text (default), textarea, date or select.
+  function uiDialogFieldHtml(field, id) {
+    var value = field.value == null ? "" : String(field.value);
+    var attrs = ' class="ui-dialog-input" id="' + id + '" name="' + escapeAttribute(field.name) + '"' +
+      (field.hint ? ' aria-describedby="' + id + '-hint"' : '') +
+      (field.maxLength ? ' maxlength="' + Number(field.maxLength) + '"' : '');
+    var control;
+    if (field.type === "textarea") {
+      control = '<textarea' + attrs + ' rows="6">' + escapeHtml(value) + '</textarea>';
+    } else if (field.type === "select") {
+      control = '<select' + attrs + '>' + (field.options || []).map(function (option) {
+        return '<option value="' + escapeAttribute(option.value) + '"' + (String(option.value) === value ? ' selected' : '') + '>' + escapeHtml(option.label) + '</option>';
+      }).join("") + '</select>';
+    } else {
+      control = '<input' + attrs + ' type="' + (field.type === "date" ? "date" : "text") + '" value="' + escapeAttribute(value) + '" autocomplete="off" />';
+    }
+    return '<div class="ui-dialog-field">' +
+      '<label class="ui-dialog-label" for="' + id + '">' + escapeHtml(field.label) + '</label>' +
+      control +
+      (field.hint ? '<p class="ui-dialog-hint" id="' + id + '-hint">' + escapeHtml(field.hint) + '</p>' : '') +
+      '</div>';
   }
 
   function openUiDialog(kind, message, options) {
@@ -1818,6 +1841,10 @@
         ' />' +
         (options.requireText ? '<p class="ui-dialog-hint">Type <strong>' + escapeHtml(options.requireText) + '</strong> exactly to continue.</p>' : '') +
         '</div>';
+    } else if (kind === "form") {
+      inputHtml = (options.fields || []).map(function (field, index) {
+        return uiDialogFieldHtml(field, inputId + "-" + index);
+      }).join("") + '<p class="ui-dialog-error" role="alert" hidden></p>';
     }
 
     var overlay = document.createElement("div");
@@ -1825,9 +1852,9 @@
     overlay.setAttribute("data-ui-dialog", String(uiDialogState.seq));
     overlay.setAttribute("data-dialog-kind", kind);
     overlay.innerHTML =
-      '<div class="ui-dialog is-' + tone + (options.destructive ? ' is-destructive' : '') + '" role="alertdialog" aria-modal="true">' +
+      '<div class="ui-dialog is-' + tone + (options.destructive ? ' is-destructive' : '') + (kind === "form" ? ' is-form' : '') + '" role="' + (kind === "form" ? "dialog" : "alertdialog") + '" aria-modal="true">' +
       '<div class="ui-dialog-head">' +
-      '<span class="ui-dialog-icon">' + UI_DIALOG_ICONS[tone] + '</span>' +
+      (kind === "form" ? '' : '<span class="ui-dialog-icon">' + UI_DIALOG_ICONS[tone] + '</span>') +
       (title
         ? '<h2 class="ui-dialog-title" id="' + titleId + '">' + escapeHtml(title) + '</h2>'
         : '<div class="ui-dialog-title is-message" id="' + titleId + '">' + paragraphs.map(uiDialogParagraphHtml).join("") + '</div>') +
@@ -1850,8 +1877,38 @@
     var confirmButton = overlay.querySelector('[data-dialog-action="confirm"]');
     var cancelButton = overlay.querySelector('[data-dialog-action="cancel"]');
     var settled = false;
+    var saving = false;
     var pressStartedOnBackdrop = false;
     var releaseFocus = function () { };
+
+    function formValues() {
+      var values = {};
+      overlay.querySelectorAll(".ui-dialog-input").forEach(function (el) { values[el.name] = el.value; });
+      return values;
+    }
+
+    // A form saves while it is still open, so a failed save keeps what was typed.
+    function submitForm() {
+      if (saving || settled) return;
+      var errorEl = overlay.querySelector(".ui-dialog-error");
+      var setSaving = function (on) {
+        saving = on;
+        confirmButton.disabled = on;
+        cancelButton.disabled = on;
+        confirmButton.textContent = on ? "Saving..." : confirmLabel;
+      };
+      errorEl.hidden = true;
+      setSaving(true);
+      Promise.resolve().then(function () { return options.onSubmit(formValues()); }).then(function () {
+        saving = false;
+        finish(true);
+      }).catch(function (err) {
+        setSaving(false);
+        errorEl.textContent = (err && err.message) || "Couldn't save. Please try again.";
+        errorEl.hidden = false;
+        confirmButton.focus();
+      });
+    }
 
     function syncConfirmState() {
       if (input && options.requireText) {
@@ -1860,11 +1917,12 @@
     }
 
     function finish(accepted) {
-      if (settled) return;
+      if (settled || saving) return;
       settled = true;
       var value = uiDialogCancelValue(kind);
       if (kind === "confirm") value = !!accepted;
       else if (kind === "prompt" && accepted) value = input.value;
+      else if (kind === "form" && accepted) value = formValues();
       overlay.setAttribute("data-dialog-state", "closing");
       overlay.classList.add("is-closing");
       releaseFocus();
@@ -1878,14 +1936,21 @@
       showNextUiDialog();
     }
 
+    function accept() {
+      if (kind === "form") submitForm();
+      else finish(true);
+    }
+
     overlay.addEventListener("keydown", function (event) {
       if (settled) return;
       if (event.key === "Enter" && !event.isComposing && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
         var target = event.target;
-        // Enter on Cancel keeps meaning Cancel; anywhere else it is the primary action.
-        if (!(target && target.tagName === "BUTTON" && target !== confirmButton)) {
+        // Enter on Cancel keeps meaning Cancel, and in a multi-line box or a list it keeps its
+        // own meaning; anywhere else it is the primary action.
+        var keepsEnter = target && ((target.tagName === "BUTTON" && target !== confirmButton) || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
+        if (!keepsEnter) {
           event.preventDefault();
-          if (!confirmButton.disabled) finish(true);
+          if (!confirmButton.disabled) accept();
         }
       }
       // Keys typed in the dialog must not reach page shortcuts (exam navigation and the like).
@@ -1897,7 +1962,7 @@
       input.addEventListener("input", syncConfirmState);
     }
     confirmButton.addEventListener("click", function () {
-      if (!confirmButton.disabled) finish(true);
+      if (!confirmButton.disabled) accept();
     });
     if (cancelButton) {
       cancelButton.addEventListener("click", function () { finish(false); });
@@ -1907,7 +1972,8 @@
     });
     overlay.addEventListener("click", function (event) {
       // Only a press that started and ended on the backdrop (not a drag out of the text).
-      if (event.target === overlay && pressStartedOnBackdrop) finish(false);
+      // A form ignores it: one stray tap must not throw away a typed notice.
+      if (event.target === overlay && pressStartedOnBackdrop && kind !== "form") finish(false);
       pressStartedOnBackdrop = false;
     });
 
@@ -1918,7 +1984,7 @@
       initialFocusEl: input || confirmButton,
       onEscape: function () { finish(false); }
     });
-    if (input && input.type !== "password") {
+    if (input && input.type !== "password" && kind !== "form") {
       try { input.select(); } catch (_e) { }
     }
     overlay.setAttribute("data-dialog-state", "open");
@@ -1934,6 +2000,12 @@
 
   function uiPrompt(message, options) {
     return openUiDialog("prompt", message, options);
+  }
+
+  // options.fields: what to ask for (see uiDialogFieldHtml). options.onSubmit(values) saves; the
+  // dialog closes when it resolves and shows the error when it rejects.
+  function uiForm(message, options) {
+    return openUiDialog("form", message, options);
   }
 
   // Mobile browsers size fixed elements to the layout viewport. When the page is zoomed in or an
@@ -11454,6 +11526,62 @@
       '</div>';
   }
 
+  // The admin's Edit button for one dashboard setting; students get nothing.
+  function dashboardEditButtonHtml(user, setting, label) {
+    if (!user || user.role !== "admin") return "";
+    return '<button type="button" class="button button-secondary button-compact dashboard-edit-button js-dashboard-edit" data-setting="' + setting + '" aria-label="' + escapeAttribute("Edit " + label) + '">Edit</button>';
+  }
+
+  // Edits the notice, the exam date or the Next Up test from the dashboard. Each form sends
+  // only its own fields, so it can't overwrite the other settings.
+  function editDashboardSetting(user, setting) {
+    var config = store.getAppConfig();
+    var tests = store.getDashboardSnapshot(user.id).tests.filter(function (test) { return !test.isPractice; });
+    var pinned = tests.some(function (test) { return test.id === config.featuredTestId; }) ? config.featuredTestId : "";
+    var forms = {
+      notice: {
+        title: "Edit notice board",
+        fields: [
+          { name: "noticeTitle", label: "Title (optional)", value: config.noticeTitle, maxLength: 120 },
+          { name: "noticeBody", label: "Message", type: "textarea", value: config.noticeBody, maxLength: 2000, hint: "Every student sees this. Leave both boxes empty to show no notice." }
+        ],
+        toPayload: function (values) { return { noticeTitle: values.noticeTitle.trim(), noticeBody: values.noticeBody.trim() }; }
+      },
+      examDate: {
+        title: "Edit exam date",
+        fields: [
+          { name: "ugeeExamDate", label: "UGEE exam date", type: "date", value: toDateInputValue(config.ugeeExamDate), hint: "Sets the UGEE year shown to students. After this date it moves on to the next year." }
+        ],
+        toPayload: function (values) { return { ugeeExamDate: values.ugeeExamDate ? new Date(values.ugeeExamDate + "T00:00:00").toISOString() : null }; }
+      },
+      nextUp: {
+        title: "Edit Next Up test",
+        fields: [
+          {
+            name: "featuredTestId", label: "Test to show", type: "select", value: pinned,
+            options: [{ value: "", label: "Automatic (first live test)" }].concat(tests.map(function (test) { return { value: test.id, label: test.title }; })),
+            hint: "Students who are in the middle of a mock see that mock instead."
+          }
+        ],
+        toPayload: function (values) { return { featuredTestId: values.featuredTestId || null }; }
+      }
+    };
+    var form = forms[setting];
+    if (!form) return;
+    uiForm("", {
+      title: form.title,
+      confirmLabel: "Save",
+      fields: form.fields,
+      onSubmit: function (values) { return store.updateAppConfig(form.toPayload(values)); }
+    }).then(function (saved) {
+      if (!saved) return;
+      renderDashboard(user);
+      // The page was redrawn, so put the focus back on the button that opened the form.
+      var opener = Array.prototype.find.call(document.querySelectorAll('.js-dashboard-edit[data-setting="' + setting + '"]'), function (el) { return el.offsetParent; });
+      if (opener) opener.focus({ preventScroll: true });
+    });
+  }
+
   function renderDashboard(user) {
     if (!runtime.googleCalendarState.fetched && user) {
       runtime.googleCalendarState.fetched = true;
@@ -11576,7 +11704,10 @@
         '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#f3e7d7" fill-rule="evenodd" d="M 13 28 13 46 14 47 14 48 17 51 54 51 54 28 Z M 43 46 44 45 51 45 52 46 52 47 51 48 44 48 43 47 Z M 23 46 24 45 31 45 32 46 32 47 31 48 24 48 23 47 Z M 36 43 37 42 40 42 41 43 41 46 40 47 37 47 36 46 Z M 16 43 17 42 20 42 21 43 21 46 20 47 17 47 16 46 Z M 43 42 44 41 51 41 52 42 52 43 51 44 44 44 43 43 Z M 23 42 24 41 31 41 32 42 32 43 31 44 24 44 23 43 Z M 43 36 44 35 51 35 52 36 52 37 51 38 44 38 43 37 Z M 23 36 24 35 31 35 32 36 32 37 31 38 24 38 23 37 Z M 36 33 37 32 40 32 41 33 41 36 40 37 37 37 36 36 Z M 16 33 17 32 20 32 21 33 21 36 20 37 17 37 16 36 Z M 43 32 44 31 51 31 52 32 52 33 51 34 44 34 43 33 Z M 23 32 24 31 31 31 32 32 32 33 31 34 24 34 23 33 Z"/><path fill="#929292" fill-rule="evenodd" d="M 62 21 60 21 59 20 55 20 55 23 59 23 60 24 60 55 59 56 25 56 26 57 27 57 28 58 29 58 30 59 31 59 32 60 32 59 33 58 34 58 35 59 35 61 38 61 39 62 47 62 48 63 60 63 61 62 62 62 62 61 63 60 63 24 62 23 Z M 12 20 8 20 7 21 5 21 5 28 6 29 6 32 7 33 7 34 7 24 8 23 12 23 Z"/><path fill="#68c06b" fill-rule="evenodd" d="M 38 18 37 17 36 18 36 19 38 19 Z M 13 12 13 14 14 15 14 17 15 18 15 19 16 20 16 21 18 23 18 15 19 14 24 14 25 16 24 17 21 17 21 18 24 18 25 19 25 20 24 21 21 21 21 22 24 22 25 23 25 24 24 25 21 25 22 25 23 26 25 26 26 27 54 27 54 12 Z M 42 14 43 14 45 16 45 17 46 17 46 16 48 14 49 14 50 15 50 24 49 25 48 25 47 24 47 23 46 24 45 24 44 23 44 24 43 25 42 25 41 24 41 15 Z M 35 14 39 14 41 16 41 24 40 25 39 25 38 24 38 22 36 22 36 24 35 25 34 25 33 24 33 16 Z M 26 14 28 14 29 15 29 16 29 15 30 14 32 14 33 15 33 16 32 17 32 18 31 19 31 20 32 21 32 22 33 23 33 24 32 25 30 25 29 24 29 23 29 24 28 25 26 25 25 24 25 23 26 22 26 21 27 20 27 19 26 18 26 17 25 16 25 15 Z"/><path fill="#94eafc" fill-rule="evenodd" d="M 59 25 58 24 55 24 55 51 54 52 19 52 21 54 22 54 23 55 58 55 59 54 Z M 9 24 8 25 8 38 9 39 9 40 11 42 11 43 12 44 12 24 Z"/><path fill="#686868" fill-rule="evenodd" d="M 4 28 4 60 7 63 39 63 36 63 35 62 33 62 32 61 30 61 29 60 28 60 27 59 26 59 24 57 23 57 22 56 8 56 7 55 7 38 6 37 6 35 5 34 5 32 4 31 Z"/><path fill="#606060" fill-rule="evenodd" d="M 44 46 44 47 51 47 51 46 Z M 24 46 24 47 31 47 31 46 Z M 44 42 44 43 51 43 51 42 Z M 24 42 24 43 31 43 31 42 Z M 44 36 44 37 51 37 51 36 Z M 24 36 24 37 31 37 31 36 Z M 44 32 44 33 51 33 51 32 Z M 24 32 24 33 31 33 31 32 Z"/><path fill="#494949" fill-rule="evenodd" d="M 23 71 44 71 39 66 39 65 38 64 29 64 29 65 Z"/><path fill="#5ed2f2" fill-rule="evenodd" d="M 8 40 8 54 9 55 21 55 20 55 17 52 13 52 12 51 12 46 10 44 10 43 8 41 Z"/><path fill="#fe8d3c" fill-rule="evenodd" d="M 37 43 37 46 40 46 40 43 Z M 17 43 17 46 20 46 20 43 Z M 37 33 37 36 40 36 40 33 Z M 17 33 17 36 20 36 20 33 Z"/><path fill="#57b15e" fill-rule="evenodd" d="M 13 15 13 27 25 27 23 27 22 26 21 26 20 25 19 25 15 21 15 20 14 19 14 18 13 17 Z"/><path fill="#ced9c4" fill-rule="evenodd" d="M 13 47 13 51 16 51 13 48 Z"/><path fill="#2e2e2e" fill-rule="evenodd" d="M 33 59 33 60 34 60 34 59 Z"/></g></svg></span>' +
         '<span class="next-up-eyebrow">NEXT UP</span>' +
         '</div>' +
+        '<div class="next-up-meta-side">' +
         '<span class="next-up-type">' + escapeHtml(nextUpTest.isFree ? "FREE MOCK" : "PAID MOCK") + '</span>' +
+        dashboardEditButtonHtml(user, "nextUp", "Next Up test") +
+        '</div>' +
         '</div>' +
         '<div class="next-up-body">' +
         '<div class="next-up-info">' +
@@ -11937,6 +12068,7 @@
       return '<div class="rail-header">' +
         '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 10 75 10 76 19 76 11 76 Z M 62 71 63 71 64 72 64 74 64 72 63 71 Z M 9 63 9 64 8 65 9 64 Z M 22 36 21 37 21 38 20 39 18 39 19 40 19 42 20 43 21 42 20 43 19 42 19 41 22 38 23 38 23 37 Z M 42 30 41 29 40 29 39 28 34 28 33 27 31 27 30 26 30 25 30 26 31 27 29 29 28 29 27 28 26 28 26 29 25 30 26 31 25 32 23 32 21 34 24 34 25 35 26 35 25 34 25 33 26 32 27 32 28 33 29 33 30 34 29 35 30 36 30 40 32 38 32 37 33 36 38 36 39 35 41 35 41 34 42 33 Z M 37 33 38 34 36 36 35 36 34 35 36 33 Z M 38 30 39 29 40 30 39 31 Z M 26 31 28 29 29 29 30 30 30 31 29 32 27 32 Z M 33 30 33 29 34 28 38 28 39 29 37 31 36 31 35 30 34 31 Z M 29 29 30 28 31 29 30 30 Z"/><path fill="#125fa4" fill-rule="evenodd" d="M 25 65 26 65 27 66 32 66 31 66 30 65 28 65 27 66 26 65 Z M 19 47 14 52 14 53 13 54 14 54 15 53 16 53 17 54 16 55 16 57 15 58 15 59 14 60 14 61 12 63 11 62 11 60 12 59 11 59 11 64 10 65 10 71 11 72 11 74 25 74 25 73 23 73 22 72 21 72 18 69 18 68 16 66 17 65 18 65 19 64 20 65 19 64 19 63 18 62 18 61 19 60 23 64 23 62 21 60 21 59 20 58 20 57 19 58 18 57 18 50 19 49 Z M 13 65 14 66 14 67 13 68 14 69 14 70 12 72 11 71 11 70 10 69 10 68 Z"/><path fill="#b4783e" fill-rule="evenodd" d="M 38 74 55 74 56 73 63 73 47 73 46 74 Z M 64 69 55 69 54 70 36 70 36 71 41 71 42 70 64 70 Z M 6 59 5 60 5 67 6 68 6 72 7 73 7 75 8 75 8 73 7 72 7 66 6 65 Z M 40 58 40 59 41 60 40 59 Z M 49 31 49 32 51 34 52 34 51 34 49 32 Z M 60 19 64 23 64 30 59 35 54 35 59 35 60 34 61 34 62 33 62 32 64 30 64 23 Z M 58 18 54 18 53 19 52 19 49 22 49 24 48 25 48 29 48 25 49 24 49 22 51 20 52 20 54 18 Z"/><path fill="#0082c9" fill-rule="evenodd" d="M 18 66 19 67 19 68 22 71 23 71 24 72 25 72 26 73 26 74 28 74 28 73 29 72 29 70 28 69 26 69 25 68 24 68 23 67 22 67 21 66 Z M 20 49 19 50 20 51 19 52 19 55 20 55 22 57 22 59 24 61 25 61 27 63 29 63 30 64 32 64 33 65 33 66 32 67 34 67 35 66 36 66 37 65 37 62 34 62 33 61 30 61 29 60 26 60 25 59 24 59 21 56 21 55 20 54 21 53 22 53 25 56 26 56 27 57 28 57 28 56 26 54 25 54 Z"/><path fill="#d3a274" fill-rule="evenodd" d="M 43 64 41 64 40 63 40 66 39 67 41 67 43 65 Z M 41 38 40 37 39 37 38 38 34 38 33 39 33 40 31 42 24 42 23 41 23 43 22 44 22 45 21 46 22 47 22 48 23 48 22 47 22 44 23 43 24 43 25 44 25 46 28 49 31 49 30 48 30 47 31 46 31 45 32 44 33 45 33 46 34 47 34 48 35 48 36 47 37 47 38 46 39 46 40 47 41 47 39 45 39 43 40 42 40 41 41 40 Z M 37 39 39 41 39 43 38 44 36 44 35 43 35 41 Z"/><path fill="#65523f" fill-rule="evenodd" d="M 38 76 39 75 44 75 39 75 Z M 51 68 52 68 53 69 52 68 Z M 62 64 61 65 61 66 61 65 Z M 5 59 4 60 4 62 3 63 4 62 4 60 Z M 39 56 39 57 40 57 40 56 Z M 27 40 26 41 25 41 26 41 Z M 59 33 59 34 60 35 59 34 Z M 48 24 49 25 50 24 49 25 Z M 57 22 57 24 56 25 56 26 56 25 57 24 Z M 50 20 51 21 50 22 51 22 51 21 Z M 61 19 63 21 64 20 63 19 62 20 Z M 62 20 63 19 64 20 63 21 Z"/><path fill="#513928" fill-rule="evenodd" d="M 9 75 7 77 8 77 8 76 Z M 61 74 60 74 59 75 60 75 Z M 36 72 37 72 38 73 40 73 39 73 38 72 Z M 65 69 65 70 66 71 65 70 Z M 53 68 52 69 43 69 52 69 Z M 39 68 38 67 38 68 37 69 36 69 35 70 34 69 35 70 36 69 38 69 Z M 7 62 7 63 8 63 Z M 41 59 40 60 41 61 40 60 Z M 29 39 28 40 29 40 Z M 57 16 56 17 55 17 57 17 Z"/><path fill="#242726" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 26 28 27 28 28 29 27 28 27 Z"/><path fill="#1e1915" fill-rule="evenodd" d="M 56 71 55 71 54 72 51 72 55 72 Z M 40 61 41 62 42 62 41 62 Z M 22 39 21 40 22 40 Z M 51 32 52 33 53 33 52 33 Z M 25 29 22 32 21 32 22 32 Z M 23 27 22 26 21 27 22 26 Z"/><path fill="#d6d6d1" fill-rule="evenodd" d="M 51 29 51 30 52 31 54 31 53 30 53 29 Z M 61 23 59 21 58 21 57 20 56 20 55 21 54 21 53 22 52 22 51 23 51 27 51 25 55 21 56 21 57 20 58 21 58 22 60 24 61 24 Z"/><path fill="#b5b5b4" fill-rule="evenodd" d="M 66 72 65 73 65 74 65 73 Z M 58 25 58 26 59 25 60 25 61 26 60 27 61 26 60 25 Z"/><path fill="#080808" fill-rule="evenodd" d="M 47 31 48 32 48 33 48 32 Z M 20 28 20 29 19 30 19 31 20 31 19 30 20 29 Z"/><path fill="#0e1518" fill-rule="evenodd" d="M 22 65 23 66 23 65 Z M 29 57 28 58 29 59 Z M 14 55 13 56 14 57 13 58 14 57 13 56 Z M 28 53 28 54 29 54 Z M 35 27 36 27 37 26 36 27 35 26 Z"/><path fill="#164568" fill-rule="evenodd" d="M 24 63 24 65 25 64 26 64 27 65 26 66 27 65 26 64 26 63 Z M 19 61 19 62 20 62 22 64 Z M 15 54 15 55 13 57 14 58 12 60 13 61 13 60 14 59 14 58 15 57 14 56 15 55 Z M 13 57 14 56 15 57 14 58 Z"/><path fill="#868684" fill-rule="evenodd" d="M 31 69 33 69 34 70 33 69 Z M 52 66 51 67 52 67 Z M 59 27 59 28 57 30 59 28 Z"/><path fill="#010101" fill-rule="evenodd" d="M 21 33 20 33 20 34 Z M 23 28 22 29 22 30 23 29 Z"/><path fill="#846d56" fill-rule="evenodd" d="M 50 67 49 68 48 68 50 68 Z M 44 67 44 68 46 68 45 68 Z"/><path fill="#cf9f72" fill-rule="evenodd" d="M 23 49 24 50 25 50 26 51 24 49 Z M 22 43 23 44 23 47 23 45 24 44 23 44 Z M 26 36 28 38 27 39 28 38 28 37 27 37 Z"/><path fill="#0b5f9e" fill-rule="evenodd" d="M 11 69 12 69 13 70 12 71 13 70 12 69 Z M 22 54 24 56 23 57 24 56 Z"/><path fill="#0772b6" fill-rule="evenodd" d="M 19 57 20 56 21 57 21 58 21 57 22 56 21 57 20 56 19 56 Z"/></g></svg></span>' +
         '<p class="section-label"' + (labelId ? ' id="' + labelId + '"' : '') + '>NOTICE BOARD</p>' +
+        dashboardEditButtonHtml(user, "notice", "notice board") +
         '</div>';
     };
     var hasNotice = !!(appConfig && (appConfig.noticeTitle || appConfig.noticeBody));
@@ -12015,6 +12147,9 @@
       '<p class="section-label">EXAM CALENDAR</p>' +
       renderGoogleCalendarControl() +
       '</div>' +
+      (user.role === "admin"
+        ? '<div class="rail-exam-date"><span>Exam date: <strong>' + escapeHtml(examDateValue ? formatDateOnly(appConfig.ugeeExamDate) : "not set") + '</strong></span>' + dashboardEditButtonHtml(user, "examDate", "exam date") + '</div>'
+        : '') +
       calendarHtml +
       '</div>' +
       '</aside>' +
@@ -12217,6 +12352,9 @@
       navigate("instructions/" + testId);
     }
 
+    app.querySelectorAll(".js-dashboard-edit").forEach(function (button) {
+      button.addEventListener("click", function () { editDashboardSetting(user, button.dataset.setting); });
+    });
     app.querySelectorAll(".js-plan-test").forEach(function (button) {
       button.addEventListener("click", function () {
         openPlannerModal(runtime.dashboardReminderDate || toDateInputValue(new Date()), button.dataset.id);
@@ -18720,7 +18858,6 @@
       var questions = store.getQuestions();
       var tests = store.getTests();
       var adminSnapshot = store.getAdminSnapshot();
-      var appConfig = (adminSnapshot && adminSnapshot.appConfig) || (store.getAppConfig ? store.getAppConfig() : { ugeeExamDate: null, featuredTestId: "", noticeTitle: "", noticeBody: "" });
       var editingTest = runtime.adminEditingTestId ? store.getTestById(runtime.adminEditingTestId) : null;
       var editingQuestion = runtime.adminEditingQuestionId
         ? questions.find(function (question) { return question.id === runtime.adminEditingQuestionId; }) || null
@@ -19623,31 +19760,6 @@
       document.getElementById("back-dashboard").addEventListener("click", function () {
         navigate("dashboard");
       });
-      var appConfigForm = document.getElementById("app-config-form");
-      if (appConfigForm) {
-        appConfigForm.addEventListener("submit", async function (event) {
-          event.preventDefault();
-          var form = new FormData(appConfigForm);
-          var rawDate = String(form.get("ugeeExamDate") || "").trim();
-          var featuredTestId = String(form.get("featuredTestId") || "").trim();
-          var noticeTitle = String(form.get("noticeTitle") || "").trim();
-          var noticeBody = String(form.get("noticeBody") || "").trim();
-          showOverlayLoader("Saving platform notice.");
-          try {
-            await store.updateAppConfig({
-              ugeeExamDate: rawDate ? new Date(rawDate + "T00:00:00").toISOString() : null,
-              featuredTestId: featuredTestId || null,
-              noticeTitle: noticeTitle,
-              noticeBody: noticeBody,
-            });
-            await store.refreshFromRemote();
-            rerenderAdminPreserveScroll(user, selectedTestId);
-          } finally {
-            hideOverlayLoader();
-          }
-        });
-      }
-
       var openUsersButton = document.getElementById("open-users");
       if (openUsersButton) {
         openUsersButton.addEventListener("click", function () {

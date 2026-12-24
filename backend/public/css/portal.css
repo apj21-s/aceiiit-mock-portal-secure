@@ -1652,6 +1652,12 @@ body[data-theme="dark"] {
   border-radius: 4px;
 }
 
+.next-up-meta-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .next-up-body {
   display: flex;
   align-items: center;
@@ -1774,6 +1780,20 @@ body[data-theme="dark"] {
 
 .rail-header-calendar .section-label {
   margin-left: 8px;
+}
+
+/* Admin only: Edit buttons for the settings shown on the dashboard. */
+.rail-header .dashboard-edit-button,
+.rail-exam-date .dashboard-edit-button {
+  margin-left: auto;
+}
+
+.rail-exam-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 0.9rem;
 }
 
 /* The Notice Board copy shown after Next Up when the columns stack (see the ≤992px rules). */
@@ -19423,6 +19443,24 @@ body:has(.ui-dialog-overlay) {
   font-size: 0.85rem;
 }
 
+/* Form dialogs have no icon, so the fields line up with the title. */
+.ui-dialog.is-form .ui-dialog-body {
+  padding-left: 24px;
+}
+
+.ui-dialog.is-form textarea.ui-dialog-input {
+  min-height: 132px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.ui-dialog-error {
+  margin: 14px 0 0;
+  color: var(--red);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .ui-dialog-actions {
   flex: 0 0 auto;
   display: flex;
@@ -19506,7 +19544,8 @@ body[data-theme="dark"] .ui-dialog-button-danger {
     padding: 26px 20px 0;
   }
 
-  .ui-dialog-body {
+  .ui-dialog-body,
+  .ui-dialog.is-form .ui-dialog-body {
     padding: 10px 20px 0;
   }
 
