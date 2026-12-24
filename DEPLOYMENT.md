@@ -277,7 +277,9 @@ Good to know:
 - They only hold while the account stays on Workers Free, and nothing else is stored on R2 in it.
 - As an alarm, set a budget alert of $1: Cloudflare dashboard, Manage Account > Billing > Billable
   Usage > Create budget alert. It sends an email and stops nothing.
-- A video deleted from the folder stops playing at the next sync; its copy goes a day later.
+- A video deleted from the folder stops playing at the next sync; its copy goes a day later, or as
+  soon as another video needs the room. A replaced video plays its old version until the new one is
+  copied; only when there is no room for both does the old one go first.
 - If Studio says a copy failed, check that Cloudflare's bot protection isn't blocking the portal
   (`class.aceiiit.in/copy/*`) or the Worker (`mock.aceiiit.in/api/internal/video/*`).
 
