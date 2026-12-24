@@ -267,7 +267,7 @@ Switching off: remove `VIDEO_WORKER_URL` and `VIDEO_WORKER_SECRET`. Videos play 
 
 Good to know:
 
-- Upload H.264 MP4 files of up to about 500 MB, so 18 to 20 classes fit. A file needs regular
+- Upload H.264 MP4 files of up to 465 MB, so 20 classes fit. A file needs regular
   keyframes, or students can't skip around in it. Ubuntu's screen recorder writes only one.
 - R2 has no spending limit of its own, so these keep it free. Storage: when 9.5 GB is reached the
   video says "No space left" in Studio. The portal checks this (`VIDEO_STORAGE_GB`) and the Worker
