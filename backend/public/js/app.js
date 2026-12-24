@@ -10973,11 +10973,212 @@
 
   // ---- Resources → Class recordings (Class + Notes students only) ------------------------------
   // Routes: #resources/class[/<folderId>] browses, #resources/class/watch/<fileId> plays. The
-  // server decides who gets in; anyone else sees one locked card and nothing about the contents.
+  // server decides who gets in; anyone else sees one locked page and nothing about the contents.
   var COURSE_PAGE_URL = "https://www.aceiiit.in/ugee-course";
 
   function courseCardHtml(title, text, actionHtml) {
     return '<div class="portal-empty-card"><h4 class="portal-empty-title">' + title + '</h4><p class="portal-empty-text">' + text + '</p>' + (actionHtml || '') + '</div>';
+  }
+
+  // The locked page. The board shows the sample problem from the course page: a ball dropped into
+  // a tunnel through the Earth. Its height is drawn against time until the padlock stops it at the
+  // centre; pointing at "See the course" (or tapping the board) wipes the lock off with the duster
+  // and draws the rest.
+  var courseLockedPlayed = false;
+  // The duster's strokes over the padlock, back and forth from the top.
+  var COURSE_WIPE_PATH = "M352 62H456L340 100H470L338 140H470L338 182H470";
+
+  function courseHeightAt(angle) { return 147 - 110 * Math.cos(angle); }
+  function courseTimeAt(angle) { return 300 + angle * 80 / Math.PI; }
+
+  function courseCurvePath() {
+    var d = "M300 37";
+    for (var i = 1; i <= 120; i += 1) {
+      var angle = i * Math.PI / 30;
+      d += "L" + courseTimeAt(angle).toFixed(1) + " " + courseHeightAt(angle).toFixed(1);
+    }
+    return d;
+  }
+
+  function courseLockedHtml(email) {
+    return '<section class="course-locked" aria-labelledby="course-locked-title">' +
+      '<div class="course-locked-copy">' +
+      '<h2 id="course-locked-title">Class recordings are for Class + Notes students</h2>' +
+      '<p>Watch every live class again, with the course notes.</p>' +
+      '<a class="button button-primary" href="' + COURSE_PAGE_URL + '" target="_blank" rel="noopener">See the course</a></div>' +
+      '<div class="course-locked-help"><h3>Already enrolled?</h3>' +
+      '<p>' + (email ? 'You\'re signed in as <strong>' + escapeHtml(email) + '</strong>. ' : '') +
+      'Sign in with the email you paid with. Access opens a few minutes after your payment is approved.</p></div>' +
+      '<figure class="course-board"><div class="course-slate">' +
+      '<figcaption>A ball is dropped into a tunnel through the Earth. What does it do?</figcaption>' +
+      '<svg viewBox="0 14 640 270" aria-hidden="true" focusable="false">' +
+      '<defs><filter id="course-chalk" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="5" xChannelSelector="R" yChannelSelector="G"/></filter></defs>' +
+      '<g class="course-chalk" filter="url(#course-chalk)">' +
+      '<path class="is-faint" d="M62 112l18-18M52 146l44-44M50 172l62-62M56 192l64-64M66 208l54-54M80 220l40-40M96 230l24-24"/>' +
+      '<path d="M138 37.7A110 110 0 0 0 138 256.3M162 37.7A110 110 0 0 1 162 256.3"/>' +
+      '<path d="M138 37.7V256.3M162 37.7V256.3"/>' +
+      '<path d="M300 26V270M300 147H618M609 140l10 7-10 7M293 35l7-10 7 10M294 37h12M294 257h12"/>' +
+      '</g>' +
+      '<g class="course-board-labels"><text x="284" y="45">R</text><text x="284" y="265">\u2212R</text><text x="616" y="176">t</text></g></svg>' +
+      // Drawn once, finished; from then on only the layers move, so nothing is repainted per frame.
+      '<div class="course-layer course-reveal">' +
+      '<svg class="course-level" viewBox="0 14 640 270" aria-hidden="true" focusable="false"><path d="M164 147H640"/></svg>' +
+      '<svg class="course-curve" viewBox="0 14 640 270" aria-hidden="true" focusable="false"><path d="' + courseCurvePath() + '"/></svg>' +
+      '</div>' +
+      '<svg class="course-layer course-tip" viewBox="0 14 640 270" aria-hidden="true" focusable="false"><circle cx="300" cy="147" r="2.3"/></svg>' +
+      '<svg class="course-layer course-ball" viewBox="0 14 640 270" aria-hidden="true" focusable="false"><circle cx="150" cy="147" r="9"/></svg>' +
+      '<svg class="course-layer course-hint" viewBox="0 14 640 270" aria-hidden="true" focusable="false"><path d="M500 219c-14 1-26-5-33-17M466 214l0-13 12 5"/><text x="507" y="226">Tap to wipe</text><text x="507" y="250">it off</text></svg>' +
+      '<svg class="course-layer is-smear" viewBox="0 14 640 270" aria-hidden="true" focusable="false"><path d="' + COURSE_WIPE_PATH + '"/></svg>' +
+      '<svg class="course-layer is-lock" viewBox="0 14 640 270" aria-hidden="true" focusable="false">' +
+      '<defs><mask id="course-wipe-mask" maskUnits="userSpaceOnUse" x="320" y="30" width="170" height="190"><rect x="320" y="30" width="170" height="190" fill="#fff"/><path class="course-wipe" stroke="#000" d="' + COURSE_WIPE_PATH + '"/></mask></defs>' +
+      '<g class="course-lock" mask="url(#course-wipe-mask)">' +
+      '<rect class="course-lock-gap" x="341" y="105" width="117" height="92" rx="14"/>' +
+      '<g class="course-lock-lines">' +
+      '<path class="is-shade" d="M356 122l-10 12M376 122l-30 36M396 122l-50 60M416 122l-52 64M436 122l-52 64M448 132l-44 54M448 156l-24 30"/>' +
+      '<path class="is-shackle" d="M366 112q-1.5-14 .5-28c1-17 13-29.5 29-29s28 13 28.5 30q-1 14 .5 27M379 112q1-14-.5-27c.5-10 7-17 17-17s15.5 8 15.5 17.5q-.5 13 .5 26.5"/>' +
+      '<path class="is-body" d="M355 113.5q21-2 42-.5t41-.8q13.5 1 14 14.8-1.5 26 .3 51.5-.8 14-14.3 14.5-21 1.5-42 .3t-42 .5q-13-.8-14-14.5 1.5-26-.2-51.8.7-13.5 15.2-14z"/>' +
+      '</g>' +
+      '<text class="course-lock-word" x="350" y="163" textLength="92" lengthAdjust="spacingAndGlyphs">Ace<tspan>IIIT</tspan></text>' +
+      '<g class="course-lock-arrow">' + ACEIIIT_ARROW_SVG.replace('class="logo-arrow"', 'x="440" y="84" width="28" height="35"') + '</g>' +
+      '</g></svg>' +
+      '</div><div class="course-ledge"><button type="button" class="is-duster" aria-label="Wipe the lock off the board" aria-pressed="false"></button><i class="is-chalk"></i><i class="is-chalk is-yellow"></i></div></figure></section>';
+  }
+
+  function mountCourseLocked(root) {
+    root.innerHTML = courseLockedHtml((auth.getCurrentUser() || {}).email);
+    var scene = root.querySelector(".course-locked");
+    var reveal = scene.querySelector(".course-reveal");
+    var curve = scene.querySelector(".course-curve");
+    var level = scene.querySelector(".course-level");
+    var tip = scene.querySelector(".course-tip");
+    var ball = scene.querySelector(".course-ball");
+    var link = scene.querySelector("a.button");
+    var LOCKED = Math.PI / 2, SOLVED = 4 * Math.PI, SPEED = Math.PI / 1300; // radians per ms
+    var still = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    var phase = still || courseLockedPlayed ? LOCKED : 0;
+    var target = LOCKED, last = 0, frame = 0;
+    var wipe = scene.querySelector(".course-wipe");
+    var duster = scene.querySelector(".is-duster");
+    var LIFT = 260, WIPE = 900, wiped = 0; // ms: the duster reaches the lock, then scrubs it off
+    var wipeLength = wipe.getTotalLength();
+    var wipeHome = null; // where the duster rests, measured once per wipe
+
+    // Every layer is 640 by 270 units, so a percentage of its own size places it at any width.
+    function at(x, y) {
+      return "translate(" + (x / 6.4).toFixed(3) + "%," + (y / 2.7).toFixed(3) + "%)";
+    }
+
+    // Where each layer sits when the ball has swung through this angle.
+    var layers = [
+      [reveal, function (x) { return at(x - 640, 0); }], // its right edge uncovers the curve...
+      [curve, function (x) { return at(640 - x, 0); }], // ...while what's inside stays put
+      [level, function (x, y) { return at(640 - x, y); }],
+      [tip, function (x, y) { return at(x - 300, y); }],
+      [ball, function (x, y) { return at(0, y); }]
+    ];
+
+    function draw() {
+      layers.forEach(function (layer) {
+        layer[0].style.transform = layer[1](courseTimeAt(phase), courseHeightAt(phase) - 147);
+      });
+    }
+
+    // The swing runs as browser animations, not frame by frame here, so it stays smooth even
+    // while other scripts on the page are busy.
+    var swing = null;
+
+    function stopSwing() {
+      if (!swing) return;
+      phase = swing.from + (swing.to - swing.from) * Math.min(1, (Number(swing.parts[0].currentTime) || 0) / swing.duration);
+      draw();
+      swing.parts.forEach(function (part) { part.onfinish = null; part.cancel(); });
+      swing = null;
+    }
+
+    function swingTo(to) {
+      stopSwing();
+      if (phase === to) { arrive(); return; }
+      var from = phase, steps = Math.max(2, Math.ceil(Math.abs(to - from) / 0.1)), angles = [];
+      for (var i = 0; i <= steps; i += 1) angles.push(from + (to - from) * i / steps);
+      var duration = Math.abs(to - from) / (to > from ? SPEED : SPEED * 6);
+      var parts = layers.map(function (layer) {
+        return layer[0].animate(angles.map(function (angle) {
+          return { transform: layer[1](courseTimeAt(angle), courseHeightAt(angle) - 147) };
+        }), { duration: duration, fill: "forwards" });
+      });
+      swing = { from: from, to: to, duration: duration, parts: parts };
+      parts[0].onfinish = function () {
+        stopSwing();
+        phase = to;
+        draw();
+        if (scene.isConnected) arrive();
+      };
+    }
+
+    function arrive() {
+      if (target !== LOCKED) return;
+      scene.classList.remove("is-open");
+      wiped = 0;
+      placeWipe();
+      if (!courseLockedPlayed) scene.classList.add("is-stopped");
+      courseLockedPlayed = true;
+    }
+
+    function placeWipe() {
+      var done = Math.max(0, Math.min(1, (wiped - LIFT) / WIPE));
+      wipe.style.strokeDasharray = wipeLength + " " + (wipeLength + 60);
+      wipe.style.strokeDashoffset = wipeLength * (1 - done);
+      wipe.style.visibility = done ? "visible" : "hidden";
+      var moving = wiped > 0 && done < 1;
+      scene.classList.toggle("is-wiping", moving);
+      if (!moving) { duster.style.transform = ""; wipeHome = null; return; } // CSS carries it back to the ledge
+      if (!wipeHome) {
+        var ledge = duster.parentNode.getBoundingClientRect(), matrix = wipe.getScreenCTM();
+        wipeHome = {
+          scale: matrix.a,
+          x: matrix.e - ledge.left - duster.offsetLeft - duster.offsetWidth / 2,
+          y: matrix.f - ledge.top - duster.offsetTop - duster.offsetHeight / 2
+        };
+      }
+      var point = wipe.getPointAtLength(wipeLength * done);
+      var lift = Math.min(1, wiped / LIFT);
+      lift = lift * lift * (3 - 2 * lift);
+      var dx = wipeHome.x + point.x * wipeHome.scale, dy = wipeHome.y + point.y * wipeHome.scale;
+      duster.style.transform = "translate(" + (dx * lift).toFixed(1) + "px," + (dy * lift).toFixed(1) + "px) rotate(" + (-76 * lift).toFixed(1) + "deg)";
+    }
+
+    function scrub(now) {
+      frame = 0;
+      if (!scene.isConnected) return;
+      wiped += last ? Math.max(0, Math.min(now - last, 50)) : 0;
+      last = now;
+      placeWipe();
+      if (wiped < LIFT + WIPE) frame = window.requestAnimationFrame(scrub);
+      else swingTo(SOLVED);
+    }
+
+    function goTo(next) {
+      if (next === target && (frame || swing)) return;
+      target = next;
+      duster.setAttribute("aria-pressed", String(next === SOLVED));
+      if (next === SOLVED) scene.classList.add("is-open");
+      if (still) { phase = next; draw(); scene.classList.toggle("is-open", next === SOLVED); return; }
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = 0;
+      last = 0;
+      if (next === SOLVED && wiped < LIFT + WIPE) frame = window.requestAnimationFrame(scrub);
+      else swingTo(next);
+    }
+
+    function settle() { if (!link.matches(":hover") && document.activeElement !== link) goTo(LOCKED); }
+    draw();
+    placeWipe();
+    link.addEventListener("mouseenter", function () { goTo(SOLVED); });
+    link.addEventListener("focus", function () { goTo(SOLVED); });
+    link.addEventListener("mouseleave", settle);
+    link.addEventListener("blur", settle);
+    scene.querySelector(".course-board").addEventListener("click", function () { goTo(target === LOCKED ? SOLVED : LOCKED); });
+    if (phase !== LOCKED) window.setTimeout(function () { if (target === LOCKED) goTo(LOCKED); }, 500);
   }
 
   function mountClassRecordings(root) {
@@ -11001,11 +11202,7 @@
     var show = function (course) {
       if (!alive()) return;
       if (!course.access) {
-        root.innerHTML = courseCardHtml(
-          "Class recordings are for Class + Notes students",
-          "Recordings of every live class and the course notes. Already enrolled? Sign in with the email you paid with. Access opens a few minutes after your payment is approved.",
-          '<a class="button button-primary" href="' + COURSE_PAGE_URL + '" target="_blank" rel="noopener">See the course</a>'
-        );
+        mountCourseLocked(root);
       } else if (!course.folderId) {
         root.innerHTML = courseCardHtml("No recordings yet", "Each class appears here after it's held, with its notes.");
       } else {
