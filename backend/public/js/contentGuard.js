@@ -192,6 +192,8 @@
 
   function ensureOverlay() {
     if (!active || !active.ctx || !active.ctx.watermark) return;
+    // Printing hides the page and the watermark on purpose (portal.css): that isn't tampering.
+    if (window.matchMedia && window.matchMedia("print").matches) return;
     var overlay = active.overlay;
     if (overlayLooksIntact(overlay)) return;
     // Safety stop: an extension fighting the overlay (or a bug) must never spin the page.
