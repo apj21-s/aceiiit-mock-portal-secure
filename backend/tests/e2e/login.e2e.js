@@ -149,7 +149,7 @@ const ANSWERS = [
     for (const width of [1920, 1366, 1180, 1024, 901, 768, 390, 360, 320]) {
       await page.setViewport({ width, height: 800 });
       const spill = await page.evaluate(() => {
-        const live = document.querySelector(".ld-live");
+        const live = [...document.querySelectorAll(".ld-live")].find((el) => el.offsetWidth); // desk, or card on phones
         const number = live.querySelector(".ld-num");
         const words = live.querySelector(".ld-words");
         const S = window.AceIIIT.loginDesk.SAYS;
@@ -157,13 +157,11 @@ const ANSWERS = [
           .flatMap(([, said]) => (Array.isArray(said[0]) ? said : [said])).flatMap((entry) => entry.slice(0, 2));
         const beside = ["seconds flat.", ...S.right.map((one) => one[0]), ...S.counting.map((step) => step[1])];
         const inside = (digits, text) => {
-          number.hidden = !digits;
-          number.innerHTML = digits ? "<span>8</span><span>8</span>" : "";
+          if (number) { number.hidden = !digits; number.innerHTML = digits ? "<span>8</span><span>8</span>" : ""; }
           words.innerHTML = `<span>${text}</span>`;
           return live.getBoundingClientRect().right - words.firstChild.getBoundingClientRect().right;
         };
-        const room = Math.min(...alone.map((text) => inside(false, text)), ...beside.map((text) => inside(true, text)));
-        words.dataset.said = "";
+        const room = Math.min(...alone.map((text) => inside(false, text)), ...(number ? beside : []).map((text) => inside(true, text)));
         return Math.round(room);
       });
       if (spill < 6) tight.push(`${width}: ${spill}px`);
@@ -187,6 +185,20 @@ const ANSWERS = [
     await page.waitForFunction(() => /dashboard/.test(location.hash), { timeout: 15000 });
     check(true, "the right password opens the dashboard");
     await page.browserContext().close();
+
+    // ---- Phones: the form and Ace, nothing else ----
+    for (const [width, height] of [[360, 740], [375, 667], [390, 800], [412, 860]]) {
+      const phone = await open({ width, height });
+      await phone.waitForSelector(".login-ace.is-card.is-3d, .login-ace.is-card.is-still", { timeout: 10000 });
+      const m = await phone.evaluate(() => ({
+        question: document.querySelector(".login-desk").offsetHeight,
+        scroll: document.scrollingElement.scrollHeight - innerHeight,
+        said: document.querySelector(".ld-live.is-card").innerText.trim(),
+        tabs: document.querySelector(".login-tabs").getBoundingClientRect().top - document.querySelector(".ld-live.is-card").getBoundingClientRect().bottom,
+      }));
+      check(!m.question && m.scroll <= 0 && m.said && m.tabs >= 0, `${width}x${height}: one screen without the question, Ace talks above the tabs${m.scroll > 0 ? ` (scrolls ${m.scroll}px)` : ""}`);
+      await phone.browserContext().close();
+    }
 
     // ---- Every form, every size ----
     const forms = [["login", "#/login"], ["create", "#/login", "activate"], ["forgot", "#/login", "forgot-password"], ["set-password", "#/activate?token=x"], ["reset", "#/reset-password?token=x"]];

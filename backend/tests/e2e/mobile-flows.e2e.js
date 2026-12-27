@@ -923,7 +923,7 @@ async function flowAuthForms(browser) {
   await sleep(300);
   check(await visible("#login-form") && !(await visible("#forgot-password-form")), "Sign in returns to the login form");
 
-  await page.evaluate(() => document.querySelector('#auth-toggle-prompt [data-auth-switch="activate"]').click());
+  await page.evaluate(() => document.querySelector('.login-tab[data-auth-switch="activate"]').click());
   await sleep(300);
   check(await visible("#activate-request-form") && await visible("#activate-email") && await visible("#activate-send-btn"), "Create account shows the account form");
 
