@@ -56,8 +56,8 @@ Uses `puppeteer-core` with a locally installed Chrome (`CHROME_PATH`, default
   button covers ours edge to edge at four widths, and if Google refuses, a click opens its
   popup instead; Ace's shades while a password is typed; a wrong password explains itself; the
   countdown starts only when somebody is at the question; the warm-up questions mark the right
-  answer and turn to the next sheet; phones get one screen, without the question and without
-  scrolling, and Ace talks above the tabs; every line Ace can say fits its bubble; every form (log in,
+  answer and turn to the next sheet; phones from 343x563 to 430x932 get one screen,
+  without the question, scrolling or empty bands, and Ace talks above the tabs; every line Ace can say fits its bubble; every form (log in,
   create account, forgot, set password) fits from 320 to 1920 px in both themes. Ace is drawn in
   3D (`js/ace3d.js`) only where there is a graphics chip; headless Chrome gets the pictures in
   `assets/ace` instead.
