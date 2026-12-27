@@ -8991,23 +8991,18 @@ g.ld-line.is-thin { stroke: var(--sheet-soft); }
   .ld-sheet-main { grid-template-columns: 1fr 140px; }
 }
 
-/* Phones and small tablets: one column. The red desk shows behind the card's tabs, with Ace
-   holding on to the card, and the question comes after the form. */
+/* Phones and small tablets: one column. Ace holds on to the form's card, and the question on its
+   red desk comes after the form. */
 @media (max-width: 900px) {
   .aceiiit-login-viewport { grid-template-columns: minmax(0, 1fr); }
 
-  .login-form-side {
-    padding: calc(16px + var(--safe-top)) 16px 20px;
-    background: linear-gradient(var(--desk), var(--desk)) 0 0 / 100% calc(172px + var(--safe-top)) no-repeat;
-  }
-
-  .login-brand { --ink: #fff3dc; --gold: #e6be45; display: flex; align-items: center; height: 42px; padding-left: 4px; }
-  .login-brand .logo-arrow path { fill: #fff3dc; }
+  .login-form-side { padding: calc(16px + var(--safe-top)) 16px 20px; }
+  .login-brand { display: flex; align-items: center; height: 42px; padding-left: 4px; }
   .login-theme { top: calc(16px + var(--safe-top)); right: 16px; }
   .login-card-wrap { margin: 0; padding: 44px 0 26px; }
-  .login-tab { border-color: transparent; background: rgba(255, 243, 220, 0.16); color: #fff3dc; }
-  .login-tab:hover { color: #ffffff; }
   .login-ace.is-card { --ace-r: clamp(30px, 10.6vw, 44px); right: -6px; z-index: 3; display: block; }
+  .login-ace-say { background: var(--ink); color: var(--page); }
+  .login-ace-say::after { border-top-color: var(--ink); }
   .login-desk { padding: 44px 20px calc(44px + var(--safe-bottom)); }
 }
 
@@ -9017,7 +9012,7 @@ g.ld-line.is-thin { stroke: var(--sheet-soft); }
   .login-tabs { padding-left: 10px; }
   .login-tab { padding: 0 13px; font-size: 0.95rem; }
   .login-ace.is-card .login-ace-say { bottom: calc(var(--ace-r) * 1.2); left: auto; right: 86%; transform: translateX(6px); }
-  .login-ace.is-card .login-ace-say::after { top: 50%; left: 100%; margin: -6px 0 0; border: 6px solid transparent; border-left-color: #fff3dc; border-right: 0; }
+  .login-ace.is-card .login-ace-say::after { top: 50%; left: 100%; margin: -6px 0 0; border: 6px solid transparent; border-left-color: var(--ink); border-right: 0; }
   [data-ace="shades"] .login-ace.is-card .login-ace-say { transform: none; }
   .ld-live { gap: 9px; width: calc(100% - 122px); min-height: 76px; padding: 10px 14px; border-radius: 22px; }
   .ld-live::after { bottom: 10px; width: 24px; clip-path: path("M0 0C4 12 12 22 24 26C16 31 6 31 0 27Z"); }
