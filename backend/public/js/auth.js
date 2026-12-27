@@ -37,9 +37,6 @@
     googleAuth: function (payload) {
       return getStore().googleAuth(payload);
     },
-    appleAuth: function (payload) {
-      return getStore().appleAuth(payload);
-    },
     getAuthConfig: function () {
       return getStore().getAuthConfig();
     },

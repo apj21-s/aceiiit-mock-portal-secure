@@ -745,28 +745,11 @@
     return { ok: true, user: clone(state.session.user) };
   }
 
-  async function appleAuth(payload) {
-    var body = {};
-    if (payload && payload.identityToken) body.identityToken = String(payload.identityToken);
-    if (payload && payload.email) body.email = normalizeEmail(payload.email);
-    if (payload && payload.name) body.name = String(payload.name).trim();
-
-    var sentAt = Date.now();
-    var data = await api("/api/auth/apple", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-    setSessionUser(data.user, sentAt);
-    saveState();
-    await refreshFromRemote();
-    return { ok: true, user: clone(state.session.user) };
-  }
-
   async function getAuthConfig() {
     try {
       return await api("/api/auth/config", { method: "GET" });
     } catch (_err) {
-      return { googleClientId: "", appleClientId: "", appleRedirectUri: "" };
+      return { googleClientId: "" };
     }
   }
 
@@ -3577,7 +3560,6 @@
     completePasswordReset: completePasswordReset,
     updatePassword: updatePassword,
     googleAuth: googleAuth,
-    appleAuth: appleAuth,
     getAuthConfig: getAuthConfig,
     logout: async function () {
       try {

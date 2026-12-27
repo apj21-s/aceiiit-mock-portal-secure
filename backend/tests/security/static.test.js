@@ -34,6 +34,10 @@ describe("static file exposure", () => {
     expect((await request(app).get("/vendor/katex/katex.min.js")).status).toBe(200);
   });
 
+  test("Google can see which site its sign-in button is on, but never a path", async () => {
+    expect((await request(app).get("/")).headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  });
+
   test("extension-less client routes fall back to the SPA shell", async () => {
     const res = await request(app).get("/dashboard");
     expect(res.status).toBe(200);

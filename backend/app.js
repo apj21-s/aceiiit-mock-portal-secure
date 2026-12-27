@@ -30,6 +30,10 @@ function createApp() {
   app.use(
     helmet({
       crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+      // Google's sign-in button checks which site it is on from the Referer. Helmet's default
+      // (no-referrer) hides it, and Google then refuses with "origin is not allowed". Other
+      // sites still only ever see our origin, never a path.
+      referrerPolicy: { policy: "strict-origin-when-cross-origin" },
       contentSecurityPolicy: {
         useDefaults: true,
         directives: {

@@ -7467,57 +7467,83 @@ body[data-theme="dark"] .auth-divider-v2::after {
   padding: 0 12px;
 }
 
-.auth-social-row-v2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 16px;
+/* Sign in with Google: colours, wording and logo follow Google's button rules
+   (developers.google.com/identity/branding-guidelines), so keep them as they are. The moving
+   part is only the edge: Google's four colours run round it, on a layer that just rotates. */
+.login-google {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  height: 52px;
+  padding: 1.5px;
+  border-radius: 12px;
+  background: #747775;
+  transition: transform 90ms ease;
 }
 
-.auth-social-card-btn {
-  display: inline-flex;
+body[data-theme="dark"] .login-google { background: #8e918f; }
+
+.login-google::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: 112%;
+  aspect-ratio: 1;
+  background: conic-gradient(transparent 0 52%, #4285f4 60%, #ea4335 72%, #fbbc05 84%, #34a853 94%, transparent 100%);
+  transform: translate(-50%, -50%);
+  transition: opacity 250ms ease;
+  animation: login-google-run 3.6s linear infinite;
+}
+
+@keyframes login-google-run {
+  from { transform: translate(-50%, -50%) rotate(0turn); }
+  to { transform: translate(-50%, -50%) rotate(1turn); }
+}
+
+.login-google-face {
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 42px;
-  height: 42px;
-  padding: 0 18px;
-  border-radius: 10px;
-  border: 1.5px solid rgba(20, 17, 15, 0.12);
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: 0.92rem;
-  font-weight: 700;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10.5px;
+  background: #ffffff;
+  color: #1f1f1f;
+  font-family: "Google Sans", Roboto, var(--font-body);
+  font-size: 1rem;
+  font-weight: 500;
   cursor: pointer;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 150ms ease;
 }
 
-body[data-theme="dark"] .auth-social-card-btn {
-  background: var(--surface-soft);
-  border-color: rgba(255, 255, 255, 0.12);
-  color: var(--ink);
+body[data-theme="dark"] .login-google-face { background: #131314; color: #e3e3e3; }
+.login-google-g { flex: none; }
+
+/* Google's real button, stretched over ours and invisible. */
+.login-google-cover {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  opacity: 0.001;
+  pointer-events: none;
 }
 
-.auth-social-card-btn .social-icon {
-  transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-}
+.login-google-cover.is-ready { pointer-events: auto; }
 
-.auth-social-card-btn:hover {
-  border-color: var(--gold);
-  background: var(--surface);
-  transform: translateY(-3px);
-  box-shadow: 0 8px 20px rgba(197, 160, 40, 0.2);
-}
+#google-signin-container { transform-origin: 0 0; }
 
-.auth-social-card-btn:hover .social-icon {
-  transform: scale(1.22) rotate(6deg);
-}
+.login-google:hover .login-google-face { background: #f3f4f5; }
+body[data-theme="dark"] .login-google:hover .login-google-face { background: #242527; }
+.login-google:active { transform: translateY(2px); }
 
-body[data-theme="dark"] .auth-social-card-btn:hover {
-  background: #374151;
-}
+.login-google:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
 
 .auth-footer-v2 {
   text-align: center;
@@ -8183,7 +8209,9 @@ body[data-theme="dark"] .hero-subtext-v3 {
 }
 
 /* ==========================================================================
-   Full Viewport ACEIIIT Login Architecture (Zero Outer Card / Zero Margins)
+   Sign-in: the form on the left, a warm-up question on an exam sheet on the right
+   (js/loginDesk.js). Below 900px they stack: logo strip, form, then the question.
+   The desk and the sheet are objects with their own colours, so they keep them in dark mode.
    ========================================================================== */
 
 body:has(.aceiiit-login-viewport) .page-shell,
@@ -8196,682 +8224,831 @@ body:has(.aceiiit-login-viewport) .page-shell,
 }
 
 .aceiiit-login-viewport {
-  display: flex;
+  --desk: #7c2519;
+  --desk-ink: #fff3dc;
+  --sheet: #fffdf7;
+  --sheet-under: #f2e6cd;
+  --sheet-far: #e0cfae;
+  --sheet-ink: #1a1512;
+  --sheet-soft: #62574b;
+  --sheet-line: #d9cdb8;
+  --sheet-right: #157347;
+  --sheet-mark: #a82428;
+  --page: #f3ecdf;
+  --card: #fffdf8;
+  --card-edge: #d8cab0;
+  --card-back: #e4d8c2;
+  --card-line: #ddd0b9;
+  --field: #ffffff;
+  --field-line: #a3957f;
+  --link: #7d6008;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(400px, 42fr) 58fr;
   width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
-  margin: 0;
-  padding: 0;
-  background: var(--surface);
-  box-sizing: border-box;
+  min-height: var(--app-vh);
+  background: var(--page);
 }
 
-/* Left Form Side - ~44% Viewport Width */
-.aceiiit-form-side {
-  flex: 0 0 44%;
-  width: 44%;
-  min-height: 100vh;
-  min-height: 100dvh;
+body[data-theme="dark"] .aceiiit-login-viewport {
+  --desk: #43160f;
+  --sheet: #efe6d5;
+  --sheet-under: #d8c9ab;
+  --sheet-far: #b9a883;
+  --sheet-line: #cdbfa6;
+  --page: #171412;
+  --card: #26211d;
+  --card-edge: #0c0a09;
+  --card-back: #1e1a17;
+  --card-line: #463e36;
+  --field: #191614;
+  --field-line: #7d7263;
+  --link: #f0ca63;
+}
+
+.aceiiit-login-viewport p { font-family: var(--font-body); }
+
+.login-theme {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 5;
+}
+
+.login-theme .theme-nav-button { box-shadow: none; }
+
+/* --- The form: an admit card with two folder tabs, a tear line and a stub --- */
+.login-form-side {
   display: flex;
   flex-direction: column;
-  justify-content: center;
   align-items: center;
-  padding: 48px 44px;
-  background: var(--surface);
-  box-sizing: border-box;
+  min-width: 0;
+  padding: 22px 32px 16px;
 }
 
-.aceiiit-form-container {
+.login-brand { align-self: stretch; }
+.login-brand .aceiiit-logo { font-size: 1.55rem; }
+
+.login-card-wrap {
+  position: relative;
   width: 100%;
-  max-width: 440px;
-  margin: 0 auto;
+  max-width: 424px;
+  margin: auto;
+  padding: 10px 0 18px;
 }
 
-.aceiiit-form-container > * {
-  animation: aceiiitFadeUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
+.login-tabs { display: flex; gap: 4px; padding-left: 14px; }
 
-.aceiiit-brand-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.login-tab {
+  position: relative;
+  height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--card-line);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--card-back);
+  color: var(--ink-soft);
   font-family: var(--font-display);
-  font-weight: 900;
-  font-size: 1.15rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  transform: translateY(7px);
+  transition: transform 260ms cubic-bezier(0.3, 1.4, 0.5, 1), color 150ms ease, background-color 150ms ease;
+}
+
+.login-tab:hover { color: var(--ink); transform: translateY(3px); }
+
+.login-tab[aria-current] {
+  z-index: 2;
+  background: var(--card);
   color: var(--ink);
-  margin-bottom: 24px;
-  animation-delay: 0.05s;
+  font-weight: 800;
+  cursor: default;
+  transform: translateY(1px);
 }
 
-.aceiiit-gold-dot {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: var(--gold);
-  display: inline-block;
-  box-shadow: 0 0 12px var(--gold);
-  animation: goldDotPulse 2.8s ease-in-out infinite alternate;
+.login-card {
+  position: relative;
+  z-index: 1;
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 6px 0 var(--card-edge), 0 24px 40px rgba(40, 22, 8, 0.16);
 }
 
-@keyframes goldDotPulse {
-  0% {
-    transform: scale(0.9);
-    box-shadow: 0 0 6px var(--gold);
-  }
-  100% {
-    transform: scale(1.3);
-    box-shadow: 0 0 16px var(--gold), 0 0 28px rgba(197, 160, 40, 0.5);
-  }
-}
+body[data-theme="dark"] .login-card { box-shadow: 0 6px 0 var(--card-edge), 0 26px 44px rgba(0, 0, 0, 0.45); }
+
+.login-card-main { padding: 22px 24px 18px; }
 
 .aceiiit-form-title {
-  font-family: var(--font-display);
-  font-size: 2.2rem;
-  font-weight: 800;
+  margin: 0;
   color: var(--ink);
-  margin: 0 0 6px 0;
-  letter-spacing: -0.02em;
-  animation-delay: 0.12s;
+  font-family: var(--font-display);
+  font-size: 1.62rem;
+  font-weight: 900;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
 }
 
 .aceiiit-form-subtitle {
-  font-size: 0.9rem;
+  margin: 6px 0 0;
   color: var(--ink-soft);
-  margin: 0 0 26px 0;
+  font-size: 0.98rem;
   font-weight: 500;
-  line-height: 1.4;
-  animation-delay: 0.18s;
+  line-height: 1.45;
 }
 
-.aceiiit-form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-bottom: 20px;
+.aceiiit-login-viewport .cg-signed-out-notice { margin: 14px 0 0; }
+
+.login-form { margin-top: 16px; }
+
+/* The fields share one frame; a line between them. */
+.login-fields {
+  border: 1.5px solid var(--field-line);
+  border-radius: 12px;
+  background: var(--field);
 }
 
-.aceiiit-field-label {
-  display: block;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: var(--ink);
-  margin-bottom: 6px;
-  letter-spacing: 0.01em;
-  transition: color 0.25s ease, transform 0.25s ease;
-}
-
-.field-v2:focus-within .aceiiit-field-label {
-  color: var(--gold-strong);
-  transform: translateX(2px);
-}
-
-.aceiiit-input-field {
-  width: 100%;
-  padding: 13px 16px;
-  border-radius: var(--radius-sm);
-  border: 1.5px solid rgba(20, 17, 15, 0.14);
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: 0.95rem;
-  font-weight: 500;
-  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease, background 0.25s ease;
-}
-
-body[data-theme="dark"] .aceiiit-input-field {
-  border-color: rgba(255, 255, 255, 0.15);
-  background: var(--surface-soft);
-}
-
-.aceiiit-input-field:focus {
-  border-color: var(--gold);
-  box-shadow: 0 6px 20px rgba(197, 160, 40, 0.15), 0 0 0 3.5px rgba(197, 160, 40, 0.22);
-  transform: translateY(-2px);
-  outline: none;
-}
-
-.aceiiit-password-wrap {
+.login-row {
   position: relative;
   display: flex;
   align-items: center;
-  width: 100%;
+  gap: 12px;
+  height: 64px;
+  padding-left: 14px;
 }
 
-.aceiiit-password-wrap .aceiiit-input-field {
-  padding-right: 44px;
+.login-row + .login-row { border-top: 1px solid var(--card-line); }
+.login-row:first-child { border-radius: 11px 11px 0 0; }
+.login-row:last-child { border-radius: 0 0 11px 11px; }
+.login-row:only-child { border-radius: 11px; }
+
+.login-row:focus-within {
+  z-index: 1;
+  box-shadow: 0 0 0 2.5px #d9b02f;
+}
+
+.login-mark {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1.6px solid var(--field-line);
+  border-radius: 50%;
+  color: var(--ink-soft);
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.login-mark svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 7px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.login-row:focus-within .login-mark { border-color: var(--ink); color: var(--ink); }
+
+/* Filled in correctly: the bubble is shaded with the same pencil stroke as an answer. */
+.login-mark .login-mark-fill { padding: 2px; stroke: #d9b02f; stroke-width: 4.2; }
+.login-mark-fill path { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
+
+.login-row:has(input:not(:placeholder-shown):valid) .login-mark-fill path {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 420ms ease-out;
+}
+
+.login-row:has(input:not(:placeholder-shown):valid) .login-mark { border-color: #b48d17; }
+.login-row:has(input:not(:placeholder-shown):valid) .login-mark svg:first-child { z-index: 1; color: #1a1512; }
+
+.login-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: stretch;
+  justify-content: center;
+  min-width: 0;
+}
+
+.aceiiit-login-viewport .aceiiit-field-label {
+  color: var(--ink-soft);
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.aceiiit-field-label small { margin-left: 4px; font-size: 0.8rem; font-weight: 500; }
+
+.aceiiit-login-viewport .aceiiit-input-field {
+  width: 100%;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.04rem;
+  font-weight: 600;
+}
+
+.aceiiit-login-viewport .aceiiit-input-field::placeholder { color: #857a6b; font-weight: 500; opacity: 1; }
+body[data-theme="dark"] .aceiiit-login-viewport .aceiiit-input-field::placeholder { color: #8f8474; }
+
+/* Saved logins: keep the browser's fill colour from boxing in the text. */
+.aceiiit-login-viewport .aceiiit-input-field:-webkit-autofill {
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+  transition: background-color 99999s 99999s;
 }
 
 .aceiiit-password-toggle {
-  position: absolute;
-  right: 12px;
-  background: transparent;
-  border: none;
-  color: var(--ink-muted);
-  cursor: pointer;
-  padding: 4px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.85rem;
-  line-height: 1;
-  transition: color 0.2s ease;
-}
-
-.aceiiit-password-toggle:hover {
+  flex: none;
+  align-self: stretch;
+  min-width: 64px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
   color: var(--ink);
-}
-
-.aceiiit-form-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 4px 0 20px 0;
-  font-size: 0.88rem;
-  color: var(--ink-soft);
-}
-
-.aceiiit-checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 700;
   cursor: pointer;
-  user-select: none;
-  font-weight: 500;
 }
 
-.aceiiit-checkbox-label input[type="checkbox"] {
-  accent-color: var(--gold);
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
-  transition: transform 0.2s ease;
-}
-
-.aceiiit-checkbox-label:hover input[type="checkbox"] {
-  transform: scale(1.18);
-}
+.aceiiit-password-toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .aceiiit-link {
-  color: var(--gold-strong);
-  text-decoration: none;
-  font-weight: 700;
-  transition: color 0.15s, transform 0.15s;
-  background: none;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font-size: inherit;
   display: inline-block;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--gold-strong);
+  font-size: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.aceiiit-link:hover {
-  color: var(--gold);
-}
+.aceiiit-login-viewport .aceiiit-link { color: var(--link); font-family: var(--font-body); font-size: 0.94rem; }
+.login-forgot { display: block; width: fit-content; min-height: 36px; margin: 4px 0 0 auto; }
 
 .aceiiit-btn-primary {
   position: relative;
+  isolation: isolate;
   overflow: hidden;
-  width: 100%;
-  padding: 14px 24px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: linear-gradient(135deg, var(--gold) 0%, #b89320 100%);
-  color: #14110f;
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 0.95rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  cursor: pointer;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  box-shadow: 0 4px 14px rgba(197, 160, 40, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
+  width: 100%;
+  height: 52px;
+  margin: 16px 0 4px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 12px;
+  background: #d9b02f;
+  box-shadow: 0 4px 0 #94710f;
+  color: #14110f;
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 90ms ease, box-shadow 90ms ease, background-color 150ms ease;
 }
 
+.login-forgot + .aceiiit-btn-primary { margin-top: 4px; }
+
+/* A ring of light spreading from the middle, under the label. A pseudo-element, because the
+   label is replaced while the form is being sent; only transform and opacity move. */
 .aceiiit-btn-primary::before {
   content: "";
   position: absolute;
-  top: -50%;
-  left: -50%;
-  width: 200%;
-  height: 200%;
-  background: linear-gradient(60deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
-  transform: rotate(25deg) translateY(-100%);
-  transition: transform 0.6s ease;
+  top: 50%;
+  left: 50%;
+  z-index: -1;
+  width: 50%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0);
+  animation: login-ripple 1.6s linear infinite;
 }
 
-.aceiiit-btn-primary:hover::before {
-  transform: rotate(25deg) translateY(100%);
+.aceiiit-btn-primary::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h12M10 4l5 5-5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 9h12M10 4l5 5-5 5'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: transform 220ms cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 
-.aceiiit-btn-primary:hover {
-  background: linear-gradient(135deg, var(--gold-strong) 0%, var(--gold) 100%);
-  color: #ffffff;
-  transform: translateY(-2px) scale(1.01);
-  box-shadow: 0 8px 22px rgba(197, 160, 40, 0.4);
+.aceiiit-btn-primary:hover::after { transform: translateX(5px); }
+.aceiiit-btn-primary:hover { background: #e3bb3c; }
+.aceiiit-btn-primary:active { transform: translateY(4px); box-shadow: 0 0 0 #94710f; }
+.aceiiit-btn-primary:disabled { cursor: progress; opacity: 0.75; }
+.aceiiit-btn-primary:disabled::before { animation: none; }
+.aceiiit-btn-primary:disabled::after { display: none; }
+
+/* No moving lights beside a half-filled field. Once the form can be sent, the button calls again. */
+.login-form:focus-within:invalid .aceiiit-btn-primary::before,
+.login-card:has(input:focus) .login-google::before { animation-play-state: paused; opacity: 0; }
+
+@keyframes login-ripple {
+  from { transform: translate(-50%, -50%) scale(0); opacity: 1; }
+  to { transform: translate(-50%, -50%) scale(4); opacity: 0; }
 }
 
-.aceiiit-btn-primary:active {
-  transform: translateY(0) scale(0.98);
+.aceiiit-login-viewport :is(.aceiiit-btn-primary, .aceiiit-link, .aceiiit-password-toggle, .login-tab):focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
 }
 
-.aceiiit-btn-primary:disabled {
-  opacity: 0.7;
-  cursor: not-allowed;
-  transform: none;
+.aceiiit-login-viewport .aceiiit-password-toggle:focus-visible { outline-offset: -6px; }
+.aceiiit-login-viewport .portal-feedback-banner { margin: 16px 0 0; }
+
+/* The tear line: dashes between two punched notches. */
+.login-tear {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 24px;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
-/* Right Editorial Side - ~56% Viewport Width */
-.aceiiit-editorial-side {
-  flex: 1;
-  width: 56%;
-  min-height: 100vh;
-  min-height: 100dvh;
-  background: var(--paper);
-  border-left: 1px solid rgba(20, 17, 15, 0.08);
-  padding: 48px 56px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+.login-tear::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 20px;
+  left: 20px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--card-line) 0 8px, transparent 8px 15px);
+}
+
+.login-tear span { position: relative; padding: 0 12px; background: var(--card); }
+
+.login-card::before,
+.login-card::after { content: none; }
+
+.login-tear::after {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  background:
+    radial-gradient(circle at 0 50%, var(--page) 10.5px, var(--card-line) 11px 11.6px, transparent 12px) 0 0 / 50% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, var(--page) 10.5px, var(--card-line) 11px 11.6px, transparent 12px) 100% 0 / 50% 100% no-repeat;
+  pointer-events: none;
+}
+
+.login-stub { padding: 14px 24px 24px; }
+.aceiiit-login-viewport .login-back { margin: 14px 0 0; text-align: center; }
+.aceiiit-login-viewport .login-back:empty { display: none; }
+.aceiiit-login-viewport .auth-credit { margin: 0; }
+
+/* --- The desk --- */
+.login-desk {
   position: relative;
   overflow: hidden;
-  box-sizing: border-box;
+  background-color: var(--desk);
+  /* Rows of an answer sheet, some bubbles filled. */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='288' height='136' fill='none' stroke='%23fff3dc' stroke-opacity='.085' stroke-width='1.3'%3E%3Cg id='r'%3E%3Ccircle cx='20' cy='17' r='8'/%3E%3Ccircle cx='46' cy='17' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='72' cy='17' r='8'/%3E%3Ccircle cx='98' cy='17' r='8'/%3E%3Ccircle cx='164' cy='17' r='8'/%3E%3Ccircle cx='190' cy='17' r='8'/%3E%3Ccircle cx='216' cy='17' r='8'/%3E%3Ccircle cx='242' cy='17' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='20' cy='51' r='8'/%3E%3Ccircle cx='46' cy='51' r='8'/%3E%3Ccircle cx='72' cy='51' r='8'/%3E%3Ccircle cx='98' cy='51' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='164' cy='51' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='190' cy='51' r='8'/%3E%3Ccircle cx='216' cy='51' r='8'/%3E%3Ccircle cx='242' cy='51' r='8'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='20' cy='85' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='46' cy='85' r='8'/%3E%3Ccircle cx='72' cy='85' r='8'/%3E%3Ccircle cx='98' cy='85' r='8'/%3E%3Ccircle cx='164' cy='85' r='8'/%3E%3Ccircle cx='190' cy='85' r='8'/%3E%3Ccircle cx='216' cy='85' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='242' cy='85' r='8'/%3E%3C/g%3E%3Cg%3E%3Ccircle cx='20' cy='119' r='8'/%3E%3Ccircle cx='46' cy='119' r='8'/%3E%3Ccircle cx='72' cy='119' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='98' cy='119' r='8'/%3E%3Ccircle cx='164' cy='119' r='8'/%3E%3Ccircle cx='190' cy='119' r='8' fill='%23fff3dc' fill-opacity='.075'/%3E%3Ccircle cx='216' cy='119' r='8'/%3E%3Ccircle cx='242' cy='119' r='8'/%3E%3C/g%3E%3C/svg%3E");
+  color: var(--desk-ink);
 }
 
-body[data-theme="dark"] .aceiiit-editorial-side {
-  background: var(--surface-soft);
-  border-left-color: rgba(255, 255, 255, 0.08);
-}
-
-.aceiiit-editorial-inner {
+.login-desk {
   display: flex;
-  flex-direction: column;
-  height: 100%;
-  justify-content: space-between;
+  padding: 32px 40px;
+}
+
+.login-desk-inner {
   width: 100%;
   max-width: 580px;
-  margin: 0 auto;
+  margin: auto;
 }
 
-.aceiiit-editorial-top {
+/* What Ace says: a speech bubble whose tail points at Ace. */
+.ld-live {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: calc(100% - 218px);
+  min-height: 112px;
+  margin: 0;
+  padding: 14px 22px;
+  border-radius: 30px;
+  background: var(--sheet);
+  box-shadow: 0 5px 0 rgba(20, 4, 0, 0.28);
+  color: var(--sheet-ink);
+  font-family: var(--font-display);
+  font-weight: 900;
+}
+
+.ld-live::after {
+  content: "";
+  position: absolute;
+  bottom: 20px;
+  left: calc(100% - 6px);
+  width: 34px;
+  height: 30px;
+  background: inherit;
+  clip-path: path("M0 0C6 12 18 22 34 26C22 31 8 31 0 27Z");
+}
+
+.ld-num {
+  display: flex;
+  color: #dfae22;
+  font-size: 4.3rem;
+  line-height: 0.86;
+  letter-spacing: -0.03em;
+  perspective: 500px;
+  transform: rotate(-4deg);
+  text-shadow: 1px 1px 0 #a97c0c, 2px 2px 0 #9b7009, 3px 3px 0 #8c6407, 4px 4px 0 #7d5905, 5px 5px 0 #6e4e04;
+}
+
+.ld-num[hidden] { display: none; }
+.ld-num span { display: inline-block; min-width: 0.62em; text-align: center; transform-origin: 50% 60%; }
+
+.ld-words {
+  display: grid;
+  gap: 2px;
+  font-size: 1.6rem;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+}
+
+.ld-words span { white-space: nowrap; }
+.ld-words span:last-child { color: var(--sheet-mark); }
+
+.ld-stage {
+  position: relative;
+  margin-top: 22px;
+}
+
+.ld-sheet,
+.ld-under {
+  border-radius: 4px;
+  background: var(--sheet);
+}
+
+.ld-sheet {
+  position: relative;
+  z-index: 3;
+  color: var(--sheet-ink);
+  transform: rotate(-0.8deg);
+  box-shadow: 0 18px 34px rgba(30, 6, 2, 0.34);
+}
+
+.ld-under {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--sheet-under);
+  transform: translate(5px, 7px) rotate(1.4deg);
+}
+
+.ld-under.is-far {
+  background: var(--sheet-far);
+  transform: translate(-6px, 10px) rotate(-2.6deg);
+}
+
+.ld-sheet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px 10px;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.ld-count { color: var(--sheet-soft); font-weight: 600; }
+.ld-sheet-head { justify-content: flex-start; gap: 10px; }
+
+.ld-pace { height: 2px; background: var(--sheet-line); }
+
+.ld-pace i {
+  display: block;
+  height: 100%;
+  background: var(--sheet-ink);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 1s linear;
+}
+
+.is-over .ld-pace i { background: var(--sheet-mark); }
+
+.ld-sheet-main {
+  display: grid;
+  grid-template-columns: 1fr 168px;
+  gap: 12px 24px;
+  align-items: center;
+  padding: 18px 24px 8px;
+}
+
+.aceiiit-login-viewport .ld-ask {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: inherit;
+  font-size: 1.16rem;
+  font-weight: 700;
+  line-height: 1.35;
+  /* Always two lines tall, so the sheet keeps its height from question to question. */
+  min-height: 2.7em;
+  align-content: center;
+}
+
+.ld-options { display: grid; margin-left: -8px; }
+
+.ld-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font-family: var(--font-body);
+  font-size: 1.05rem;
+  font-weight: 600;
+  text-align: left;
+  /* A pencil, its tip at the pointer. */
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M2 30l2.6-8.6L23 3a3 3 0 0 1 4.2 0L29 4.800a3 3 0 0 1 0 4.200L10.6 27.400z' fill='%23d9b02f' stroke='%231a1512' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M2 30l2.6-8.6 6 6z' fill='%23f3dfb8' stroke='%231a1512' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M2 30l1.3-4.2 2.9 2.900z' fill='%231a1512'/%3E%3Cpath d='M20 6l6 6' stroke='%231a1512' stroke-width='1.6'/%3E%3C/svg%3E") 2 30, pointer;
+}
+
+.ld-option:focus-visible,
+.ld-next:focus-visible { outline: 3px solid var(--sheet-ink); outline-offset: -2px; }
+
+.ld-bubble {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.6px solid var(--sheet-ink);
+  border-radius: 50%;
+  font-size: 0.82rem;
+  font-weight: 700;
+  transition: background-color 120ms ease;
+}
+
+.ld-option:not([aria-disabled]):hover .ld-bubble { background: #f1dc96; }
+
+/* Shading the bubble in: one pencil stroke, drawn. */
+.ld-bubble svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #2d2722;
+  stroke-width: 4.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ld-bubble path { stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; }
+.ld-option.is-picked .ld-bubble path { opacity: 1; stroke-dashoffset: 0; transition: stroke-dashoffset 320ms ease-out; }
+
+.ld-option[aria-disabled] { cursor: default; }
+.is-answered .ld-option:not(.is-right, .is-wrong) { opacity: 0.45; }
+.ld-option.is-right { color: var(--sheet-right); }
+.ld-option.is-right .ld-bubble { border-color: var(--sheet-right); box-shadow: 0 0 0 3px rgba(21, 115, 71, 0.22); }
+.ld-option.is-right .ld-bubble svg { stroke: var(--sheet-right); }
+.ld-option.is-wrong > span:last-child { text-decoration: line-through; text-decoration-color: var(--sheet-mark); text-decoration-thickness: 2px; }
+
+.ld-sheet-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--ink-soft);
-  text-transform: uppercase;
-  margin-bottom: 24px;
+  gap: 16px;
+  min-height: 66px;
+  padding: 6px 24px 14px;
 }
 
-.aceiiit-eyebrow {
-  font-family: var(--font-display);
-  font-weight: 800;
-  font-size: 0.78rem;
-  letter-spacing: 0.16em;
-  color: var(--ink-soft);
-  text-transform: uppercase;
-  margin-bottom: 14px;
-}
-
-.aceiiit-typewriter-container {
-  min-height: 240px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  position: relative;
-}
-
-.aceiiit-headline-editorial {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: clamp(2.1rem, 3.6vw, 3rem);
-  line-height: 0.96;
-  letter-spacing: -0.03em;
-  color: var(--ink);
-  text-transform: uppercase;
+.aceiiit-login-viewport .ld-result {
   margin: 0;
-  word-break: break-word;
-}
-
-.aceiiit-line-row {
-  position: relative;
-  display: block;
-}
-
-.aceiiit-cursor {
-  display: inline-block;
-  width: 3.5px;
-  height: 0.82em;
-  background: var(--gold);
-  margin-left: 3px;
-  vertical-align: baseline;
-  animation: aceiiitCursorBlink 0.8s infinite;
-}
-
-@keyframes aceiiitCursorBlink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0; }
-}
-
-/* Red / Wine Editorial Strike Line & Synchronized Horizontal Split Word Cut */
-.aceiiit-split-word-container {
-  position: relative;
-  display: inline-block;
-  vertical-align: bottom;
-}
-
-.aceiiit-split-text {
-  position: relative;
-  display: inline-block;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.aceiiit-cut-half {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
-  color: var(--ink);
-  pointer-events: none;
-  white-space: nowrap;
-}
-
-.aceiiit-cut-half.top-slice {
-  clip-path: polygon(0 0, 100% 0, 100% 50%, 0 50%);
-}
-
-.aceiiit-cut-half.bottom-slice {
-  clip-path: polygon(0 50%, 100% 50%, 100% 100%, 0 100%);
-}
-
-/* Activated Synchronized Split State */
-.aceiiit-split-word-container.active .aceiiit-cut-half.top-slice {
-  animation: topSliceSplit 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.aceiiit-split-word-container.active .aceiiit-cut-half.bottom-slice {
-  animation: bottomSliceSplit 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes topSliceSplit {
-  0%, 22% {
-    transform: translateY(0) rotate(0deg);
-  }
-  75%, 100% {
-    transform: translateY(-4px) rotate(-1.5deg);
-  }
-}
-
-@keyframes bottomSliceSplit {
-  0%, 22% {
-    transform: translateY(0) rotate(0deg);
-    opacity: 1;
-  }
-  75%, 100% {
-    transform: translateY(4px) rotate(1.5deg);
-    opacity: 0.92;
-  }
-}
-
-.aceiiit-strike-line {
-  position: absolute;
-  left: -5%;
-  top: 46%;
-  height: 7px;
-  background: linear-gradient(90deg, #dc2626 0%, #ef4444 65%, #991b1b 100%);
-  border-radius: 4px;
-  transform-origin: left center;
-  width: 0;
-  opacity: 0;
-  box-shadow: 0 0 16px rgba(220, 38, 38, 0.8), 0 3px 8px rgba(153, 27, 27, 0.5);
-  pointer-events: none;
-  z-index: 4;
-}
-
-.aceiiit-split-word-container.active .aceiiit-strike-line {
-  animation: dramaticStrikeSlash 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes dramaticStrikeSlash {
-  0% {
-    width: 0%;
-    transform: rotate(-3.5deg) scaleY(0.5);
-    opacity: 0;
-    box-shadow: 0 0 0px rgba(220, 38, 38, 0);
-  }
-  60% {
-    width: 112%;
-    transform: rotate(-4.5deg) scaleY(1.4);
-    opacity: 1;
-    box-shadow: 0 0 24px rgba(239, 68, 68, 0.95), 0 4px 12px rgba(185, 28, 28, 0.7);
-  }
-  100% {
-    width: 108%;
-    transform: rotate(-3.5deg) scaleY(1);
-    opacity: 1;
-    box-shadow: 0 0 16px rgba(220, 38, 38, 0.75), 0 3px 8px rgba(153, 27, 27, 0.5);
-  }
-}
-
-.aceiiit-editorial-subtext {
-  font-size: 0.92rem;
-  color: var(--ink-soft);
-  margin-top: 18px;
-  line-height: 1.5;
+  color: var(--sheet-soft);
+  font-size: 0.95rem;
   font-weight: 500;
+  line-height: 1.4;
 }
 
-/* Bottom Logo Showcase - Organic Radiating Logo (Directly on Paper Surface, No Extra Tile Box) */
-.aceiiit-bottom-logo-showcase {
-  margin-top: 24px;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  width: 100%;
-  padding: 24px 0;
-  overflow: hidden;
+.ld-result b { color: var(--sheet-ink); font-weight: 800; }
+
+.ld-next {
+  flex: none;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: linear-gradient(#d9b02f, #d9b02f) 0 calc(100% - 9px) / 100% 3px no-repeat;
+  color: var(--sheet-ink);
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+  font-weight: 800;
+  cursor: pointer;
 }
 
-.aceiiit-logo-bg-aura {
+.ld-next[hidden] { display: none; }
+
+/* Figures: the drawing explains the answer once one is picked. */
+.ld-figure { display: block; width: 100%; height: auto; overflow: visible; }
+.ld-line { fill: none; stroke: var(--sheet-ink); stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+.ld-line.is-thick { stroke-width: 6; }
+.is-thin, .is-thin .ld-line { stroke-width: 2.2; }
+g.ld-line.is-thin { stroke: var(--sheet-soft); }
+.ld-dot, .ld-person { fill: var(--sheet-ink); }
+.ld-mark-line { fill: none; stroke: var(--sheet-mark); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.ld-mark-line.is-thin { stroke-width: 2.6; }
+.ld-mark-fill { fill: var(--sheet-mark); }
+.ld-label { fill: var(--sheet-mark); font-family: var(--font-display); font-size: 24px; font-weight: 900; }
+.ld-head { fill: #d9b02f; stroke: var(--sheet-ink); stroke-width: 1.8; }
+.ld-coin { fill: #d9b02f; stroke: var(--sheet-ink); stroke-width: 2.6; }
+.ld-coin-rim { fill: none; stroke: rgba(26, 21, 18, 0.45); stroke-width: 1.6; }
+.ld-tail { fill: none; stroke: var(--sheet-ink); stroke-width: 1.8; }
+
+.ld-reveal,
+.ld-step,
+.ld-draw { opacity: 0; }
+.is-answered .ld-before { opacity: 0; }
+.is-answered .ld-reveal { opacity: 1; transition: opacity 240ms ease 700ms; }
+.is-answered g.ld-reveal { transition-delay: 100ms; }
+.is-answered .ld-reveal.is-last { transition-delay: 1500ms; }
+.is-answered .ld-step { animation: ld-step 380ms calc(var(--n) * 340ms + 120ms) ease both; }
+.is-answered .ld-draw { opacity: 1; stroke-dasharray: 1; animation: ld-draw 260ms calc(var(--n) * 70ms) ease-out both; }
+
+.ld-hour, .ld-minute { transform-origin: 100px 100px; }
+.ld-hour { transform: rotate(97.5deg); }
+.ld-minute { transform: rotate(90deg); }
+/* From 3:00 to 3:15, so the hour hand is seen leaving the 3. */
+.is-answered .ld-hour { animation: ld-hour 900ms cubic-bezier(0.6, 0, 0.3, 1); }
+.is-answered .ld-minute { animation: ld-minute 900ms cubic-bezier(0.6, 0, 0.3, 1); }
+
+@keyframes ld-step { 0%, 100% { opacity: 0; } 25%, 75% { opacity: 1; } }
+@keyframes ld-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ld-hour { from { transform: rotate(90deg); } }
+@keyframes ld-minute { from { transform: rotate(0deg); } }
+
+/* --- Ace, holding on to the sheet (and, on phones, to the form's card) --- */
+.ld-tilt {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.aura-glow-orb {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 240px;
-  height: 240px;
-  background: radial-gradient(circle, rgba(197, 160, 40, 0.42) 0%, rgba(143, 45, 31, 0.2) 45%, transparent 75%);
-  transform: translate(-50%, -50%);
-  filter: blur(30px);
-  animation: auraPulse 6s ease-in-out infinite alternate;
-}
-
-body[data-theme="dark"] .aura-glow-orb {
-  background: radial-gradient(circle, rgba(215, 179, 74, 0.45) 0%, rgba(207, 106, 84, 0.24) 45%, transparent 75%);
-}
-
-.aura-ring-pulse {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  border-radius: 50%;
-  border: 1px solid rgba(197, 160, 40, 0.25);
-  transform: translate(-50%, -50%);
+  z-index: 4;
+  transform: rotate(-0.8deg);
   pointer-events: none;
 }
 
-.aura-ring-pulse.ring-a {
-  width: 170px;
-  height: 170px;
-  animation: ringExpand 4s ease-in-out infinite alternate;
-}
-
-.aura-ring-pulse.ring-b {
-  width: 240px;
-  height: 240px;
-  border-color: rgba(143, 45, 31, 0.18);
-  animation: ringExpand 5.5s ease-in-out infinite alternate-reverse;
-}
-
-@keyframes ringExpand {
-  0% { transform: translate(-50%, -50%) scale(0.9); opacity: 0.25; }
-  100% { transform: translate(-50%, -50%) scale(1.22); opacity: 0.75; }
-}
-
-@keyframes auraPulse {
-  0% { transform: translate(-50%, -50%) scale(0.82); opacity: 0.45; }
-  100% { transform: translate(-50%, -50%) scale(1.4); opacity: 0.9; }
-}
-
-.aceiiit-logo-hero-content {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.aceiiit-logo-hero-img-wrap {
-  position: relative;
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 0.35s ease;
-}
-
-.aceiiit-logo-hero-img-wrap:hover {
-  transform: scale(1.06);
-}
-
-.aceiiit-logo-hero-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 50%;
+/* --ace-r is the radius of the head. The canvas is 3.6 by 4.3 of them, and its lowest 0.46 hangs
+   over the paper's edge, for the fingers (WIDTH, HEIGHT and BELOW_EDGE in js/ace3d.js). */
+.login-ace {
+  --ace-r: 70px;
+  position: absolute;
+  right: -16px;
+  bottom: calc(100% - var(--ace-r) * 0.46);
   display: block;
-  box-shadow: 0 16px 45px rgba(0, 0, 0, 0.1), 0 4px 16px rgba(197, 160, 40, 0.3);
+  width: calc(var(--ace-r) * 3.6);
+  height: calc(var(--ace-r) * 4.3);
+  pointer-events: none;
 }
 
-body[data-theme="dark"] .aceiiit-logo-hero-img {
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 30px rgba(215, 179, 74, 0.25);
+.login-ace.is-card { display: none; }
+.login-ace-3d { display: block; width: 100%; height: 100%; opacity: 0; }
+.login-ace.is-3d .login-ace-3d { opacity: 1; }
+
+/* Pictures of the same Ace, for devices without a graphics chip to draw the 3D one. loginDesk.js
+   puts in the one for each face; this is the first. */
+.login-ace.is-still { background: url("../assets/ace/sweet.webp") center / 100% 100% no-repeat; }
+.login-ace.is-still .login-ace-3d { display: none; }
+
+.login-ace-say {
+  position: absolute;
+  bottom: calc(var(--ace-r) * 2.9);
+  left: 50%;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #fff3dc;
+  color: #1a1512;
+  font-size: 0.92rem;
+  font-weight: 700;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity 160ms ease, transform 220ms var(--ease-out);
 }
 
-/* Comprehensive Responsive Layout Adjustments Across Devices (Side-By-Side Row Layout Preserved) */
-.aceiiit-login-viewport {
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
+.login-ace-say::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top-color: #fff3dc;
+  border-bottom: 0;
 }
 
-@media (max-width: 1080px) {
-  .aceiiit-form-side {
-    flex: 0 0 46%;
-    width: 46%;
-    padding: 32px 24px;
-  }
-  .aceiiit-editorial-side {
-    flex: 0 0 54%;
-    width: 54%;
-    padding: 32px 28px;
-  }
-  .aceiiit-headline-editorial {
-    font-size: 2rem;
-  }
+[data-ace="shades"] .login-ace-say { opacity: 1; transform: translate(-50%, 0); }
+
+.login-bit {
+  position: absolute;
+  bottom: calc(var(--ace-r) * 2.2);
+  left: 50%;
+  width: 9px;
+  height: 13px;
+  border-radius: 1px;
 }
 
-@media (max-width: 860px) {
-  .aceiiit-login-viewport {
-    flex-direction: row !important;
-    min-height: 100vh;
-    min-height: 100dvh;
-  }
-  .aceiiit-form-side {
-    flex: 0 0 50% !important;
-    width: 50% !important;
-    min-height: 100vh;
-    padding: 24px 20px !important;
-    justify-content: center;
-  }
-  .aceiiit-form-container {
-    max-width: 100%;
-  }
-  .aceiiit-editorial-side {
-    flex: 0 0 50% !important;
-    width: 50% !important;
-    min-height: 100vh;
-    border-left: 1px solid rgba(20, 17, 15, 0.08);
-    border-top: none !important;
-    padding: 24px 20px !important;
-    justify-content: center;
-  }
-  .aceiiit-editorial-inner {
-    max-width: 100%;
-  }
-  .aceiiit-form-title {
-    font-size: 1.75rem;
-  }
-  .aceiiit-headline-editorial {
-    font-size: 1.55rem;
-  }
-  .aceiiit-typewriter-container {
-    min-height: 140px;
-  }
-  .aceiiit-bottom-logo-showcase {
-    min-height: 140px;
-    margin-top: 16px;
-  }
-  .aceiiit-logo-hero-img-wrap {
-    width: 110px;
-    height: 110px;
-  }
+/* Arriving: the sheet is put down (Ace pops up behind it by itself). */
+@media (prefers-reduced-motion: no-preference) {
+  .ld-sheet { animation: ld-put-down 620ms var(--ease-out) backwards; }
 }
 
-@media (max-width: 600px) {
-  .aceiiit-form-side {
-    flex: 0 0 100% !important;
-    width: 100% !important;
-    padding: 32px 20px !important;
-  }
-  .aceiiit-editorial-side {
-    display: none !important;
-  }
+@keyframes ld-put-down { from { opacity: 0; transform: translate(70px, -26px) rotate(5deg); } }
+
+@media (max-width: 1180px) {
+  .login-desk { padding: 32px 28px; }
+  .login-ace { --ace-r: 54px; }
+  .ld-live { gap: 12px; width: calc(100% - 166px); min-height: 96px; padding: 12px 16px; border-radius: 26px; }
+  .ld-num { font-size: 3.2rem; }
+  .ld-words { font-size: 1.22rem; }
+  .ld-sheet-main { grid-template-columns: 1fr 140px; }
 }
 
-/* Reduced Motion Mode Support */
+/* Phones and small tablets: one column. The red desk shows behind the card's tabs, with Ace
+   holding on to the card, and the question comes after the form. */
+@media (max-width: 900px) {
+  .aceiiit-login-viewport { grid-template-columns: minmax(0, 1fr); }
+
+  .login-form-side {
+    padding: calc(16px + var(--safe-top)) 16px 20px;
+    background: linear-gradient(var(--desk), var(--desk)) 0 0 / 100% calc(172px + var(--safe-top)) no-repeat;
+  }
+
+  .login-brand { --ink: #fff3dc; --gold: #e6be45; display: flex; align-items: center; height: 42px; padding-left: 4px; }
+  .login-brand .logo-arrow path { fill: #fff3dc; }
+  .login-theme { top: calc(16px + var(--safe-top)); right: 16px; }
+  .login-card-wrap { margin: 0; padding: 44px 0 26px; }
+  .login-tab { border-color: transparent; background: rgba(255, 243, 220, 0.16); color: #fff3dc; }
+  .login-tab:hover { color: #ffffff; }
+  .login-ace.is-card { --ace-r: clamp(30px, 10.6vw, 44px); right: -6px; z-index: 3; display: block; }
+  .login-desk { padding: 44px 20px calc(44px + var(--safe-bottom)); }
+}
+
+@media (max-width: 520px) {
+  .login-card-main { padding: 20px 16px 16px; }
+  .login-stub { padding: 12px 16px 20px; }
+  .login-tabs { padding-left: 10px; }
+  .login-tab { padding: 0 13px; font-size: 0.95rem; }
+  .login-ace.is-card .login-ace-say { bottom: calc(var(--ace-r) * 1.2); left: auto; right: 86%; transform: translateX(6px); }
+  .login-ace.is-card .login-ace-say::after { top: 50%; left: 100%; margin: -6px 0 0; border: 6px solid transparent; border-left-color: #fff3dc; border-right: 0; }
+  [data-ace="shades"] .login-ace.is-card .login-ace-say { transform: none; }
+  .ld-live { gap: 9px; width: calc(100% - 122px); min-height: 76px; padding: 10px 14px; border-radius: 22px; }
+  .ld-live::after { bottom: 10px; width: 24px; clip-path: path("M0 0C4 12 12 22 24 26C16 31 6 31 0 27Z"); }
+  .ld-num { font-size: 2.5rem; text-shadow: 1px 1px 0 #a97c0c, 2px 2px 0 #8c6407, 3px 3px 0 #6e4e04; }
+  .ld-words { font-size: 1rem; }
+  .login-ace.is-desk { --ace-r: 42px; right: -14px; }
+  .ld-sheet-head, .ld-sheet-main, .ld-sheet-foot { padding-right: 18px; padding-left: 18px; }
+  .ld-sheet-main { grid-template-columns: 1fr 118px; gap: 10px 14px; }
+  .ld-sheet-foot { flex-wrap: wrap; gap: 4px 16px; }
+}
+
+@media (max-width: 359px) {
+  .login-tab { padding: 0 9px; font-size: 0.84rem; }
+  .login-ace.is-card { --ace-r: 28px; right: -8px; }
+  .login-ace-say { display: none; }
+  .login-ace.is-desk { --ace-r: 32px; }
+  .ld-live { width: calc(100% - 90px); padding: 10px 12px; }
+  .ld-num { font-size: 2rem; }
+  .ld-words { font-size: 0.86rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .aceiiit-cursor {
-    animation: none;
-    opacity: 1;
+  .aceiiit-login-viewport *,
+  .aceiiit-login-viewport *::before,
+  .aceiiit-login-viewport *::after {
+    animation: none !important;
+    transition: none !important;
   }
-  .aceiiit-strike-line {
-    transition: none;
-  }
-  .topSliceSplit, .bottomSliceSplit {
-    animation: none;
-  }
+
+  .is-answered .ld-reveal { opacity: 1; }
+  .logo-arrow path { opacity: 1 !important; }
 }
 
 /* ==========================================================================
