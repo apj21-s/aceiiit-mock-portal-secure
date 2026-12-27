@@ -102,17 +102,27 @@
       ["I'm off duty.", "No negative marking.", "sleepy", "cheeky"],
       ["My cap is tiny.", "My brain isn't.", "shy", "smug"],
       ["Five more minutes?", "Heard that before.", "puppy", "bored"],
+      ["Phone at 2%?", "Excuses at 100.", "shock", "bored"]
+    ],
+    teaseQuestion: [ // only where the question is beside the form
       ["It's only four taps.", "You're on zero.", "sweet", "suspicious"],
-      ["Phone at 2%?", "Excuses at 100.", "shock", "bored"],
       ["This one's easy.", "Allegedly.", "cheer", "cheeky"]
     ],
+    teasePhone: [ // only on phones, where signing in is all there is
+      ["It's only one button.", "You're on zero.", "sweet", "suspicious"],
+      ["On your phone again?", "Shocking.", "suspicious", "bored"],
+      ["Opened by mistake?", "Too late now.", "suspicious", "smug"],
+      ["Insta misses you.", "Let it cry.", "sad", "laugh"],
+      ["Battery's fine.", "So no excuses.", "cheer", "smug"]
+    ],
     invite: ["Bet you can't.", "Pick a bubble below.", "smug", "dare"],
+    nudge: ["Your mock is waiting.", "Don't ghost it.", "puppy", "smug"], // instead of the invitation, on phones
     counting: [[60, "One bubble.", "sweet"], [40, "Tick tock.", "suspicious"], [25, "I'm aging.", "bored"], [10, "Any day now.", "pout"], [0, "Pick one!", "shock"]],
     over: ["Time's up!", "I grew a beard.", "shock", "sleepy"],
     right: [["Nailed it!", "cheer"], ["Show-off.", "smug"], ["Lucky? Again.", "suspicious"]],
     fast: ["Whoa, fast!", "Did you even read?", "cheer", "suspicious"],
     wrong: [["So confident.", "So wrong.", "smug", "laugh"], ["Bold choice.", "Wrong, but bold.", "shock", "cheeky"], ["My cap saw that.", "It's laughing.", "shock", "laugh"]],
-    poke: [["Hehe!", "That tickles.", "laugh", "shy"], ["Again?", "Poke an option.", "suspicious", "bored"], ["Personal space!", "Ever heard of it?", "shock", "pout"], ["I'm telling", "the invigilator.", "pout", "smug"]],
+    poke: [["Hehe!", "That tickles.", "laugh", "shy"], ["Again?", "Poke Log in.", "suspicious", "bored"], ["Personal space!", "Ever heard of it?", "shock", "pout"], ["I'm telling", "the invigilator.", "pout", "smug"]],
     email: ["Take your time.", "I can wait.", "sweet"],
     shades: ["Not looking.", "Promise.", "cool"],
     shut: ["Eyes shut.", "Promise.", "proud"],
@@ -125,10 +135,10 @@
   }
 
   // Off duty: a hello for the time of day, the motto, a few teases, then the invitation.
-  function smallTalk() {
+  function smallTalk(withQuestion) {
     var hour = new Date().getHours();
     var hello = hour < 5 || hour > 22 ? SAYS.night : hour < 12 ? SAYS.morning : hour < 17 ? SAYS.afternoon : SAYS.evening;
-    return [hello, SAYS.motto].concat(shuffled(SAYS.tease).slice(0, 5), [SAYS.invite]);
+    return [hello, SAYS.motto].concat(shuffled(SAYS.tease.concat(withQuestion ? SAYS.teaseQuestion : SAYS.teasePhone)).slice(0, 6), [withQuestion ? SAYS.invite : SAYS.nudge]);
   }
 
   function sheetBody(index) {
@@ -148,13 +158,12 @@
   }
 
   function aceHtml(extra) {
-    return '<span class="login-ace ' + extra + '" aria-hidden="true">' + (extra === "is-card" ? '<span class="login-ace-say">Not looking.</span>' : '') +
-      '<canvas class="login-ace-3d"></canvas></span>';
+    return '<span class="login-ace ' + extra + '" aria-hidden="true"><canvas class="login-ace-3d"></canvas></span>';
   }
 
-  /** Ace on the form's card: shown on phones, where the desk is further down the page. */
+  /** Ace on the form's card, with its speech bubble: on phones, where there is no question. */
   function cardAceHtml() {
-    return aceHtml("is-card");
+    return '<div class="ld-live is-card" aria-hidden="true"><span class="ld-words"></span></div>' + aceHtml("is-card");
   }
 
   function deskHtml() {
@@ -185,7 +194,7 @@
 
     var reduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     var number = root.querySelector(".ld-num");
-    var words = root.querySelector(".ld-words");
+    var words = Array.prototype.slice.call(root.querySelectorAll(".ld-words")); // desk and card
     var count = sheet.querySelector(".ld-count");
     var pace = sheet.querySelector(".ld-pace i");
     var body = sheet.querySelector(".ld-body");
@@ -201,7 +210,7 @@
     var timer = 0;
     var observer = null;
     var touch = Boolean(window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
-    var lines = smallTalk();
+    var lines = smallTalk(sheet.offsetWidth > 0);
     var line = 0;
     var quiet = 0; // seconds since Ace last had something to say
     var doing = false; // somebody is at the question, so its clock runs
@@ -210,6 +219,7 @@
     var asideTimer = 0;
     var beatTimer = 0;
     var worn = "sweet";
+    var said = "";
     var aside = null; // one line that goes before the others for a moment
 
     // ---- Ace ------------------------------------------------------------------------------
@@ -336,18 +346,20 @@
         if (reduced || fresh || !el.animate) return;
         el.animate([{ transform: "translateY(-38%) rotateX(80deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(0.2, 1.3, 0.4, 1)" });
       });
-      if (words.dataset.said === first + second) return;
-      words.dataset.said = first + second;
-      words.innerHTML = "<span>" + first + "</span><span>" + second + "</span>";
+      if (said === first + second) return;
+      said = first + second;
+      words.forEach(function (box) { box.innerHTML = "<span>" + first + "</span><span>" + second + "</span>"; });
       quiet = 0;
       var beat = pair[3] && !reduced ? BEAT_MS : 0;
       window.clearTimeout(beatTimer);
       face(beat || !pair[3] ? pair[2] : pair[3]);
       tellAce("talk");
       if (beat) beatTimer = window.setTimeout(function () { face(pair[3]); tellAce("talk"); }, beat);
-      if (reduced || !words.animate) return;
-      Array.prototype.forEach.call(words.children, function (line, i) {
-        line.animate([{ transform: "translateY(60%) rotate(3deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, delay: i * (beat || 70), easing: "cubic-bezier(0.2, 1.2, 0.4, 1)", fill: "backwards" });
+      if (reduced || !root.animate) return;
+      words.forEach(function (box) {
+        Array.prototype.forEach.call(box.children, function (line, i) {
+          line.animate([{ transform: "translateY(60%) rotate(3deg)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, delay: i * (beat || 70), easing: "cubic-bezier(0.2, 1.2, 0.4, 1)", fill: "backwards" });
+        });
       });
     }
 
@@ -394,7 +406,7 @@
       }
       if (turning || document.hidden) return;
       if (away && !(away -= 1)) doing = false;
-      if (touch) doing = onScreen;
+      if (touch || !sheet.offsetWidth) doing = onScreen && sheet.offsetWidth > 0;
       if (doing && !answered && !typing()) {
         elapsed += 1;
         pace.style.transform = "scaleX(" + Math.min(1, elapsed / PACE_SECONDS) + ")";
@@ -494,7 +506,8 @@
         var radius = r.width / 3.6;
         if (!r.width || Math.hypot(event.clientX - (r.left + r.width / 2), event.clientY - (r.bottom - radius * 1.5)) > radius * 1.1) return;
         if (ace.model) ace.model.poke();
-        if (ace.el.classList.contains("is-desk")) { mention(SAYS.poke[pokes % SAYS.poke.length]); pokes += 1; }
+        mention(SAYS.poke[pokes % SAYS.poke.length]);
+        pokes += 1;
       });
     });
 
