@@ -24,7 +24,7 @@ const { setKnownDeviceCookie } = require("../utils/loginDevice");
 
 // One message for every login failure, so responses don't reveal whether an account
 // exists, is activated, or has a password.
-const INVALID_LOGIN_MESSAGE = "Invalid email or password. If you haven't activated your account yet, use 'Activate Account'.";
+const INVALID_LOGIN_MESSAGE = "Invalid email or password. If you haven't set a password yet, choose Create account.";
 const ACTIVATION_REQUEST_MESSAGE = "If this email is eligible, an activation link has been sent. Already activated? Log in or use 'Forgot password'.";
 const RESET_REQUEST_MESSAGE = "If an account exists for this email address, password reset instructions have been sent.";
 

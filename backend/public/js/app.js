@@ -156,8 +156,8 @@
     feedback.classList.remove("u-hidden"); // starts hidden via the !important utility
     feedback.style.display = "block";
     feedback.textContent = message;
-    feedback.style.background = isError ? "rgba(239, 68, 68, 0.18)" : "rgba(16, 185, 129, 0.16)";
-    feedback.style.color = isError ? "#fca5a5" : "#6ee7b7";
+    feedback.classList.toggle("is-error", Boolean(isError));
+    feedback.classList.toggle("is-success", !isError);
   }
 
   function safeFriendlyFetchFailure(message) {
@@ -219,38 +219,67 @@
     }
   }
 
+  // Google sizes its button itself (40px high, at most 400px wide), so it is stretched to cover
+  // every pixel of ours: a click anywhere on the button, edges included, reaches Google.
+  var GOOGLE_BUTTON_MAX_WIDTH = 400;
+  var GOOGLE_BUTTON_HEIGHT = 40;
+
+  function fitGoogleCover(container, renderedWidth) {
+    var cover = container.parentElement;
+    if (!cover || !cover.clientWidth) return;
+    container.style.width = renderedWidth + "px";
+    container.style.height = GOOGLE_BUTTON_HEIGHT + "px";
+    container.style.transform = "scale(" + (cover.clientWidth / renderedWidth) + "," + (cover.clientHeight / GOOGLE_BUTTON_HEIGHT) + ")";
+  }
+
   async function setupGoogleButton() {
     var container = document.getElementById("google-signin-container");
-    var googleBtn = document.getElementById("social-google-btn");
+    var face = document.getElementById("social-google-btn");
+    if (!container || !face) return;
 
-    if (googleBtn && !googleBtn.dataset.boundClick) {
-      googleBtn.dataset.boundClick = "true";
-      googleBtn.addEventListener("click", function () {
-        if (window.google && window.google.accounts && window.google.accounts.id) {
-          try {
-            window.google.accounts.id.prompt();
-          } catch (_e) { }
-        }
-      });
-    }
-
-    if (!container) return;
+    // Only reachable while Google's button is not lying over this one: still loading, or refused.
+    face.addEventListener("click", function () {
+      if (googleInitialized) {
+        window.google.accounts.id.prompt();
+        return;
+      }
+      safeShowFeedback("Google sign-in has not loaded yet. Check your connection and try again, or log in with your email.", true);
+    });
 
     try {
-      var clientId = await initializeGoogleAuth();
+      await initializeGoogleAuth();
+      if (!container.isConnected) return; // the page changed while Google was loading
+      var width = Math.round(Math.min(GOOGLE_BUTTON_MAX_WIDTH, container.parentElement.clientWidth || GOOGLE_BUTTON_MAX_WIDTH));
       container.innerHTML = "";
-      if (window.google && window.google.accounts && window.google.accounts.id) {
-        console.log("[Google Auth] rendering button overlay");
-        window.google.accounts.id.renderButton(container, {
-          theme: "outline",
-          size: "large",
-          type: "standard",
-          shape: "rectangular",
-          text: "continue_with",
-          width: 300,
-        });
-        console.log("[Google Auth] GIS button rendered");
+      window.google.accounts.id.renderButton(container, {
+        theme: "outline",
+        size: "large",
+        type: "standard",
+        shape: "rectangular",
+        text: "continue_with",
+        logo_alignment: "center",
+        width: width,
+      });
+      fitGoogleCover(container, width);
+      if (window.ResizeObserver) {
+        new ResizeObserver(function () { fitGoogleCover(container, width); }).observe(container.parentElement);
       }
+      // Google's button has no size until it has loaded, and never gets one if Google refuses.
+      // Once it has, it is the real control and ours is only its picture.
+      var checks = 0;
+      var waiting = window.setInterval(function () {
+        var frame = container.querySelector("iframe");
+        checks += 1;
+        if (frame && frame.offsetWidth > 0) {
+          container.parentElement.classList.add("is-ready");
+          face.tabIndex = -1;
+          face.setAttribute("aria-hidden", "true");
+          console.log("[Google Auth] GIS button rendered");
+        } else if (container.isConnected && checks < 60) {
+          return;
+        }
+        window.clearInterval(waiting);
+      }, 250);
     } catch (err) {
       console.warn("[Google Auth] setup error:", err.message);
     }
@@ -6269,7 +6298,22 @@
     });
   }
 
-  var typewriterTimerId = null;
+  var LOGIN_ICONS = {
+    mail: '<path d="M3.5 6.5h17v11h-17zM4 7l8 6 8-6"/>',
+    lock: '<path d="M6 11h12v8.5H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+    person: '<path d="M12 12a3.7 3.7 0 1 0 0-7.4 3.7 3.7 0 0 0 0 7.4zM5 19.5c.6-3.4 3.4-5 7-5s6.4 1.6 7 5"/>'
+  };
+
+  // Google's button rules ask for Google Sans; only this screen needs it, so only this screen
+  // loads it, cut down to the letters on the button.
+  function loadGoogleButtonFont() {
+    if (document.getElementById("google-button-font")) return;
+    var link = document.createElement("link");
+    link.id = "google-button-font";
+    link.rel = "stylesheet";
+    link.href = "https://fonts.googleapis.com/css2?family=Google+Sans:wght@500&text=" + encodeURIComponent("Continue with Google") + "&display=swap";
+    document.head.appendChild(link);
+  }
 
   /** Shown once on the login screen when the device cap signed this device out. */
   function signedOutNoticeHtml() {
@@ -6280,10 +6324,7 @@
   }
 
   function renderLogin(activeMode, routeParams) {
-    if (typewriterTimerId) {
-      clearTimeout(typewriterTimerId);
-      typewriterTimerId = null;
-    }
+    loadGoogleButtonFont();
 
     activeMode = activeMode || "login";
     routeParams = routeParams || {};
@@ -6293,208 +6334,114 @@
       if (activeMode === "reset-password") activeMode = "complete-reset";
     }
 
+    var loginDesk = window.AceIIIT.loginDesk;
+
+    // One line of the form: a bubble that is shaded in once the field is right, the label (always
+    // visible, above the value) and the input. Passwords get a Show button.
+    function fieldRow(field) {
+      var secret = field.type === "password";
+      return '<div class="login-row' + (secret ? ' aceiiit-password-wrap' : '') + '">' +
+        '<span class="login-mark" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">' + LOGIN_ICONS[field.icon] + '</svg>' +
+        '<svg class="login-mark-fill" viewBox="0 0 24 24" focusable="false"><path pathLength="1" d="M5 9.5L15 4.6 4.6 14.2 19 6.4 6.2 18.2 20 11.4 10 20 19.2 16"/></svg></span>' +
+        '<div class="login-row-main"><label for="' + field.id + '" class="aceiiit-field-label">' + field.label + '</label>' +
+        '<input id="' + field.id + '" name="' + field.name + '" type="' + field.type + '" class="aceiiit-input-field" placeholder="' + (field.placeholder || ' ') + '"' +
+        (field.optional ? '' : ' required') + (field.min ? ' minlength="' + field.min + '"' : '') + ' autocomplete="' + field.autocomplete + '"></div>' +
+        (secret ? '<button type="button" class="aceiiit-password-toggle" data-for="' + field.id + '" aria-label="Show password">Show</button>' : '') +
+        '</div>';
+    }
+
+    function heading(mode, title, note) {
+      return '<div id="auth-header-' + mode + '" class="auth-header-group u-hidden">' +
+        '<h1 class="aceiiit-form-title">' + title + '</h1>' +
+        (note ? '<p class="aceiiit-form-subtitle">' + note + '</p>' : '') +
+        (mode === "login" ? signedOutNoticeHtml() : '') +
+        '</div>';
+    }
+
+    function form(id, rows, after, buttonId, buttonLabel) {
+      return '<form id="' + id + '" class="login-form u-hidden">' +
+        '<div class="login-fields">' + rows.map(fieldRow).join("") + '</div>' + after +
+        '<button class="aceiiit-btn-primary" type="submit" id="' + buttonId + '">' + buttonLabel + '</button>' +
+        '</form>';
+    }
+
+    var eightOrMore = ' <small>8+ characters</small>';
+
     app.innerHTML = buildShell(
-      '<div class="aceiiit-login-viewport">' +
+      '<div class="aceiiit-login-viewport" data-ace="idle">' +
+      '<div class="login-theme">' + getThemeToggleMarkup() + '</div>' +
 
-      '<!-- Left Side: Authentication Form -->' +
-      '<div class="aceiiit-form-side">' +
-      '<div class="aceiiit-form-container">' +
-      '<div class="aceiiit-brand-header">' +
-      '<img src="assets/favicon-round.svg" alt="AceIIIT Logo" class="brand-logo" />' +
-      '<span>ACEIIIT</span>' +
-      '</div>' +
+      '<div class="login-form-side">' +
+      '<div class="login-brand">' + aceiiitWordmarkHtml() + '</div>' +
 
-      '<!-- Mode Headers -->' +
-      '<div id="auth-header-login" class="auth-header-group">' +
-      '<h1 class="aceiiit-form-title">Log in</h1>' +
-      '<p class="aceiiit-form-subtitle">Access your ACEIIIT mock portal, tests, and analytics.</p>' +
-      signedOutNoticeHtml() +
+      // The form is an admit card: two folder tabs, the fields, a tear line, and Google on the stub.
+      '<div class="login-card-wrap">' +
+      '<div class="login-tabs">' +
+      '<button type="button" class="login-tab" data-auth-switch="login">Log in</button>' +
+      '<button type="button" class="login-tab" data-auth-switch="activate">Create account</button>' +
       '</div>' +
-      '<div id="auth-header-activate" class="auth-header-group u-hidden">' +
-      '<h1 class="aceiiit-form-title">Create your account</h1>' +
-      '<p class="aceiiit-form-subtitle">Create an ACEIIIT account to access mock tests, practice papers, and performance analytics.</p>' +
-      '</div>' +
-      '<div id="auth-header-forgot" class="auth-header-group u-hidden">' +
-      '<h1 class="aceiiit-form-title">Reset Password</h1>' +
-      '<p class="aceiiit-form-subtitle">Enter your registered email address to receive password reset instructions.</p>' +
-      '</div>' +
-      '<div id="auth-header-complete-activation" class="auth-header-group u-hidden">' +
-      '<h1 class="aceiiit-form-title">Set Password</h1>' +
-      '<p class="aceiiit-form-subtitle">Set up a strong password to complete your account activation.</p>' +
-      '</div>' +
-      '<div id="auth-header-complete-reset" class="auth-header-group u-hidden">' +
-      '<h1 class="aceiiit-form-title">New Password</h1>' +
-      '<p class="aceiiit-form-subtitle">Enter a new password for your account.</p>' +
-      '</div>' +
+      '<div class="login-card">' +
+      loginDesk.cardAceHtml() +
+      '<div class="login-card-main">' +
+      heading("login", "Ready for your next mock?") +
+      heading("activate", "Create your account", "We'll email you a link to set your password.") +
+      heading("forgot", "Reset your password", "We'll email you a link to choose a new one.") +
+      heading("complete-activation", "Set your password", "One last step before your account is ready.") +
+      heading("complete-reset", "Choose a new password", "You'll use it from your next log in.") +
 
-      '<!-- 1. Normal Login Form (Email + Password) -->' +
-      '<form id="login-form" class="auth-form-body-v2">' +
-      '<div class="field-v2">' +
-      '<label for="login-email" class="aceiiit-field-label">Email Address</label>' +
-      '<input id="login-email" name="email" type="email" class="aceiiit-input-field" placeholder="Enter your email address" required autocomplete="email">' +
-      '</div>' +
-      '<div class="field-v2 u-mt-md">' +
-      '<label for="login-password" class="aceiiit-field-label">Password</label>' +
-      '<div class="aceiiit-password-wrap">' +
-      '<input id="login-password" name="password" type="password" class="aceiiit-input-field" placeholder="Enter your password" required autocomplete="current-password">' +
-      '<button type="button" class="aceiiit-password-toggle" data-for="login-password" aria-label="Toggle password visibility">Show</button>' +
-      '</div>' +
-      '</div>' +
+      form("login-form", [
+        { id: "login-email", name: "email", type: "email", icon: "mail", label: "Email", placeholder: "you@example.com", autocomplete: "username" },
+        { id: "login-password", name: "password", type: "password", icon: "lock", label: "Password", autocomplete: "current-password" }
+      ], '<button type="button" class="aceiiit-link login-forgot" data-auth-switch="forgot-password">Forgot password?</button>', "login-submit-btn", "Log in") +
 
-      '<div class="aceiiit-form-row u-mt-md">' +
-      '<label class="aceiiit-checkbox-label">' +
-      '<input type="checkbox" id="remember-me-login" checked>' +
-      '<span>Remember me</span>' +
-      '</label>' +
-      '<button type="button" class="aceiiit-link" data-auth-switch="forgot-password">Forgot password?</button>' +
+      form("activate-request-form", [
+        { id: "activate-email", name: "email", type: "email", icon: "mail", label: "Email", placeholder: "you@example.com", autocomplete: "email" }
+      ], '', "activate-send-btn", "Create account") +
+
+      form("forgot-password-form", [
+        { id: "forgot-email", name: "email", type: "email", icon: "mail", label: "Email", placeholder: "you@example.com", autocomplete: "email" }
+      ], '', "forgot-send-btn", "Send reset link") +
+
+      form("complete-activation-form", [
+        { id: "complete-activation-name", name: "name", type: "text", icon: "person", label: 'Full name <small>optional</small>', optional: true, autocomplete: "name" },
+        { id: "complete-activation-pass", name: "password", type: "password", icon: "lock", label: "New password" + eightOrMore, min: 8, autocomplete: "new-password" },
+        { id: "complete-activation-confirm", name: "confirmPassword", type: "password", icon: "lock", label: "Type it again", min: 8, autocomplete: "new-password" }
+      ], '<input type="hidden" id="complete-activation-token" name="token">', "complete-activation-btn", "Activate and log in") +
+
+      form("complete-reset-form", [
+        { id: "complete-reset-pass", name: "password", type: "password", icon: "lock", label: "New password" + eightOrMore, min: 8, autocomplete: "new-password" },
+        { id: "complete-reset-confirm", name: "confirmPassword", type: "password", icon: "lock", label: "Type it again", min: 8, autocomplete: "new-password" }
+      ], '<input type="hidden" id="complete-reset-token" name="token">', "complete-reset-btn", "Save new password") +
+
+      '<div id="auth-feedback" class="portal-feedback-banner is-error u-hidden" role="alert"></div>' +
       '</div>' +
 
-      '<div class="auth-actions-v2 u-mt-md">' +
-      '<button class="aceiiit-btn-primary" type="submit" id="login-submit-btn">LOG IN</button>' +
-      '</div>' +
-      '</form>' +
+      '<div class="login-tear"><span>or</span></div>' +
 
-      '<!-- 2. Account Registration Request Form -->' +
-      '<form id="activate-request-form" class="auth-form-body-v2 u-hidden">' +
-      '<div class="field-v2">' +
-      '<label for="activate-email" class="aceiiit-field-label">Email Address</label>' +
-      '<input id="activate-email" name="email" type="email" class="aceiiit-input-field" placeholder="Enter your email address" required autocomplete="email">' +
-      '</div>' +
-
-      '<div class="auth-actions-v2 u-mt-lg">' +
-      '<button class="aceiiit-btn-primary" type="submit" id="activate-send-btn">CREATE ACCOUNT</button>' +
-      '</div>' +
-      '</form>' +
-
-      '<!-- 3. Forgot Password Request Form -->' +
-      '<form id="forgot-password-form" class="auth-form-body-v2 u-hidden">' +
-      '<div class="field-v2">' +
-      '<label for="forgot-email" class="aceiiit-field-label">Account Email Address</label>' +
-      '<input id="forgot-email" name="email" type="email" class="aceiiit-input-field" placeholder="Enter your registered email" required autocomplete="email">' +
-      '</div>' +
-
-      '<div class="auth-actions-v2 u-mt-lg">' +
-      '<button class="aceiiit-btn-primary" type="submit" id="forgot-send-btn">Send Reset Link</button>' +
-      '</div>' +
-      '</form>' +
-
-      '<!-- 4. Complete Activation Form -->' +
-      '<form id="complete-activation-form" class="auth-form-body-v2 u-hidden">' +
-      '<input type="hidden" id="complete-activation-token" name="token">' +
-      '<div class="field-v2">' +
-      '<label for="complete-activation-name" class="aceiiit-field-label">Full Name <small class="u-text-muted">(optional)</small></label>' +
-      '<input id="complete-activation-name" name="name" type="text" class="aceiiit-input-field" placeholder="Enter your full name">' +
-      '</div>' +
-      '<div class="field-v2 u-mt-md">' +
-      '<label for="complete-activation-pass" class="aceiiit-field-label">New Password (min 8 chars)</label>' +
-      '<div class="aceiiit-password-wrap">' +
-      '<input id="complete-activation-pass" name="password" type="password" class="aceiiit-input-field" placeholder="Create a strong password" minlength="8" required autocomplete="new-password">' +
-      '<button type="button" class="aceiiit-password-toggle" data-for="complete-activation-pass" aria-label="Toggle password visibility">Show</button>' +
-      '</div>' +
-      '</div>' +
-      '<div class="field-v2 u-mt-md">' +
-      '<label for="complete-activation-confirm" class="aceiiit-field-label">Confirm Password</label>' +
-      '<div class="aceiiit-password-wrap">' +
-      '<input id="complete-activation-confirm" name="confirmPassword" type="password" class="aceiiit-input-field" placeholder="Re-enter password" minlength="8" required autocomplete="new-password">' +
-      '<button type="button" class="aceiiit-password-toggle" data-for="complete-activation-confirm" aria-label="Toggle password visibility">Show</button>' +
-      '</div>' +
-      '</div>' +
-
-      '<div class="auth-actions-v2 u-mt-lg">' +
-      '<button class="aceiiit-btn-primary" type="submit" id="complete-activation-btn">Activate Account & Log In</button>' +
-      '</div>' +
-      '</form>' +
-
-      '<!-- 5. Complete Password Reset Form -->' +
-      '<form id="complete-reset-form" class="auth-form-body-v2 u-hidden">' +
-      '<input type="hidden" id="complete-reset-token" name="token">' +
-      '<div class="field-v2">' +
-      '<label for="complete-reset-pass" class="aceiiit-field-label">New Password (min 8 chars)</label>' +
-      '<div class="aceiiit-password-wrap">' +
-      '<input id="complete-reset-pass" name="password" type="password" class="aceiiit-input-field" placeholder="Enter new password" minlength="8" required autocomplete="new-password">' +
-      '<button type="button" class="aceiiit-password-toggle" data-for="complete-reset-pass" aria-label="Toggle password visibility">Show</button>' +
-      '</div>' +
-      '</div>' +
-      '<div class="field-v2 u-mt-md">' +
-      '<label for="complete-reset-confirm" class="aceiiit-field-label">Confirm New Password</label>' +
-      '<div class="aceiiit-password-wrap">' +
-      '<input id="complete-reset-confirm" name="confirmPassword" type="password" class="aceiiit-input-field" placeholder="Re-enter new password" minlength="8" required autocomplete="new-password">' +
-      '<button type="button" class="aceiiit-password-toggle" data-for="complete-reset-confirm" aria-label="Toggle password visibility">Show</button>' +
-      '</div>' +
-      '</div>' +
-
-      '<div class="auth-actions-v2 u-mt-lg">' +
-      '<button class="aceiiit-btn-primary" type="submit" id="complete-reset-btn">Save New Password & Log In</button>' +
-      '</div>' +
-      '</form>' +
-
-      '<div id="auth-feedback" class="portal-feedback-banner is-error u-hidden u-mt-md" role="alert"></div>' +
-
-      '<div class="auth-divider-v2" style="margin:20px 0 14px 0;">' +
-      '<span>or continue with</span>' +
-      '</div>' +
-
-      '<!-- Social Buttons -->' +
-      '<div class="auth-social-row-v2 u-flex-center u-gap-md">' +
-      '<button type="button" class="auth-social-card-btn u-flex-1" id="social-google-btn" style="position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center;">' +
-      '<svg class="social-icon" width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>' +
-      '<span>Google</span>' +
-      '<div id="google-signin-container" style="position: absolute; inset: 0; opacity: 0.001; pointer-events: auto; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;"></div>' +
+      '<div class="login-stub">' +
+      // Google's own button (an iframe) lies invisibly over ours and takes the click; see setupGoogleButton.
+      '<div class="login-google">' +
+      '<button type="button" class="login-google-face" id="social-google-btn">' +
+      '<svg class="login-google-g" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>' +
+      '<span>Continue with Google</span>' +
       '</button>' +
-      '<button type="button" class="auth-social-card-btn u-flex-1" id="social-apple-btn">' +
-      '<svg class="social-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.35c.66-.8 1.11-1.92.99-3.04-.96.04-2.13.64-2.82 1.44-.61.71-1.15 1.86-.99 2.96 1.08.08 2.17-.55 2.82-1.36z"/></svg>' +
-      '<span>Apple</span>' +
-      '</button>' +
+      '<div class="login-google-cover"><div id="google-signin-container"></div></div>' +
+      '</div>' +
+      '<p id="auth-toggle-prompt" class="login-back"></p>' +
+      '</div>' +
+      '</div>' +
       '</div>' +
 
-      '<div class="auth-footer-v2 u-mt-md">' +
-      '<p id="auth-toggle-prompt"></p>' +
       '<div class="auth-credit">' + karvonCreditHtml() + '</div>' +
       '</div>' +
-      '</div>' +
-      '</div>' +
 
-      '<!-- Right Side: Editorial Poster -->' +
-      '<div class="aceiiit-editorial-side">' +
-      '<div class="aceiiit-editorial-inner">' +
-      '<div>' +
-      '<div class="aceiiit-editorial-top">' +
-      '<div style="display:flex; align-items:center; gap:8px;">' +
-      '<img src="assets/favicon-round.svg" alt="AceIIIT Logo" class="brand-logo" />' +
-      '<strong>ACEIIIT</strong>' +
-      '</div>' +
-      '<div style="display:flex; align-items:center; gap:12px;">' +
-      '<span>UGEE Pattern Portal</span>' +
-      getThemeToggleMarkup() +
-      '</div>' +
-      '</div>' +
-
-      '<div class="aceiiit-typewriter-container">' +
-      '<div class="aceiiit-eyebrow">ACEIIIT TEST SYSTEM</div>' +
-      '<h2 class="aceiiit-headline-editorial" id="typewriter-headline"></h2>' +
-      '<p class="aceiiit-editorial-subtext">Timed sectional workflow, locked paper flow, detailed analytics in one platform.</p>' +
-      '</div>' +
-      '</div>' +
-
-      '<div class="aceiiit-bottom-logo-showcase">' +
-      '<div class="aceiiit-logo-bg-aura" aria-hidden="true">' +
-      '<div class="aura-glow-orb"></div>' +
-      '<div class="aura-ring-pulse ring-a"></div>' +
-      '<div class="aura-ring-pulse ring-b"></div>' +
-      '</div>' +
-      '<div class="aceiiit-logo-hero-content">' +
-      '<div class="aceiiit-logo-hero-img-wrap">' +
-      '<img src="assets/favicon-round.svg" alt="ACEIIIT Emblem" class="aceiiit-logo-hero-img" onerror="this.onerror=null; this.src=\'assets/favicon-current.jpeg\';">' +
-      '</div>' +
-      '</div>' +
-      '</div>' +
-      '</div>' +
-      '</div>' +
+      loginDesk.deskHtml() +
 
       '</div>',
       { hideFooter: true, fluid: true }
     );
 
+    var desk = loginDesk.mount(app.querySelector(".aceiiit-login-viewport"));
     var currentMode = activeMode;
     var loginForm = document.getElementById("login-form");
     var activateReqForm = document.getElementById("activate-request-form");
@@ -6526,25 +6473,32 @@
 
       if (mode === "activate") {
         setShown(document.getElementById("auth-header-activate"), "block");
-        setShown(activateReqForm, "flex");
-        togglePrompt.innerHTML = 'Already have an account? <button type="button" class="aceiiit-link" data-auth-switch="login">Sign in</button>';
+        setShown(activateReqForm, "block");
+        togglePrompt.innerHTML = "";
       } else if (mode === "forgot-password") {
         setShown(document.getElementById("auth-header-forgot"), "block");
-        setShown(forgotForm, "flex");
-        togglePrompt.innerHTML = 'Remembered your password? <button type="button" class="aceiiit-link" data-auth-switch="login">Sign in</button>';
+        setShown(forgotForm, "block");
+        togglePrompt.innerHTML = '<button type="button" class="aceiiit-link" data-auth-switch="login">Back to log in</button>';
       } else if (mode === "complete-activation") {
         setShown(document.getElementById("auth-header-complete-activation"), "block");
-        setShown(completeActivationForm, "flex");
-        togglePrompt.innerHTML = 'Want to log in with an existing password? <button type="button" class="aceiiit-link" data-auth-switch="login">Sign in</button>';
+        setShown(completeActivationForm, "block");
+        togglePrompt.innerHTML = '<button type="button" class="aceiiit-link" data-auth-switch="login">Back to log in</button>';
       } else if (mode === "complete-reset") {
         setShown(document.getElementById("auth-header-complete-reset"), "block");
-        setShown(completeResetForm, "flex");
-        togglePrompt.innerHTML = 'Want to log in? <button type="button" class="aceiiit-link" data-auth-switch="login">Sign in</button>';
+        setShown(completeResetForm, "block");
+        togglePrompt.innerHTML = '<button type="button" class="aceiiit-link" data-auth-switch="login">Back to log in</button>';
       } else {
         setShown(document.getElementById("auth-header-login"), "block");
-        setShown(loginForm, "flex");
-        togglePrompt.innerHTML = 'First time here? <button type="button" class="aceiiit-link" data-auth-switch="activate">Create account</button>';
+        setShown(loginForm, "block");
+        togglePrompt.innerHTML = "";
       }
+
+      // The password forms sit behind the tab they belong to.
+      var tabMode = mode === "activate" || mode === "complete-activation" ? "activate" : "login";
+      app.querySelectorAll(".login-tab").forEach(function (tab) {
+        if (tab.dataset.authSwitch === tabMode) tab.setAttribute("aria-current", "true");
+        else tab.removeAttribute("aria-current");
+      });
 
       app.querySelectorAll("[data-auth-switch]").forEach(function (btn) {
         btn.onclick = function () {
@@ -6579,149 +6533,7 @@
       }
     }
 
-    // TYPEWRITER ANIMATION ENGINE
-    function startEditorialTypewriter() {
-      var headlineEl = document.getElementById("typewriter-headline");
-      if (!headlineEl) return;
-
-      var prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-      var phrases = [
-        {
-          lines: ["PRACTICE", "UNDER THE", "RIGHT", "PRESSURE."],
-          hasStrike: true,
-          strikeWord: "PRESSURE."
-        },
-        {
-          lines: ["BUILD SPEED.", "BUILD ACCURACY."],
-          hasStrike: false
-        },
-        {
-          lines: ["KNOW CONCEPT.", "BEAT THE CLOCK."],
-          hasStrike: false
-        },
-        {
-          lines: ["PREPARE BEFORE", "REAL TEST."],
-          hasStrike: false
-        }
-      ];
-
-      var phraseIdx = 0;
-
-      if (prefersReducedMotion) {
-        headlineEl.innerHTML =
-          '<span class="aceiiit-line-row">PRACTICE</span>' +
-          '<span class="aceiiit-line-row">UNDER THE</span>' +
-          '<span class="aceiiit-line-row">RIGHT</span>' +
-          '<span class="aceiiit-line-row"><span class="aceiiit-split-word-container active"><span class="aceiiit-split-text">PRESSURE.</span><span class="aceiiit-cut-half top-slice">PRESSURE.</span><span class="aceiiit-cut-half bottom-slice">PRESSURE.</span><span class="aceiiit-strike-line"></span></span></span>';
-        return;
-      }
-
-      function renderPhrase(pObj, charIndex, callback) {
-        if (!document.getElementById("typewriter-headline")) return;
-
-        var fullString = pObj.lines.join("\n");
-        var currentText = fullString.substring(0, charIndex);
-        var currentLines = currentText.split("\n");
-
-        var html = "";
-        for (var i = 0; i < currentLines.length; i++) {
-          var lineText = currentLines[i];
-          var isLastLineInProgress = (i === currentLines.length - 1);
-          var isFullPhraseTyped = (charIndex >= fullString.length);
-
-          if (pObj.hasStrike && lineText.indexOf("PRESSURE") !== -1) {
-            var parts = lineText.split("PRESSURE.");
-            var pre = parts[0] || "";
-            var strikePart = lineText.substring(pre.length);
-            var isStrikeActive = isFullPhraseTyped ? " active" : "";
-
-            html += '<span class="aceiiit-line-row">' +
-              pre +
-              '<span class="aceiiit-split-word-container' + isStrikeActive + '">' +
-              '<span class="aceiiit-split-text">' + strikePart + '</span>' +
-              '<span class="aceiiit-cut-half top-slice">' + strikePart + '</span>' +
-              '<span class="aceiiit-cut-half bottom-slice">' + strikePart + '</span>' +
-              '<span class="aceiiit-strike-line"></span>' +
-              '</span>' +
-              (isLastLineInProgress ? '<span class="aceiiit-cursor" aria-hidden="true"></span>' : '') +
-              '</span>';
-          } else {
-            html += '<span class="aceiiit-line-row">' +
-              lineText +
-              (isLastLineInProgress ? '<span class="aceiiit-cursor" aria-hidden="true"></span>' : '') +
-              '</span>';
-          }
-        }
-
-        headlineEl.innerHTML = html;
-
-        if (charIndex < fullString.length) {
-          var lastTypedChar = fullString.charAt(charIndex - 1);
-          var keyDelay = 75;
-          if (lastTypedChar === ' ' || lastTypedChar === '.' || lastTypedChar === ',') {
-            keyDelay = 160 + Math.floor(Math.random() * 90);
-          } else {
-            keyDelay = 75 + Math.floor(Math.random() * 50);
-          }
-          typewriterTimerId = setTimeout(function () {
-            renderPhrase(pObj, charIndex + 1, callback);
-          }, keyDelay);
-        } else {
-          typewriterTimerId = setTimeout(callback, 3000);
-        }
-      }
-
-      function erasePhrase(pObj, charIndex, callback) {
-        if (!document.getElementById("typewriter-headline")) return;
-
-        var fullString = pObj.lines.join("\n");
-        var currentText = fullString.substring(0, charIndex);
-        var currentLines = currentText.split("\n");
-
-        var html = "";
-        for (var i = 0; i < currentLines.length; i++) {
-          var lineText = currentLines[i];
-          var isLastLine = (i === currentLines.length - 1);
-          html += '<span class="aceiiit-line-row">' +
-            lineText +
-            (isLastLine ? '<span class="aceiiit-cursor" aria-hidden="true"></span>' : '') +
-            '</span>';
-        }
-
-        headlineEl.innerHTML = html;
-
-        if (charIndex > 0) {
-          typewriterTimerId = setTimeout(function () {
-            erasePhrase(pObj, charIndex - 1, callback);
-          }, 28);
-        } else {
-          typewriterTimerId = setTimeout(callback, 300);
-        }
-      }
-
-      function loop() {
-        var pObj = phrases[phraseIdx];
-        renderPhrase(pObj, 1, function () {
-          erasePhrase(pObj, pObj.lines.join("\n").length, function () {
-            phraseIdx = (phraseIdx + 1) % phrases.length;
-            loop();
-          });
-        });
-      }
-
-      loop();
-    }
-
-    setTimeout(startEditorialTypewriter, 60);
-
-    function showFeedback(message, isError) {
-      feedback.classList.remove("u-hidden"); // starts hidden via the !important utility
-      feedback.style.display = "block";
-      feedback.textContent = message;
-      feedback.style.background = isError ? "rgba(239, 68, 68, 0.18)" : "rgba(16, 185, 129, 0.16)";
-      feedback.style.color = isError ? "#fca5a5" : "#6ee7b7";
-    }
+    var showFeedback = safeShowFeedback;
 
     function friendlyFetchFailure(message) {
       var base = message || "Could not reach the backend.";
@@ -6752,13 +6564,14 @@
         }
       } catch (error) {
         if (error && error.requiresActivation) {
-          showFeedback("Your account is not activated yet. Switch to 'Activate Account' to set your password.", true);
+          showFeedback("This account has no password yet. Choose Create account and we'll email you a link to set one.", true);
         } else {
           showFeedback(friendlyFetchFailure(error && error.message ? error.message : "Login failed. Please check your email and password."), true);
         }
+        if (desk) desk.refuse();
       } finally {
         btn.disabled = false;
-        btn.textContent = "LOG IN";
+        btn.textContent = "Log in";
       }
     });
 
@@ -6782,7 +6595,7 @@
         showFeedback(friendlyFetchFailure(error && error.message ? error.message : "Could not request activation link."), true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "Send Activation Link";
+        btn.textContent = "Create account";
       }
     });
 
@@ -6801,7 +6614,7 @@
         showFeedback(friendlyFetchFailure(error && error.message ? error.message : "Could not request password reset."), true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "Send Reset Link";
+        btn.textContent = "Send reset link";
       }
     });
 
@@ -6832,7 +6645,7 @@
         showFeedback(friendlyFetchFailure(error && error.message ? error.message : "Activation failed."), true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "Activate Account & Log In";
+        btn.textContent = "Activate and log in";
       }
     });
 
@@ -6863,7 +6676,7 @@
         showFeedback(friendlyFetchFailure(error && error.message ? error.message : "Password reset failed."), true);
       } finally {
         btn.disabled = false;
-        btn.textContent = "Save New Password & Log In";
+        btn.textContent = "Save new password";
       }
     });
 
@@ -6876,67 +6689,17 @@
           if (input.type === "password") {
             input.type = "text";
             toggle.textContent = "Hide";
+            toggle.setAttribute("aria-label", "Hide password");
           } else {
             input.type = "password";
             toggle.textContent = "Show";
+            toggle.setAttribute("aria-label", "Show password");
           }
         }
       });
     });
 
     setupGoogleButton();
-
-    // REAL SIGN IN WITH APPLE INTEGRATION
-    var appleBtn = document.getElementById("social-apple-btn");
-    if (appleBtn) {
-      appleBtn.addEventListener("click", async function () {
-        showFeedback("Launching Sign in with Apple...", false);
-        try {
-          var config = await auth.getAuthConfig();
-          var clientId = (config && config.appleClientId) || window.ACEIIIT_APPLE_CLIENT_ID;
-          var redirectUri = (config && config.appleRedirectUri) || window.ACEIIIT_APPLE_REDIRECT_URI || (window.location.origin + "/api/auth/apple/callback");
-
-          if (!clientId) {
-            showFeedback("Sign in with Apple is not configured on this server. Please set APPLE_CLIENT_ID in backend/.env.", true);
-            return;
-          }
-
-          if (window.AppleID && window.AppleID.auth) {
-            window.AppleID.auth.init({
-              clientId: clientId,
-              scope: "name email",
-              redirectURI: redirectUri,
-              usePopup: true
-            });
-
-            try {
-              var data = await window.AppleID.auth.signIn();
-              if (data && data.authorization && data.authorization.id_token) {
-                showFeedback("Authenticating with Apple...", false);
-                await auth.appleAuth({
-                  identityToken: data.authorization.id_token,
-                  user: data.user || null
-                });
-                showFeedback("Login successful! Redirecting to dashboard...", false);
-                navigate("dashboard");
-              } else {
-                showFeedback("Apple sign-in was cancelled.", true);
-              }
-            } catch (authErr) {
-              if (authErr && authErr.error === "popup_closed_by_user") {
-                showFeedback("Apple sign-in window was closed.", true);
-              } else {
-                showFeedback(friendlyFetchFailure(authErr && authErr.message ? authErr.message : "Sign in with Apple failed."), true);
-              }
-            }
-          } else {
-            showFeedback("Apple Sign-In JS SDK failed to load. Please check your internet connection.", true);
-          }
-        } catch (err) {
-          showFeedback(friendlyFetchFailure(err && err.message ? err.message : "Apple Sign-In initiation failed."), true);
-        }
-      });
-    }
   }
 
   function renderPrimaryNav(activeView, user) {

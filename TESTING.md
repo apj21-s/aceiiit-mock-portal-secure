@@ -52,6 +52,14 @@ Uses `puppeteer-core` with a locally installed Chrome (`CHROME_PATH`, default
   - SIGTERM exits gracefully.
   - The index migration works as a dry run, applies, and is idempotent; the boot warning
     disappears afterwards.
+- **`login.e2e.js`**: the sign-in screen, with Google's script faked: no Apple button; Google's
+  button covers ours edge to edge at four widths, and if Google refuses, a click opens its
+  popup instead; Ace's shades while a password is typed; a wrong password explains itself; the
+  countdown starts only when somebody is at the question; the warm-up questions mark the right
+  answer and turn to the next sheet; every line Ace can say fits its bubble; every form (log in,
+  create account, forgot, set password) fits from 320 to 1920 px in both themes. Ace is drawn in
+  3D (`js/ace3d.js`) only where there is a graphics chip; headless Chrome gets the pictures in
+  `assets/ace` instead.
 - **`exam.e2e.js`** (24 checks): no token in `localStorage`, httpOnly cookie; QOTD answer
   hidden until submit and persisted; paid test locked without an entitlement; server
   timer; A–D options and number keys; watermark; copy attempt recorded; autosave and
