@@ -187,16 +187,28 @@ const ANSWERS = [
     await page.browserContext().close();
 
     // ---- Phones: the form and Ace, nothing else ----
-    for (const [width, height] of [[360, 740], [375, 667], [390, 800], [412, 860]]) {
+    for (const [width, height] of [[343, 563], [375, 553], [360, 640], [375, 667], [390, 800], [412, 797], [430, 932]]) {
       const phone = await open({ width, height });
       await phone.waitForSelector(".login-ace.is-card.is-3d, .login-ace.is-card.is-still", { timeout: 10000 });
       const m = await phone.evaluate(() => ({
         question: document.querySelector(".login-desk").offsetHeight,
         scroll: document.scrollingElement.scrollHeight - innerHeight,
         said: document.querySelector(".ld-live.is-card").innerText.trim(),
+        below: document.querySelector(".auth-credit").getBoundingClientRect().top - document.querySelector(".login-card").getBoundingClientRect().bottom,
         tabs: document.querySelector(".login-tabs").getBoundingClientRect().top - document.querySelector(".ld-live.is-card").getBoundingClientRect().bottom,
       }));
       check(!m.question && m.scroll <= 0 && m.said && m.tabs >= 0, `${width}x${height}: one screen without the question, Ace talks above the tabs${m.scroll > 0 ? ` (scrolls ${m.scroll}px)` : ""}`);
+      check(m.below < 75, `${width}x${height}: no empty band under the card (${Math.round(m.below)}px)`);
+      // A phone's address bar makes the visible part shorter than 100vh; nothing may ask for more.
+      const asked = await phone.evaluate(() => {
+        document.documentElement.style.setProperty("--app-vh", `${innerHeight - 60}px`);
+        return ["#app", ".page-shell", ".aceiiit-login-viewport"].map((name) => innerHeight - parseFloat(getComputedStyle(document.querySelector(name)).minHeight));
+      });
+      check(asked.every((less) => less === 60), `${width}x${height}: no empty strip under the page when the address bar shows`);
+      const tabs = () => phone.$eval(".login-tabs", (el) => el.getBoundingClientRect().top);
+      const before = await tabs();
+      await phone.evaluate(() => document.querySelector('.login-tab[data-auth-switch="activate"]').click());
+      check((await tabs()) === before, `${width}x${height}: the tabs stay put between Log in and Create account`);
       await phone.browserContext().close();
     }
 
