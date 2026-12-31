@@ -23937,7 +23937,7 @@ html:has(.mp-dialog[open]) { overflow: hidden; }
 .db-row .button { min-height: 40px; }
 .db .db-recent { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; min-height: 52px; padding: 14px 0; border: 0; background: none; color: var(--ink); font: 600 1rem/1.4 var(--font-body); text-align: left; cursor: pointer; }
 
-.db .db-quiz { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; animation: none; max-height: none; overflow: visible; }
+.db .db-quiz, body[data-theme="dark"] .db .db-quiz { margin-top: 2px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; animation: none; max-height: none; overflow: visible; }
 .db .db-quiz:hover { transform: none; box-shadow: none; }
 .db .db-quiz::before, .db .db-quiz::after { content: none; }
 .db .db-quiz .qotd-prompt { margin: 4px 0 14px; font-size: 1.08rem; line-height: 1.55; color: var(--ink); }
@@ -23945,6 +23945,7 @@ html:has(.mp-dialog[open]) { overflow: hidden; }
 .db .db-quiz .qotd-option { display: grid; grid-template-columns: 28px minmax(0, 1fr); min-height: 50px; padding: 12px 10px; border: 0; border-top: 1px solid var(--db-line); border-radius: 0; background: none; box-shadow: none; text-align: left; }
 @media (hover: hover) { .db .db-quiz .qotd-option:not(:disabled):hover { background: color-mix(in srgb, var(--ink) 5%, transparent); transform: none; } }
 .db .db-quiz .qotd-option.is-correct { color: var(--green); font-weight: 700; }
+.db .db-quiz .qotd-result-message:not(:empty), body[data-theme="dark"] .db .db-quiz .qotd-result-message:not(:empty) { margin: 0; padding: 14px 10px; border: 0; border-top: 1px solid var(--db-line); border-radius: 0; background: none; font-weight: 600; }
 .db .db-quiz .qotd-option.is-wrong { color: var(--red); text-decoration: line-through; }
 .db .mp .mp-main { background: none; border: 2px solid var(--gold); color: var(--ink); }
 .db .mp-month-head h3, .db .mp-agenda h3 { font-size: 1.1rem; }
