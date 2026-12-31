@@ -21,11 +21,6 @@
     adminBankResult: null,
     adminBankLoadingKey: "",
     adminActivityTestId: null,
-    dashboardCalendarMonth: "",
-    dashboardReminderDate: "",
-    dashboardPlannerModalDate: "",
-    dashboardScheduleModalTestId: "",
-    dashboardNotificationMessage: "",
     dashboardTouchStartX: 0,
     dashboardTouchStartY: 0,
     imageLightboxUrl: "",
@@ -969,52 +964,6 @@
     var month = String(date.getMonth() + 1).padStart(2, "0");
     var day = String(date.getDate()).padStart(2, "0");
     return year + "-" + month + "-" + day;
-  }
-
-  function toMonthKey(value) {
-    if (!value) return "";
-    var date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return "";
-    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
-  }
-
-  function formatMonthLabel(monthKey) {
-    var parts = String(monthKey || "").split("-");
-    if (parts.length !== 2) return "";
-    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
-    return date.toLocaleString("en-IN", { month: "long", year: "numeric" });
-  }
-
-  function shiftMonthKey(monthKey, delta) {
-    var parts = String(monthKey || "").split("-");
-    var date = parts.length === 2
-      ? new Date(Number(parts[0]), Number(parts[1]) - 1, 1)
-      : new Date();
-    date.setMonth(date.getMonth() + Number(delta || 0));
-    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
-  }
-
-  function buildCalendarCells(monthKey) {
-    var parts = String(monthKey || "").split("-");
-    var date = parts.length === 2
-      ? new Date(Number(parts[0]), Number(parts[1]) - 1, 1)
-      : new Date();
-    var year = date.getFullYear();
-    var month = date.getMonth();
-    var firstDay = new Date(year, month, 1);
-    var startOffset = (firstDay.getDay() + 6) % 7;
-    var totalDays = new Date(year, month + 1, 0).getDate();
-    var cells = [];
-    for (var index = 0; index < 42; index += 1) {
-      var dayNumber = index - startOffset + 1;
-      var cellDate = new Date(year, month, dayNumber);
-      cells.push({
-        iso: toDateInputValue(cellDate),
-        label: cellDate.getDate(),
-        inMonth: dayNumber >= 1 && dayNumber <= totalDays,
-      });
-    }
-    return cells;
   }
 
   function getStoredThemePreference() {
@@ -4306,17 +4255,6 @@
     return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
   }
 
-  function formatReminderLabel(minutes) {
-    var value = Number(minutes || 300);
-    if (value >= 24 * 60 && value % (24 * 60) === 0) {
-      return (value / (24 * 60)) + " day before";
-    }
-    if (value >= 60 && value % 60 === 0) {
-      return (value / 60) + " hour before";
-    }
-    return value + " min before";
-  }
-
   function sameDay(left, right) {
     if (!left || !right) return false;
     return toDateInputValue(left) === toDateInputValue(right);
@@ -4402,35 +4340,6 @@
     });
   }
 
-  function getPlannerStatusMeta(status) {
-    if (status === "completed") {
-      return { label: "Completed", tone: "completed", dot: "is-completed" };
-    }
-    if (status === "missed") {
-      return { label: "Missed", tone: "missed", dot: "is-missed" };
-    }
-    if (status === "ongoing") {
-      return { label: "Ongoing", tone: "live", dot: "is-live" };
-    }
-    return { label: "Planned", tone: "planned", dot: "is-planned" };
-  }
-
-  function getEventsForDate(events, isoDate) {
-    return (events || []).filter(function (event) {
-      return event.date === isoDate;
-    });
-  }
-
-  function getPlannerDayBuckets(events) {
-    var today = toDateInputValue(new Date());
-    var tomorrow = toDateInputValue(new Date(Date.now() + 24 * 60 * 60 * 1000));
-    return {
-      today: (events || []).filter(function (event) { return event.date === today; }),
-      tomorrow: (events || []).filter(function (event) { return event.date === tomorrow; }),
-      upcoming: (events || []).filter(function (event) { return event.date !== today && event.date !== tomorrow && event.status !== "completed"; }),
-    };
-  }
-
   function getWeekRange(dateLike) {
     var date = new Date(dateLike || Date.now());
     date.setHours(0, 0, 0, 0);
@@ -4440,110 +4349,6 @@
     var end = new Date(start);
     end.setDate(start.getDate() + 7);
     return { start: start, end: end };
-  }
-
-  function buildPlannerStats(events) {
-    var totalPlanned = (events || []).length;
-    var completed = (events || []).filter(function (event) { return event.status === "completed"; });
-    var missed = (events || []).filter(function (event) { return event.status === "missed"; });
-    var weekRange = getWeekRange(new Date());
-    var weeklyCompleted = completed.filter(function (event) {
-      var time = new Date(event.plannedAt || 0).getTime();
-      return time >= weekRange.start.getTime() && time < weekRange.end.getTime();
-    }).length;
-    var weeklyGoal = 5;
-    var completionRate = totalPlanned ? Math.round((completed.length / totalPlanned) * 100) : 0;
-    var completedDays = completed.map(function (event) { return event.date; }).filter(Boolean);
-    var uniqueCompletedDays = completedDays.filter(function (day, index, arr) { return arr.indexOf(day) === index; }).sort();
-    var currentStreak = 0;
-    var cursor = new Date();
-    cursor.setHours(0, 0, 0, 0);
-    while (uniqueCompletedDays.indexOf(toDateInputValue(cursor)) >= 0) {
-      currentStreak += 1;
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    var monthlyActivity = completed.filter(function (event) {
-      return sameDay(new Date(event.plannedAt || 0), new Date(event.plannedAt || 0)) &&
-        new Date(event.plannedAt || 0).getMonth() === new Date().getMonth() &&
-        new Date(event.plannedAt || 0).getFullYear() === new Date().getFullYear();
-    }).length;
-    return {
-      totalPlanned: totalPlanned,
-      completed: completed.length,
-      missed: missed.length,
-      completionRate: completionRate,
-      weeklyGoal: weeklyGoal,
-      weeklyCompleted: weeklyCompleted,
-      currentStreak: currentStreak,
-      monthlyActivity: monthlyActivity,
-      weeklyConsistency: Math.min(100, Math.round((weeklyCompleted / weeklyGoal) * 100)),
-    };
-  }
-
-  function buildPlannerRecommendations(events, snapshot) {
-    var completed = (events || []).filter(function (event) {
-      return event.status === "completed" && event.completedAttempt && event.completedAttempt.result;
-    });
-    var byHour = {};
-    completed.forEach(function (event) {
-      var hour = new Date(event.plannedAt || 0).getHours();
-      byHour[hour] = byHour[hour] || { total: 0, count: 0 };
-      byHour[hour].total += Number(event.score || 0);
-      byHour[hour].count += 1;
-    });
-    var bestHour = Object.keys(byHour).sort(function (left, right) {
-      var leftAvg = byHour[left].total / byHour[left].count;
-      var rightAvg = byHour[right].total / byHour[right].count;
-      return rightAvg - leftAvg;
-    })[0];
-    var lastCompletedTestId = completed.length ? completed[completed.length - 1].mockId : "";
-    var nextMock = (snapshot && snapshot.tests || []).find(function (test) {
-      return test.id !== lastCompletedTestId;
-    }) || ((snapshot && snapshot.tests || [])[0] || null);
-    var weakSection = completed.reduce(function (acc, event) {
-      var sectionScores = event.completedAttempt && event.completedAttempt.result && event.completedAttempt.result.sectionScores;
-      if (!sectionScores) return acc;
-      ["SUPR", "REAP"].forEach(function (sectionKey) {
-        acc[sectionKey] = acc[sectionKey] || { score: 0, count: 0 };
-        acc[sectionKey].score += Number(sectionScores[sectionKey] && sectionScores[sectionKey].score || 0);
-        acc[sectionKey].count += 1;
-      });
-      return acc;
-    }, {});
-    var weakSectionKey = Object.keys(weakSection).sort(function (left, right) {
-      return (weakSection[left].score / Math.max(1, weakSection[left].count)) - (weakSection[right].score / Math.max(1, weakSection[right].count));
-    })[0] || "SUPR";
-    return {
-      nextMock: nextMock,
-      weakSection: weakSectionKey,
-      bestHour: bestHour !== undefined ? String(bestHour).padStart(2, "0") + ":00" : "19:00",
-      consistencyTip: completed.length < 3 ? "Schedule 3 mocks this week to build rhythm." : "Keep your streak alive with one more planned mock tomorrow.",
-    };
-  }
-
-  function suggestRescheduleSlot(events, fromDate) {
-    var base = new Date(fromDate || Date.now());
-    base.setHours(19, 0, 0, 0);
-    if (base.getTime() <= Date.now()) {
-      base.setDate(base.getDate() + 1);
-    }
-    for (var dayOffset = 0; dayOffset < 14; dayOffset += 1) {
-      var candidate = new Date(base);
-      candidate.setDate(base.getDate() + dayOffset);
-      var isoDate = toDateInputValue(candidate);
-      var sameDayEvents = getEventsForDate(events, isoDate);
-      if (sameDayEvents.length < 2) {
-        return candidate;
-      }
-    }
-    return new Date(Date.now() + (24 * 60 * 60 * 1000));
-  }
-
-  function requestPlannerNotificationPermission() {
-    if (!("Notification" in window) || Notification.permission !== "default") {
-      return Promise.resolve(("Notification" in window) ? Notification.permission : "unsupported");
-    }
-    return Notification.requestPermission();
   }
 
   function schedulePlannerNotifications(events) {
@@ -4568,91 +4373,13 @@
           });
           notification.onclick = function () {
             window.focus();
-            runtime.dashboardPlannerModalDate = event.date;
-            renderRoute();
+            navigate("dashboard");
+            window.AceIIIT.planner.showDay(event.plannedAt);
           };
         } catch (_err) { }
-        runtime.dashboardNotificationMessage = event.title + " reminder: starts at " + formatTimeOnly(event.plannedAt) + ".";
-        renderRoute();
       }, delay);
       runtime.plannerNotificationTimers.push(timerId);
     });
-  }
-
-  function renderPlannerEventCard(event, options) {
-    options = options || {};
-    var meta = getPlannerStatusMeta(event.status);
-    var title = event.title || "Planned mock";
-    var reminderLabel = formatReminderLabel(event.reminder);
-    var plannedTest = event.mockId && store.getTestById ? store.getTestById(event.mockId) : null;
-    var quickAction = (options.showQuickStart && event.status !== "completed" && !(plannedTest && isTestNotOpenYet(plannedTest)))
-      ? '<button class="button button-secondary button-compact js-start-planned-mock" data-test="' + escapeAttribute(event.mockId) + '" data-event="' + escapeAttribute(event.id) + '">Start Test</button>'
-      : "";
-    var planDate = new Date(event.plannedAt || 0);
-    var endDate = new Date(planDate.getTime() + (event.duration || 180) * 60 * 1000);
-    var formatGCalDate = function (d) { return d.toISOString().replace(/-|:|\.\d\d\d/g, ""); };
-    var origin = window.location.origin || "http://localhost:10000";
-    var testLink = event.mockId ? origin + "/#instructions/" + event.mockId : origin + "/#dashboard";
-    var detailsText = "Subject Focus: " + (event.subjectFocus && event.subjectFocus.length ? event.subjectFocus.join(", ") : "") + "\n\nNotes: " + (event.notes || "") + "\n\nLink: " + testLink;
-    var gCalUrl = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) + "&dates=" + formatGCalDate(planDate) + "/" + formatGCalDate(endDate) + "&details=" + encodeURIComponent(detailsText) + "&location=" + encodeURIComponent(testLink);
-
-    var todayDateValue = toDateInputValue(new Date());
-    var emailStatusHtml = '';
-    if (event.cancelledAt) {
-      emailStatusHtml = '<span style="color: var(--error); font-size: 0.8rem; margin-left: 8px;">Cancelled</span>';
-    } else if (event.failureReason) {
-      emailStatusHtml = '<span style="color: var(--error); font-size: 0.8rem; margin-left: 8px;">Invitation Failed</span>';
-    } else if (event.sentAt) {
-      emailStatusHtml = '<span style="color: var(--success); font-size: 0.8rem; margin-left: 8px;">Invitation Sent</span>';
-    } else {
-      emailStatusHtml = '<span style="color: var(--ink-soft); font-size: 0.8rem; margin-left: 8px;">Pending Invitation...</span>';
-    }
-
-    var actionsHtml = "";
-    if (event.status !== "completed") {
-      actionsHtml = (event.date >= todayDateValue && !event.cancelledAt)
-        ? '<button class="button button-secondary button-compact js-edit-reminder" data-id="' + escapeAttribute(event.id) + '">Edit</button>' +
-        '<button class="button button-secondary button-compact js-delete-reminder" data-id="' + escapeAttribute(event.id) + '">Delete</button>'
-        : '';
-    }
-
-    var extraActions = options.showManageActions ? actionsHtml : "";
-    return (
-      '<article class="planner-event-card status-' + escapeAttribute(meta.tone) + '">' +
-      '<div class="planner-event-head">' +
-      '<div>' +
-      '<strong>' + escapeHtml(title) + '</strong>' +
-      '<div class="helper-text">' + escapeHtml(event.test && event.test.title ? event.test.title : title) + '</div>' +
-      '</div>' +
-      '<span class="planner-status-chip ' + escapeAttribute(meta.tone) + '">' + escapeHtml(meta.label) + '</span>' +
-      '</div>' +
-      '<div class="planner-event-meta">' +
-      '<span class="meta-chip">' + escapeHtml(formatDateOnly(event.plannedAt)) + '</span>' +
-      '<span class="meta-chip">' + escapeHtml(event.startTime) + ' - ' + escapeHtml(event.endTime) + '</span>' +
-      '<span class="meta-chip">' + escapeHtml(String(event.duration || 0)) + ' min</span>' +
-      '</div>' +
-      '<div class="planner-event-meta">' +
-      '<span class="meta-chip">Reminder ' + escapeHtml(reminderLabel) + '</span>' +
-      (event.subjectFocus && event.subjectFocus.length ? '<span class="meta-chip">' + escapeHtml(event.subjectFocus.join(", ")) + '</span>' : '') +
-      (event.score !== null && event.score !== undefined ? '<span class="meta-chip">Score ' + escapeHtml(String(event.score)) + '</span>' : '') +
-      '</div>' +
-      (event.notes ? '<div class="helper-text">' + escapeHtml(event.notes) + '</div>' : '') +
-      '<div class="button-row">' + quickAction + extraActions + (event.completedAttempt ? '<button class="button button-secondary button-compact js-open-result" data-id="' + escapeAttribute(event.completedAttempt.id) + '">Quick Review</button>' : '') + '</div>' +
-      '</article>'
-    );
-  }
-
-  function renderPlannerBucket(title, events, emptyText) {
-    return (
-      '<div class="planner-bucket">' +
-      '<div class="planner-bucket-head"><p class="section-label">' + escapeHtml(title) + '</p><span>' + escapeHtml(String((events || []).length)) + '</span></div>' +
-      ((events || []).length
-        ? '<div class="planner-event-list planner-list-scroll">' + events.map(function (event) {
-          return renderPlannerEventCard(event, { showQuickStart: true });
-        }).join("") + '</div>'
-        : '<div class="empty-state planner-empty">' + escapeHtml(emptyText) + '</div>') +
-      '</div>'
-    );
   }
 
   function rerenderAdminPreserveScroll(user, selectedTestId) {
@@ -7012,68 +6739,35 @@
     if (trigger) openQuickSearch(trigger);
   });
 
-  function buildEditorialCalendarHtml(plannerEvents, activeDate, currentMonthKey, appConfig) {
-    var reminderMonthCells = buildCalendarCells(currentMonthKey);
-    var selectedDateEvents = getEventsForDate(plannerEvents, activeDate);
-
-    var monthCellsHtml = reminderMonthCells.map(function (cell) {
-      var classes = ["editorial-cal-cell"];
-      if (!cell.inMonth) classes.push("is-muted");
-      if (cell.iso === activeDate) classes.push("is-selected");
-      if (cell.iso === toDateInputValue(new Date())) classes.push("is-today");
-
-      var cellEvents = getEventsForDate(plannerEvents, cell.iso);
-      var dotsHtml = cellEvents.slice(0, 3).map(function (ev) {
-        var dotColor = ev.status === "completed" ? "dot-completed" : (ev.status === "ongoing" ? "dot-live" : "dot-planned");
-        return '<span class="cal-dot ' + dotColor + '"></span>';
-      }).join("");
-
-      return (
-        '<button type="button" class="' + classes.join(" ") + '" data-calendar-date="' + escapeAttribute(cell.iso) + '">' +
-        '<span class="cal-day-num">' + cell.label + '</span>' +
-        '<span class="cal-dots-wrap">' + dotsHtml + '</span>' +
-        '</button>'
-      );
-    }).join("");
-
-    var selectedDateEventsHtml = selectedDateEvents.length
-      ? selectedDateEvents.map(function (ev) {
-        return (
-          '<div class="editorial-cal-event-row">' +
-          '<div class="event-row-info">' +
-          '<strong>' + escapeHtml(ev.title) + '</strong>' +
-          '<span>' + escapeHtml(ev.startTime) + ' &bull; ' + (ev.testId ? 'Mock Paper' : 'Study Plan') + '</span>' +
-          '</div>' +
-          (ev.testId ? '<button class="button button-secondary button-compact js-open-instructions" data-id="' + escapeAttribute(ev.testId) + '">View</button>' : '') +
-          '</div>'
-        );
-      }).join("")
-      : '<div class="empty-state planner-empty" style="padding:12px 0;">No events scheduled for this date.</div>';
-
-    return (
-      '<div class="editorial-calendar-block">' +
-      '<div class="editorial-cal-header">' +
-      '<strong class="editorial-cal-month">' + escapeHtml(formatMonthLabel(currentMonthKey).toUpperCase()) + '</strong>' +
-      '<div class="button-row">' +
-      '<button class="button button-secondary button-compact planner-arrow-button" type="button" id="calendar-prev-month" aria-label="Previous month">&larr;</button>' +
-      '<button class="button button-secondary button-compact planner-arrow-button" type="button" id="calendar-next-month" aria-label="Next month">&rarr;</button>' +
-      '</div>' +
-      '</div>' +
-      '<div class="editorial-cal-weekdays">' +
-      '<span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span><span>SAT</span><span>SUN</span>' +
-      '</div>' +
-      '<div class="editorial-cal-grid" id="planner-calendar-grid">' +
-      monthCellsHtml +
-      '</div>' +
-      '<div class="editorial-cal-selected-panel">' +
-      '<div class="selected-panel-head">' +
-      '<span class="section-label">SELECTED DATE</span>' +
-      '<strong>' + escapeHtml(formatDateOnly(activeDate).toUpperCase()) + '</strong>' +
-      '</div>' +
-      selectedDateEventsHtml +
-      '</div>' +
-      '</div>'
-    );
+  /** Fills the planner on the page just drawn; `redraw` draws that page again after a change. */
+  function showPlanner(user, redraw) {
+    var snapshot = store.getDashboardSnapshot(user.id);
+    var appConfig = store.getAppConfig ? store.getAppConfig() : {};
+    window.AceIIIT.planner.show({
+      userId: user.id,
+      events: buildPlannerEvents(snapshot, store.listReminders()),
+      mocks: snapshot.tests.filter(function (test) {
+        return test && !test.isPractice && (test.status === "live" || test.status === "scheduled") && !isTestLocked(test, user);
+      }).map(function (test) { return { id: test.id, title: test.title }; }),
+      examDay: appConfig.ugeeExamDate || null,
+      examLabel: targetExamLabel(),
+      googleOn: function () {
+        var google = runtime.googleCalendarState || {};
+        return google.status === "connected" && Boolean(google.autoAddEnabled);
+      },
+      canStart: function (plan) { return Boolean(plan.test) && !isTestNotOpenYet(plan.test); },
+      start: function (testId) {
+        if (store.getInProgressAttempt(user.id, testId)) launchExam(user, testId);
+        else navigate("instructions/" + testId);
+      },
+      result: function (attemptId) { navigate("results/" + attemptId); },
+      save: function (planId, plan) { return planId ? store.updateReminder(planId, plan) : store.createReminder(plan); },
+      remove: function (planId) {
+        return store.deleteReminder(planId).then(function () { showUndoToast("Plan deleted. A cancellation is on its way to your email."); });
+      },
+      changed: redraw,
+      failed: function (message) { uiAlert(message, { title: "Plan not deleted", tone: "error" }); }
+    });
   }
 
   function renderExams(user, subTab) {
@@ -11123,7 +10817,6 @@
   function renderUpdates(user, subTab) {
     subTab = subTab || "notices";
     var appConfig = store.getAppConfig ? store.getAppConfig() : { noticeTitle: "", noticeBody: "" };
-    var plannerEvents = store.getPlannerEvents ? store.getPlannerEvents(user.id) : [];
 
     var noticesHtml = (
       '<div class="updates-notice-list">' +
@@ -11135,9 +10828,7 @@
       '</div>'
     );
 
-    var calendarViewHtml = buildEditorialCalendarHtml(plannerEvents, runtime.dashboardReminderDate, runtime.dashboardCalendarMonth, appConfig);
-
-    var activeContentHtml = subTab === "events" ? calendarViewHtml : noticesHtml;
+    var activeContentHtml = subTab === "events" ? window.AceIIIT.planner.html() : noticesHtml;
 
     app.innerHTML = buildShell(
       renderPrimaryNav("updates", user) +
@@ -11154,6 +10845,7 @@
       '</div>',
       { fluid: true }
     );
+    if (subTab === "events") showPlanner(user, function () { renderUpdates(user, subTab); });
   }
 
   function bindAccountDataActions(user) {
@@ -11598,6 +11290,16 @@
     });
   }
 
+  // The drawn icons of the dashboard's sections.
+  var DASHBOARD_ICONS = {
+    quiz: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#ffed92" fill-rule="evenodd" d="M 26 48 26 51 27 52 27 54 31 58 31 75 48 75 49 74 49 69 50 68 50 61 51 60 51 55 52 54 52 52 53 51 52 50 52 48 Z M 34 52 45 52 47 54 47 63 42 68 33 68 32 67 32 66 31 65 31 55 Z"/><path fill="#000000" fill-rule="evenodd" d="M 41 62 41 66 42 65 41 64 Z M 46 56 46 61 45 62 46 61 Z M 45 54 34 54 33 55 33 65 33 55 34 54 Z M 22 43 22 45 24 47 25 46 53 46 54 47 54 49 54 47 55 46 23 46 22 45 Z M 48 33 48 35 49 35 48 34 Z M 50 28 49 29 49 31 49 29 Z M 29 28 30 28 31 29 31 30 31 29 30 28 Z M 43 27 43 35 43 32 45 30 44 31 43 30 Z M 21 25 21 26 22 27 21 26 Z M 29 20 29 22 28 23 29 23 30 24 30 25 30 24 29 23 Z M 36 21 38 19 41 19 43 21 41 19 38 19 Z"/><path fill="#b3d8fb" fill-rule="evenodd" d="M 44 55 35 55 35 65 39 65 39 62 41 60 44 60 Z M 38 21 37 22 37 29 38 30 38 34 41 34 41 29 42 28 42 22 41 21 Z"/><path fill="#8795da" fill-rule="evenodd" d="M 16 66 16 75 28 75 28 66 Z M 38 37 38 40 41 40 41 37 Z"/><path fill="#50423a" fill-rule="evenodd" d="M 14 59 15 60 15 63 16 64 28 64 16 64 15 63 15 60 Z M 45 25 46 26 46 27 46 26 Z M 37 16 38 17 38 18 38 17 Z"/><path fill="#ff85ae" fill-rule="evenodd" d="M 16 59 16 63 28 63 28 60 27 59 27 58 26 57 18 57 Z M 28 21 27 20 27 19 26 19 25 20 22 20 21 21 21 22 22 23 24 23 25 22 27 22 Z"/><path fill="#d69d69" fill-rule="evenodd" d="M 24 43 24 45 54 45 55 44 55 43 Z"/><path fill="#616b68" fill-rule="evenodd" d="M 45 55 45 60 44 61 41 61 44 61 45 60 Z"/><path fill="#8cb07a" fill-rule="evenodd" d="M 57 20 55 20 54 19 53 19 53 20 54 20 56 22 55 23 52 23 54 25 53 26 52 26 51 27 53 27 54 28 54 29 53 30 50 30 52 32 51 33 50 33 49 34 51 34 52 35 52 36 51 37 49 37 50 38 50 39 49 40 48 40 52 40 52 39 53 38 53 35 54 34 54 31 55 30 55 27 56 26 56 24 57 23 Z"/><path fill="#0f100e" fill-rule="evenodd" d="M 44 62 44 63 43 64 44 63 Z"/><path fill="#21221f" fill-rule="evenodd" d="M 15 59 14 60 14 64 15 64 14 63 14 60 Z M 43 23 43 24 44 24 Z"/><path fill="#151616" fill-rule="evenodd" d="M 38 16 37 17 37 18 37 17 Z"/><path fill="#3a2f31" fill-rule="evenodd" d="M 19 56 25 56 26 55 25 56 24 55 20 55 Z M 36 37 36 40 37 40 37 37 Z M 30 27 31 28 31 27 Z M 42 17 41 17 41 18 Z"/><path fill="#f0db7c" fill-rule="evenodd" d="M 24 31 25 32 25 34 26 35 26 38 27 39 27 40 28 40 27 39 27 36 26 35 26 32 25 31 Z M 28 30 29 31 29 33 30 34 30 37 31 38 31 40 32 40 32 39 31 38 31 35 30 34 30 31 29 30 Z"/><path fill="#f1efde" fill-rule="evenodd" d="M 28 26 27 25 26 25 25 26 23 26 24 27 24 28 25 27 28 27 Z"/><path fill="#070706" fill-rule="evenodd" d="M 22 29 23 30 23 31 23 30 Z"/></g></svg></span>',
+    next: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#f3e7d7" fill-rule="evenodd" d="M 13 28 13 46 14 47 14 48 17 51 54 51 54 28 Z M 43 46 44 45 51 45 52 46 52 47 51 48 44 48 43 47 Z M 23 46 24 45 31 45 32 46 32 47 31 48 24 48 23 47 Z M 36 43 37 42 40 42 41 43 41 46 40 47 37 47 36 46 Z M 16 43 17 42 20 42 21 43 21 46 20 47 17 47 16 46 Z M 43 42 44 41 51 41 52 42 52 43 51 44 44 44 43 43 Z M 23 42 24 41 31 41 32 42 32 43 31 44 24 44 23 43 Z M 43 36 44 35 51 35 52 36 52 37 51 38 44 38 43 37 Z M 23 36 24 35 31 35 32 36 32 37 31 38 24 38 23 37 Z M 36 33 37 32 40 32 41 33 41 36 40 37 37 37 36 36 Z M 16 33 17 32 20 32 21 33 21 36 20 37 17 37 16 36 Z M 43 32 44 31 51 31 52 32 52 33 51 34 44 34 43 33 Z M 23 32 24 31 31 31 32 32 32 33 31 34 24 34 23 33 Z"/><path fill="#929292" fill-rule="evenodd" d="M 62 21 60 21 59 20 55 20 55 23 59 23 60 24 60 55 59 56 25 56 26 57 27 57 28 58 29 58 30 59 31 59 32 60 32 59 33 58 34 58 35 59 35 61 38 61 39 62 47 62 48 63 60 63 61 62 62 62 62 61 63 60 63 24 62 23 Z M 12 20 8 20 7 21 5 21 5 28 6 29 6 32 7 33 7 34 7 24 8 23 12 23 Z"/><path fill="#68c06b" fill-rule="evenodd" d="M 38 18 37 17 36 18 36 19 38 19 Z M 13 12 13 14 14 15 14 17 15 18 15 19 16 20 16 21 18 23 18 15 19 14 24 14 25 16 24 17 21 17 21 18 24 18 25 19 25 20 24 21 21 21 21 22 24 22 25 23 25 24 24 25 21 25 22 25 23 26 25 26 26 27 54 27 54 12 Z M 42 14 43 14 45 16 45 17 46 17 46 16 48 14 49 14 50 15 50 24 49 25 48 25 47 24 47 23 46 24 45 24 44 23 44 24 43 25 42 25 41 24 41 15 Z M 35 14 39 14 41 16 41 24 40 25 39 25 38 24 38 22 36 22 36 24 35 25 34 25 33 24 33 16 Z M 26 14 28 14 29 15 29 16 29 15 30 14 32 14 33 15 33 16 32 17 32 18 31 19 31 20 32 21 32 22 33 23 33 24 32 25 30 25 29 24 29 23 29 24 28 25 26 25 25 24 25 23 26 22 26 21 27 20 27 19 26 18 26 17 25 16 25 15 Z"/><path fill="#94eafc" fill-rule="evenodd" d="M 59 25 58 24 55 24 55 51 54 52 19 52 21 54 22 54 23 55 58 55 59 54 Z M 9 24 8 25 8 38 9 39 9 40 11 42 11 43 12 44 12 24 Z"/><path fill="#686868" fill-rule="evenodd" d="M 4 28 4 60 7 63 39 63 36 63 35 62 33 62 32 61 30 61 29 60 28 60 27 59 26 59 24 57 23 57 22 56 8 56 7 55 7 38 6 37 6 35 5 34 5 32 4 31 Z"/><path fill="#606060" fill-rule="evenodd" d="M 44 46 44 47 51 47 51 46 Z M 24 46 24 47 31 47 31 46 Z M 44 42 44 43 51 43 51 42 Z M 24 42 24 43 31 43 31 42 Z M 44 36 44 37 51 37 51 36 Z M 24 36 24 37 31 37 31 36 Z M 44 32 44 33 51 33 51 32 Z M 24 32 24 33 31 33 31 32 Z"/><path fill="#494949" fill-rule="evenodd" d="M 23 71 44 71 39 66 39 65 38 64 29 64 29 65 Z"/><path fill="#5ed2f2" fill-rule="evenodd" d="M 8 40 8 54 9 55 21 55 20 55 17 52 13 52 12 51 12 46 10 44 10 43 8 41 Z"/><path fill="#fe8d3c" fill-rule="evenodd" d="M 37 43 37 46 40 46 40 43 Z M 17 43 17 46 20 46 20 43 Z M 37 33 37 36 40 36 40 33 Z M 17 33 17 36 20 36 20 33 Z"/><path fill="#57b15e" fill-rule="evenodd" d="M 13 15 13 27 25 27 23 27 22 26 21 26 20 25 19 25 15 21 15 20 14 19 14 18 13 17 Z"/><path fill="#ced9c4" fill-rule="evenodd" d="M 13 47 13 51 16 51 13 48 Z"/><path fill="#2e2e2e" fill-rule="evenodd" d="M 33 59 33 60 34 60 34 59 Z"/></g></svg></span>',
+    notice: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 10 75 10 76 19 76 11 76 Z M 62 71 63 71 64 72 64 74 64 72 63 71 Z M 9 63 9 64 8 65 9 64 Z M 22 36 21 37 21 38 20 39 18 39 19 40 19 42 20 43 21 42 20 43 19 42 19 41 22 38 23 38 23 37 Z M 42 30 41 29 40 29 39 28 34 28 33 27 31 27 30 26 30 25 30 26 31 27 29 29 28 29 27 28 26 28 26 29 25 30 26 31 25 32 23 32 21 34 24 34 25 35 26 35 25 34 25 33 26 32 27 32 28 33 29 33 30 34 29 35 30 36 30 40 32 38 32 37 33 36 38 36 39 35 41 35 41 34 42 33 Z M 37 33 38 34 36 36 35 36 34 35 36 33 Z M 38 30 39 29 40 30 39 31 Z M 26 31 28 29 29 29 30 30 30 31 29 32 27 32 Z M 33 30 33 29 34 28 38 28 39 29 37 31 36 31 35 30 34 31 Z M 29 29 30 28 31 29 30 30 Z"/><path fill="#125fa4" fill-rule="evenodd" d="M 25 65 26 65 27 66 32 66 31 66 30 65 28 65 27 66 26 65 Z M 19 47 14 52 14 53 13 54 14 54 15 53 16 53 17 54 16 55 16 57 15 58 15 59 14 60 14 61 12 63 11 62 11 60 12 59 11 59 11 64 10 65 10 71 11 72 11 74 25 74 25 73 23 73 22 72 21 72 18 69 18 68 16 66 17 65 18 65 19 64 20 65 19 64 19 63 18 62 18 61 19 60 23 64 23 62 21 60 21 59 20 58 20 57 19 58 18 57 18 50 19 49 Z M 13 65 14 66 14 67 13 68 14 69 14 70 12 72 11 71 11 70 10 69 10 68 Z"/><path fill="#b4783e" fill-rule="evenodd" d="M 38 74 55 74 56 73 63 73 47 73 46 74 Z M 64 69 55 69 54 70 36 70 36 71 41 71 42 70 64 70 Z M 6 59 5 60 5 67 6 68 6 72 7 73 7 75 8 75 8 73 7 72 7 66 6 65 Z M 40 58 40 59 41 60 40 59 Z M 49 31 49 32 51 34 52 34 51 34 49 32 Z M 60 19 64 23 64 30 59 35 54 35 59 35 60 34 61 34 62 33 62 32 64 30 64 23 Z M 58 18 54 18 53 19 52 19 49 22 49 24 48 25 48 29 48 25 49 24 49 22 51 20 52 20 54 18 Z"/><path fill="#0082c9" fill-rule="evenodd" d="M 18 66 19 67 19 68 22 71 23 71 24 72 25 72 26 73 26 74 28 74 28 73 29 72 29 70 28 69 26 69 25 68 24 68 23 67 22 67 21 66 Z M 20 49 19 50 20 51 19 52 19 55 20 55 22 57 22 59 24 61 25 61 27 63 29 63 30 64 32 64 33 65 33 66 32 67 34 67 35 66 36 66 37 65 37 62 34 62 33 61 30 61 29 60 26 60 25 59 24 59 21 56 21 55 20 54 21 53 22 53 25 56 26 56 27 57 28 57 28 56 26 54 25 54 Z"/><path fill="#d3a274" fill-rule="evenodd" d="M 43 64 41 64 40 63 40 66 39 67 41 67 43 65 Z M 41 38 40 37 39 37 38 38 34 38 33 39 33 40 31 42 24 42 23 41 23 43 22 44 22 45 21 46 22 47 22 48 23 48 22 47 22 44 23 43 24 43 25 44 25 46 28 49 31 49 30 48 30 47 31 46 31 45 32 44 33 45 33 46 34 47 34 48 35 48 36 47 37 47 38 46 39 46 40 47 41 47 39 45 39 43 40 42 40 41 41 40 Z M 37 39 39 41 39 43 38 44 36 44 35 43 35 41 Z"/><path fill="#65523f" fill-rule="evenodd" d="M 38 76 39 75 44 75 39 75 Z M 51 68 52 68 53 69 52 68 Z M 62 64 61 65 61 66 61 65 Z M 5 59 4 60 4 62 3 63 4 62 4 60 Z M 39 56 39 57 40 57 40 56 Z M 27 40 26 41 25 41 26 41 Z M 59 33 59 34 60 35 59 34 Z M 48 24 49 25 50 24 49 25 Z M 57 22 57 24 56 25 56 26 56 25 57 24 Z M 50 20 51 21 50 22 51 22 51 21 Z M 61 19 63 21 64 20 63 19 62 20 Z M 62 20 63 19 64 20 63 21 Z"/><path fill="#513928" fill-rule="evenodd" d="M 9 75 7 77 8 77 8 76 Z M 61 74 60 74 59 75 60 75 Z M 36 72 37 72 38 73 40 73 39 73 38 72 Z M 65 69 65 70 66 71 65 70 Z M 53 68 52 69 43 69 52 69 Z M 39 68 38 67 38 68 37 69 36 69 35 70 34 69 35 70 36 69 38 69 Z M 7 62 7 63 8 63 Z M 41 59 40 60 41 61 40 60 Z M 29 39 28 40 29 40 Z M 57 16 56 17 55 17 57 17 Z"/><path fill="#242726" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 26 28 27 28 28 29 27 28 27 Z"/><path fill="#1e1915" fill-rule="evenodd" d="M 56 71 55 71 54 72 51 72 55 72 Z M 40 61 41 62 42 62 41 62 Z M 22 39 21 40 22 40 Z M 51 32 52 33 53 33 52 33 Z M 25 29 22 32 21 32 22 32 Z M 23 27 22 26 21 27 22 26 Z"/><path fill="#d6d6d1" fill-rule="evenodd" d="M 51 29 51 30 52 31 54 31 53 30 53 29 Z M 61 23 59 21 58 21 57 20 56 20 55 21 54 21 53 22 52 22 51 23 51 27 51 25 55 21 56 21 57 20 58 21 58 22 60 24 61 24 Z"/><path fill="#b5b5b4" fill-rule="evenodd" d="M 66 72 65 73 65 74 65 73 Z M 58 25 58 26 59 25 60 25 61 26 60 27 61 26 60 25 Z"/><path fill="#080808" fill-rule="evenodd" d="M 47 31 48 32 48 33 48 32 Z M 20 28 20 29 19 30 19 31 20 31 19 30 20 29 Z"/><path fill="#0e1518" fill-rule="evenodd" d="M 22 65 23 66 23 65 Z M 29 57 28 58 29 59 Z M 14 55 13 56 14 57 13 58 14 57 13 56 Z M 28 53 28 54 29 54 Z M 35 27 36 27 37 26 36 27 35 26 Z"/><path fill="#164568" fill-rule="evenodd" d="M 24 63 24 65 25 64 26 64 27 65 26 66 27 65 26 64 26 63 Z M 19 61 19 62 20 62 22 64 Z M 15 54 15 55 13 57 14 58 12 60 13 61 13 60 14 59 14 58 15 57 14 56 15 55 Z M 13 57 14 56 15 57 14 58 Z"/><path fill="#868684" fill-rule="evenodd" d="M 31 69 33 69 34 70 33 69 Z M 52 66 51 67 52 67 Z M 59 27 59 28 57 30 59 28 Z"/><path fill="#010101" fill-rule="evenodd" d="M 21 33 20 33 20 34 Z M 23 28 22 29 22 30 23 29 Z"/><path fill="#846d56" fill-rule="evenodd" d="M 50 67 49 68 48 68 50 68 Z M 44 67 44 68 46 68 45 68 Z"/><path fill="#cf9f72" fill-rule="evenodd" d="M 23 49 24 50 25 50 26 51 24 49 Z M 22 43 23 44 23 47 23 45 24 44 23 44 Z M 26 36 28 38 27 39 28 38 28 37 27 37 Z"/><path fill="#0b5f9e" fill-rule="evenodd" d="M 11 69 12 69 13 70 12 71 13 70 12 69 Z M 22 54 24 56 23 57 24 56 Z"/><path fill="#0772b6" fill-rule="evenodd" d="M 19 57 20 56 21 57 21 58 21 57 22 56 21 57 20 56 19 56 Z"/></g></svg></span>',
+    mocks: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="93" height="115" viewBox="0 0 93 115"><g shape-rendering="geometricPrecision"><path fill="#3f99e1" fill-rule="evenodd" d="M 27 86 27 91 28 92 28 93 29 93 30 94 32 94 33 95 69 95 69 92 30 92 29 91 29 87 31 85 69 85 69 82 33 82 32 83 30 83 29 84 28 84 28 85 Z M 50 50 50 53 66 53 67 52 68 52 68 51 67 51 66 50 Z M 31 49 34 52 37 52 38 53 43 53 43 50 35 50 33 48 33 43 35 41 67 41 68 40 68 39 67 38 38 38 37 39 34 39 31 42 Z"/><path fill="#d7d6d9" fill-rule="evenodd" d="M 65 87 64 88 32 88 31 89 31 90 32 91 65 91 64 90 64 88 Z M 67 73 66 74 34 74 33 75 33 76 34 76 35 77 67 77 66 76 66 74 Z M 62 59 61 60 30 60 29 61 29 62 30 62 31 63 62 63 61 62 61 60 Z M 50 47 50 49 65 49 63 47 Z M 35 48 36 48 37 49 43 49 43 47 39 47 38 46 38 45 39 44 63 44 37 44 36 45 35 45 Z"/><path fill="#ff5128" fill-rule="evenodd" d="M 29 72 29 77 30 78 30 79 31 79 32 80 34 80 35 81 71 81 71 78 33 78 31 76 31 73 33 71 71 71 71 68 35 68 34 69 32 69 31 70 30 70 30 71 Z M 44 47 44 54 44 53 46 51 47 51 49 53 49 54 49 47 Z"/><path fill="#ff9718" fill-rule="evenodd" d="M 25 58 25 63 28 66 30 66 31 67 67 67 67 64 28 64 27 63 27 58 28 57 67 57 67 54 50 54 49 55 48 54 45 54 44 55 43 54 31 54 30 55 28 55 Z"/><path fill="#c5c4c9" fill-rule="evenodd" d="M 31 87 64 87 65 86 32 86 Z M 32 74 33 73 66 73 67 72 34 72 Z M 28 60 29 59 61 59 62 58 30 58 Z M 40 45 40 46 62 46 62 45 Z M 34 45 36 43 63 43 64 42 37 42 36 43 35 43 35 44 Z"/><path fill="#55a3e2" fill-rule="evenodd" d="M 68 38 69 39 69 40 68 41 69 40 69 39 Z"/></g></svg></span>',
+    recent: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 25 67 25 68 25 67 26 66 39 66 40 67 40 68 40 67 39 66 39 63 39 65 38 66 27 66 26 65 26 63 26 66 Z M 42 61 42 63 43 63 44 64 46 62 46 61 Z M 19 61 19 62 21 64 22 63 23 63 23 61 Z M 8 40 8 42 9 42 10 43 10 68 10 59 11 58 54 58 55 59 55 68 55 43 56 42 57 42 57 40 Z M 49 35 48 34 48 32 47 31 47 29 46 28 46 26 45 25 45 24 44 23 44 21 44 28 45 29 45 30 46 31 45 32 43 32 42 31 41 31 40 30 38 30 37 31 35 31 34 30 32 30 31 29 26 29 20 35 20 36 21 37 30 37 31 36 30 35 24 35 23 34 26 31 27 32 28 32 27 31 28 30 29 30 33 34 33 35 34 36 34 37 39 37 39 33 40 32 41 33 42 33 43 34 44 34 45 35 46 35 47 36 49 36 Z M 34 17 33 18 32 18 31 19 31 21 30 22 30 23 31 24 31 25 33 27 34 27 35 28 38 28 41 25 41 24 42 23 42 21 41 20 41 19 39 17 Z M 31 24 32 23 37 23 39 25 39 26 38 27 37 27 36 26 32 26 31 25 Z M 23 12 24 13 26 13 25 12 Z M 30 10 31 11 31 12 31 11 Z"/><path fill="#cecece" fill-rule="evenodd" d="M 12 59 24 59 25 60 26 59 39 59 40 60 41 59 53 59 Z"/><path fill="#737373" fill-rule="evenodd" d="M 43 12 42 13 43 13 Z"/><path fill="#5a5a5a" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 60 26 61 27 61 Z M 46 16 48 18 48 19 48 18 Z"/></g></svg></span>',
+    plan: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="93" height="115" viewBox="0 0 93 115"><g shape-rendering="geometricPrecision"><path fill="#c76d39" fill-rule="evenodd" d="M 27 57 27 60 76 60 76 57 Z"/><path fill="#000000" fill-rule="evenodd" d="M 73 76 55 76 54 75 54 62 54 64 53 65 30 65 53 65 54 66 54 75 55 76 Z M 62 44 72 44 73 45 73 47 73 45 72 44 Z M 78 55 71 55 70 54 70 52 70 54 69 55 60 55 59 54 59 42 59 54 58 55 45 55 44 54 43 55 25 55 Z"/><path fill="#2f1c10" fill-rule="evenodd" d="M 74 62 74 68 73 69 74 70 74 75 Z M 65 48 74 48 75 49 75 50 74 51 65 51 74 51 75 50 75 49 74 48 Z M 41 32 42 33 42 34 43 34 Z"/><path fill="#a75225" fill-rule="evenodd" d="M 75 63 75 84 76 84 76 63 Z M 27 63 27 84 28 84 28 63 Z"/><path fill="#858585" fill-rule="evenodd" d="M 75 47 76 48 76 51 75 52 72 52 75 52 76 51 76 48 Z M 26 34 25 35 26 36 27 35 Z M 25 35 26 34 27 35 26 36 Z"/><path fill="#3a444b" fill-rule="evenodd" d="M 73 68 72 69 55 69 72 69 Z M 29 53 29 54 35 54 35 53 Z M 52 44 52 46 50 48 51 49 51 54 52 53 Z M 52 41 53 42 54 42 55 41 58 41 Z M 73 33 72 34 72 36 75 36 75 34 74 33 Z"/><path fill="#120e0b" fill-rule="evenodd" d="M 26 62 27 61 28 61 29 62 30 61 76 61 77 62 76 61 27 61 Z M 50 42 51 43 52 42 51 43 Z M 71 34 71 36 73 38 71 36 Z"/><path fill="#f6cd91" fill-rule="evenodd" d="M 56 70 56 74 72 74 72 70 Z M 61 72 62 71 65 71 66 72 66 73 65 74 62 74 61 73 Z"/><path fill="#cdb587" fill-rule="evenodd" d="M 55 70 55 74 56 75 72 75 56 75 55 74 Z"/><path fill="#eaeaea" fill-rule="evenodd" d="M 53 76 54 77 72 77 54 77 Z M 71 53 72 54 78 54 72 54 Z"/><path fill="#ffdfb2" fill-rule="evenodd" d="M 56 63 56 67 72 67 72 63 Z M 61 65 63 63 65 63 67 65 66 66 62 66 Z"/><path fill="#85b393" fill-rule="evenodd" d="M 63 45 63 46 72 46 71 45 Z M 53 43 53 53 54 53 54 43 Z"/><path fill="#76736c" fill-rule="evenodd" d="M 73 63 73 67 72 68 56 68 72 68 73 67 Z"/><path fill="#ef2d3a" fill-rule="evenodd" d="M 60 53 60 54 69 54 69 53 Z M 50 43 49 43 48 44 48 46 47 47 47 49 46 50 46 52 45 53 46 53 47 52 47 50 48 49 48 47 49 46 49 44 Z"/><path fill="#202534" fill-rule="evenodd" d="M 75 33 76 34 76 35 77 34 76 34 Z"/><path fill="#ffd300" fill-rule="evenodd" d="M 41 34 40 34 39 33 37 33 35 35 35 36 36 37 36 38 37 39 40 36 40 35 Z"/><path fill="#da9542" fill-rule="evenodd" d="M 66 49 66 50 74 50 74 49 Z M 34 31 32 33 33 34 34 33 Z"/></g></svg></span>'
+  };
+
   function renderDashboard(user) {
     markDrawn(user);
     if (!runtime.googleCalendarState.fetched && user) {
@@ -11638,32 +11340,11 @@
         (hasAttempted ? escapeHtml(describeQotdResult(qotdAttempt)) : '') + '</div>' +
         (hasAttempted && qotdAttempt.explanation ? '<div class="qotd-explanation rich-text">' + formatRichText(qotdAttempt.explanation) + '</div>' : '');
 
-      qotdHtml = '<div class="rail-block qotd-block">' +
-        '<div class="rail-header">' +
-        '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#ffed92" fill-rule="evenodd" d="M 26 48 26 51 27 52 27 54 31 58 31 75 48 75 49 74 49 69 50 68 50 61 51 60 51 55 52 54 52 52 53 51 52 50 52 48 Z M 34 52 45 52 47 54 47 63 42 68 33 68 32 67 32 66 31 65 31 55 Z"/><path fill="#000000" fill-rule="evenodd" d="M 41 62 41 66 42 65 41 64 Z M 46 56 46 61 45 62 46 61 Z M 45 54 34 54 33 55 33 65 33 55 34 54 Z M 22 43 22 45 24 47 25 46 53 46 54 47 54 49 54 47 55 46 23 46 22 45 Z M 48 33 48 35 49 35 48 34 Z M 50 28 49 29 49 31 49 29 Z M 29 28 30 28 31 29 31 30 31 29 30 28 Z M 43 27 43 35 43 32 45 30 44 31 43 30 Z M 21 25 21 26 22 27 21 26 Z M 29 20 29 22 28 23 29 23 30 24 30 25 30 24 29 23 Z M 36 21 38 19 41 19 43 21 41 19 38 19 Z"/><path fill="#b3d8fb" fill-rule="evenodd" d="M 44 55 35 55 35 65 39 65 39 62 41 60 44 60 Z M 38 21 37 22 37 29 38 30 38 34 41 34 41 29 42 28 42 22 41 21 Z"/><path fill="#8795da" fill-rule="evenodd" d="M 16 66 16 75 28 75 28 66 Z M 38 37 38 40 41 40 41 37 Z"/><path fill="#50423a" fill-rule="evenodd" d="M 14 59 15 60 15 63 16 64 28 64 16 64 15 63 15 60 Z M 45 25 46 26 46 27 46 26 Z M 37 16 38 17 38 18 38 17 Z"/><path fill="#ff85ae" fill-rule="evenodd" d="M 16 59 16 63 28 63 28 60 27 59 27 58 26 57 18 57 Z M 28 21 27 20 27 19 26 19 25 20 22 20 21 21 21 22 22 23 24 23 25 22 27 22 Z"/><path fill="#d69d69" fill-rule="evenodd" d="M 24 43 24 45 54 45 55 44 55 43 Z"/><path fill="#616b68" fill-rule="evenodd" d="M 45 55 45 60 44 61 41 61 44 61 45 60 Z"/><path fill="#8cb07a" fill-rule="evenodd" d="M 57 20 55 20 54 19 53 19 53 20 54 20 56 22 55 23 52 23 54 25 53 26 52 26 51 27 53 27 54 28 54 29 53 30 50 30 52 32 51 33 50 33 49 34 51 34 52 35 52 36 51 37 49 37 50 38 50 39 49 40 48 40 52 40 52 39 53 38 53 35 54 34 54 31 55 30 55 27 56 26 56 24 57 23 Z"/><path fill="#0f100e" fill-rule="evenodd" d="M 44 62 44 63 43 64 44 63 Z"/><path fill="#21221f" fill-rule="evenodd" d="M 15 59 14 60 14 64 15 64 14 63 14 60 Z M 43 23 43 24 44 24 Z"/><path fill="#151616" fill-rule="evenodd" d="M 38 16 37 17 37 18 37 17 Z"/><path fill="#3a2f31" fill-rule="evenodd" d="M 19 56 25 56 26 55 25 56 24 55 20 55 Z M 36 37 36 40 37 40 37 37 Z M 30 27 31 28 31 27 Z M 42 17 41 17 41 18 Z"/><path fill="#f0db7c" fill-rule="evenodd" d="M 24 31 25 32 25 34 26 35 26 38 27 39 27 40 28 40 27 39 27 36 26 35 26 32 25 31 Z M 28 30 29 31 29 33 30 34 30 37 31 38 31 40 32 40 32 39 31 38 31 35 30 34 30 31 29 30 Z"/><path fill="#f1efde" fill-rule="evenodd" d="M 28 26 27 25 26 25 25 26 23 26 24 27 24 28 25 27 28 27 Z"/><path fill="#070706" fill-rule="evenodd" d="M 22 29 23 30 23 31 23 30 Z"/></g></svg></span>' +
-        '<p class="section-label">DAILY MICRO-QUIZ</p>' +
-        '</div>' +
-        '<div class="qotd-card">' +
-        '<span class="qotd-topic">' + escapeHtml(qotd.section + ' \u2022 ' + (qotd.topic || 'General')) + '</span>' +
-        '<p class="qotd-prompt rich-text">' + (qotd.prompt ? formatRichText(qotd.prompt) : '') + '</p>' +
-        '<div class="qotd-options">' + optionsHtml + '</div>' +
-        prefilledResultHtml +
-        '</div>' +
-        '</div>';
-    }
-
-    if (!qotdHtml) {
-      // Fallback empty state if no valid questions exist in the DB
-      qotdHtml = '<div class="rail-block qotd-block">' +
-        '<div class="rail-header">' +
-        '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#ffed92" fill-rule="evenodd" d="M 26 48 26 51 27 52 27 54 31 58 31 75 48 75 49 74 49 69 50 68 50 61 51 60 51 55 52 54 52 52 53 51 52 50 52 48 Z M 34 52 45 52 47 54 47 63 42 68 33 68 32 67 32 66 31 65 31 55 Z"/><path fill="#000000" fill-rule="evenodd" d="M 41 62 41 66 42 65 41 64 Z M 46 56 46 61 45 62 46 61 Z M 45 54 34 54 33 55 33 65 33 55 34 54 Z M 22 43 22 45 24 47 25 46 53 46 54 47 54 49 54 47 55 46 23 46 22 45 Z M 48 33 48 35 49 35 48 34 Z M 50 28 49 29 49 31 49 29 Z M 29 28 30 28 31 29 31 30 31 29 30 28 Z M 43 27 43 35 43 32 45 30 44 31 43 30 Z M 21 25 21 26 22 27 21 26 Z M 29 20 29 22 28 23 29 23 30 24 30 25 30 24 29 23 Z M 36 21 38 19 41 19 43 21 41 19 38 19 Z"/><path fill="#b3d8fb" fill-rule="evenodd" d="M 44 55 35 55 35 65 39 65 39 62 41 60 44 60 Z M 38 21 37 22 37 29 38 30 38 34 41 34 41 29 42 28 42 22 41 21 Z"/><path fill="#8795da" fill-rule="evenodd" d="M 16 66 16 75 28 75 28 66 Z M 38 37 38 40 41 40 41 37 Z"/><path fill="#50423a" fill-rule="evenodd" d="M 14 59 15 60 15 63 16 64 28 64 16 64 15 63 15 60 Z M 45 25 46 26 46 27 46 26 Z M 37 16 38 17 38 18 38 17 Z"/><path fill="#ff85ae" fill-rule="evenodd" d="M 16 59 16 63 28 63 28 60 27 59 27 58 26 57 18 57 Z M 28 21 27 20 27 19 26 19 25 20 22 20 21 21 21 22 22 23 24 23 25 22 27 22 Z"/><path fill="#d69d69" fill-rule="evenodd" d="M 24 43 24 45 54 45 55 44 55 43 Z"/><path fill="#616b68" fill-rule="evenodd" d="M 45 55 45 60 44 61 41 61 44 61 45 60 Z"/><path fill="#8cb07a" fill-rule="evenodd" d="M 57 20 55 20 54 19 53 19 53 20 54 20 56 22 55 23 52 23 54 25 53 26 52 26 51 27 53 27 54 28 54 29 53 30 50 30 52 32 51 33 50 33 49 34 51 34 52 35 52 36 51 37 49 37 50 38 50 39 49 40 48 40 52 40 52 39 53 38 53 35 54 34 54 31 55 30 55 27 56 26 56 24 57 23 Z"/><path fill="#0f100e" fill-rule="evenodd" d="M 44 62 44 63 43 64 44 63 Z"/><path fill="#21221f" fill-rule="evenodd" d="M 15 59 14 60 14 64 15 64 14 63 14 60 Z M 43 23 43 24 44 24 Z"/><path fill="#151616" fill-rule="evenodd" d="M 38 16 37 17 37 18 37 17 Z"/><path fill="#3a2f31" fill-rule="evenodd" d="M 19 56 25 56 26 55 25 56 24 55 20 55 Z M 36 37 36 40 37 40 37 37 Z M 30 27 31 28 31 27 Z M 42 17 41 17 41 18 Z"/><path fill="#f0db7c" fill-rule="evenodd" d="M 24 31 25 32 25 34 26 35 26 38 27 39 27 40 28 40 27 39 27 36 26 35 26 32 25 31 Z M 28 30 29 31 29 33 30 34 30 37 31 38 31 40 32 40 32 39 31 38 31 35 30 34 30 31 29 30 Z"/><path fill="#f1efde" fill-rule="evenodd" d="M 28 26 27 25 26 25 25 26 23 26 24 27 24 28 25 27 28 27 Z"/><path fill="#070706" fill-rule="evenodd" d="M 22 29 23 30 23 31 23 30 Z"/></g></svg></span>' +
-        '<p class="section-label">DAILY MICRO-QUIZ</p>' +
-        '</div>' +
-        '<div class="portal-empty-card" style="padding: 24px; text-align: center;">' +
-        '<h4 class="portal-empty-title">Check Back Later</h4>' +
-        '<p class="portal-empty-text">A new micro-quiz is being prepared.</p>' +
-        '</div>' +
-        '</div>';
+      qotdHtml = '<p class="db-meta">' + escapeHtml(qotd.section + ", " + (qotd.topic || "General")) + '</p>' +
+        '<div class="qotd-card db-quiz"><p class="qotd-prompt rich-text">' + (qotd.prompt ? formatRichText(qotd.prompt) : '') + '</p>' +
+        '<div class="qotd-options">' + optionsHtml + '</div>' + prefilledResultHtml + '</div>';
+    } else {
+      qotdHtml = '<p class="db-quiet">Today\u2019s question is being prepared.</p>';
     }
 
     var attemptsByTest = {};
@@ -11683,6 +11364,14 @@
     if (inProgressAttempt) {
       nextUpTest = snapshot.tests.find(function (t) { return t.id === inProgressAttempt.testId; }) || null;
     }
+    var plannerEvents = buildPlannerEvents(snapshot, store.listReminders ? store.listReminders() : []);
+    var openPlanOf = function (testId) {
+      return plannerEvents.filter(function (event) { return event.mockId === testId && (event.status === "planned" || event.status === "ongoing"); })[0] || null;
+    };
+    if (!nextUpTest) {
+      var planToday = plannerEvents.filter(function (event) { return event.status === "planned" && event.test && event.date === toDateInputValue(new Date()); })[0];
+      if (planToday) nextUpTest = planToday.test;
+    }
     if (!nextUpTest && appConfig && appConfig.featuredTestId) {
       nextUpTest = snapshot.tests.find(function (t) { return t.id === appConfig.featuredTestId; }) || null;
     }
@@ -11698,510 +11387,147 @@
       var nextUpSubmitted = nextUpAttempts.filter(function (a) { return a.status === "submitted"; })[0] || null;
       var isNextUpLocked = isTestLocked(nextUpTest, user);
 
+      var nextUpSpecial = eventCtaHtml(nextUpTest, isNextUpLocked) || (isTestNotOpenYet(nextUpTest) ? scheduledCtaHtml(nextUpTest, isNextUpLocked) : "");
       var nextUpCta = nextUpInProgress
-        ? (isNextUpExpired
-          ? '<button class="button button-primary js-restart-attempt" data-id="' + nextUpTest.id + '" data-attempt="' + nextUpInProgress.id + '">Restart Test</button>'
-          : '<button class="button button-primary js-resume-test" data-id="' + nextUpTest.id + '" data-attempt="' + nextUpInProgress.id + '">Resume Test</button>')
-        : (eventCtaHtml(nextUpTest, isNextUpLocked) || isTestNotOpenYet(nextUpTest)
-          ? (eventCtaHtml(nextUpTest, isNextUpLocked) || scheduledCtaHtml(nextUpTest, isNextUpLocked))
-          : isNextUpLocked
-          ? '<button class="button button-primary is-pseudo-disabled js-buy-series" data-id="' + nextUpTest.id + '">Locked 🔒</button>'
-          : '<button class="button button-primary js-open-instructions" data-id="' + nextUpTest.id + '">Start Test</button>');
-
-      var nextUpSecCta = isNextUpLocked
-        ? '<button class="button button-secondary js-buy-series" data-id="' + nextUpTest.id + '">Buy Test Series</button>'
-        : (nextUpSubmitted
-          ? '<button class="button button-secondary js-open-result" data-id="' + nextUpSubmitted.id + '">Last Report</button>'
-          : '<button class="button button-secondary js-open-instructions" data-id="' + nextUpTest.id + '">View Details</button>');
-
+        ? '<button class="db-main ' + (isNextUpExpired ? "js-restart-attempt" : "js-resume-test") + '" data-id="' + nextUpTest.id + '" data-attempt="' + nextUpInProgress.id + '">' + (isNextUpExpired ? "Restart mock" : "Continue mock") + '</button>'
+        : nextUpSpecial || (isNextUpLocked
+          ? '<button class="db-main js-buy-series" data-id="' + nextUpTest.id + '">Unlock the series</button>'
+          : '<button class="db-main js-open-instructions" data-id="' + nextUpTest.id + '">' + (nextUpSubmitted ? "Take it again" : "Start mock") + '</button>');
+      var nextUpPlan = openPlanOf(nextUpTest.id);
+      var nextUpMinutes = getTotalDuration(nextUpTest);
       nextUpHtml =
-        '<div class="dashboard-next-up-hero animate-fade-in-up" style="animation-delay: 60ms;">' +
-        '<div class="next-up-meta-bar">' +
-        '<div class="next-up-eyebrow-group">' +
-        '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#f3e7d7" fill-rule="evenodd" d="M 13 28 13 46 14 47 14 48 17 51 54 51 54 28 Z M 43 46 44 45 51 45 52 46 52 47 51 48 44 48 43 47 Z M 23 46 24 45 31 45 32 46 32 47 31 48 24 48 23 47 Z M 36 43 37 42 40 42 41 43 41 46 40 47 37 47 36 46 Z M 16 43 17 42 20 42 21 43 21 46 20 47 17 47 16 46 Z M 43 42 44 41 51 41 52 42 52 43 51 44 44 44 43 43 Z M 23 42 24 41 31 41 32 42 32 43 31 44 24 44 23 43 Z M 43 36 44 35 51 35 52 36 52 37 51 38 44 38 43 37 Z M 23 36 24 35 31 35 32 36 32 37 31 38 24 38 23 37 Z M 36 33 37 32 40 32 41 33 41 36 40 37 37 37 36 36 Z M 16 33 17 32 20 32 21 33 21 36 20 37 17 37 16 36 Z M 43 32 44 31 51 31 52 32 52 33 51 34 44 34 43 33 Z M 23 32 24 31 31 31 32 32 32 33 31 34 24 34 23 33 Z"/><path fill="#929292" fill-rule="evenodd" d="M 62 21 60 21 59 20 55 20 55 23 59 23 60 24 60 55 59 56 25 56 26 57 27 57 28 58 29 58 30 59 31 59 32 60 32 59 33 58 34 58 35 59 35 61 38 61 39 62 47 62 48 63 60 63 61 62 62 62 62 61 63 60 63 24 62 23 Z M 12 20 8 20 7 21 5 21 5 28 6 29 6 32 7 33 7 34 7 24 8 23 12 23 Z"/><path fill="#68c06b" fill-rule="evenodd" d="M 38 18 37 17 36 18 36 19 38 19 Z M 13 12 13 14 14 15 14 17 15 18 15 19 16 20 16 21 18 23 18 15 19 14 24 14 25 16 24 17 21 17 21 18 24 18 25 19 25 20 24 21 21 21 21 22 24 22 25 23 25 24 24 25 21 25 22 25 23 26 25 26 26 27 54 27 54 12 Z M 42 14 43 14 45 16 45 17 46 17 46 16 48 14 49 14 50 15 50 24 49 25 48 25 47 24 47 23 46 24 45 24 44 23 44 24 43 25 42 25 41 24 41 15 Z M 35 14 39 14 41 16 41 24 40 25 39 25 38 24 38 22 36 22 36 24 35 25 34 25 33 24 33 16 Z M 26 14 28 14 29 15 29 16 29 15 30 14 32 14 33 15 33 16 32 17 32 18 31 19 31 20 32 21 32 22 33 23 33 24 32 25 30 25 29 24 29 23 29 24 28 25 26 25 25 24 25 23 26 22 26 21 27 20 27 19 26 18 26 17 25 16 25 15 Z"/><path fill="#94eafc" fill-rule="evenodd" d="M 59 25 58 24 55 24 55 51 54 52 19 52 21 54 22 54 23 55 58 55 59 54 Z M 9 24 8 25 8 38 9 39 9 40 11 42 11 43 12 44 12 24 Z"/><path fill="#686868" fill-rule="evenodd" d="M 4 28 4 60 7 63 39 63 36 63 35 62 33 62 32 61 30 61 29 60 28 60 27 59 26 59 24 57 23 57 22 56 8 56 7 55 7 38 6 37 6 35 5 34 5 32 4 31 Z"/><path fill="#606060" fill-rule="evenodd" d="M 44 46 44 47 51 47 51 46 Z M 24 46 24 47 31 47 31 46 Z M 44 42 44 43 51 43 51 42 Z M 24 42 24 43 31 43 31 42 Z M 44 36 44 37 51 37 51 36 Z M 24 36 24 37 31 37 31 36 Z M 44 32 44 33 51 33 51 32 Z M 24 32 24 33 31 33 31 32 Z"/><path fill="#494949" fill-rule="evenodd" d="M 23 71 44 71 39 66 39 65 38 64 29 64 29 65 Z"/><path fill="#5ed2f2" fill-rule="evenodd" d="M 8 40 8 54 9 55 21 55 20 55 17 52 13 52 12 51 12 46 10 44 10 43 8 41 Z"/><path fill="#fe8d3c" fill-rule="evenodd" d="M 37 43 37 46 40 46 40 43 Z M 17 43 17 46 20 46 20 43 Z M 37 33 37 36 40 36 40 33 Z M 17 33 17 36 20 36 20 33 Z"/><path fill="#57b15e" fill-rule="evenodd" d="M 13 15 13 27 25 27 23 27 22 26 21 26 20 25 19 25 15 21 15 20 14 19 14 18 13 17 Z"/><path fill="#ced9c4" fill-rule="evenodd" d="M 13 47 13 51 16 51 13 48 Z"/><path fill="#2e2e2e" fill-rule="evenodd" d="M 33 59 33 60 34 60 34 59 Z"/></g></svg></span>' +
-        '<span class="next-up-eyebrow">NEXT UP</span>' +
-        '</div>' +
-        '<div class="next-up-meta-side">' +
-        '<span class="next-up-type">' + escapeHtml(nextUpTest.isFree ? "FREE MOCK" : "PAID MOCK") + '</span>' +
-        dashboardEditButtonHtml(user, "nextUp", "Next Up test") +
-        '</div>' +
-        '</div>' +
-        '<div class="next-up-body">' +
-        '<div class="next-up-info">' +
-        '<h2 class="next-up-title">' + escapeHtml(nextUpTest.title) + '</h2>' +
-        '<p class="next-up-subtitle">' + escapeHtml(nextUpTest.subtitle || "Full timed SUPR → REAP examination paper.") + '</p>' +
-        '<div class="next-up-pills">' +
-        '<span class="meta-chip">SUPR ' + nextUpTest.sectionDurations.SUPR + 'm &bull; REAP ' + nextUpTest.sectionDurations.REAP + 'm</span>' +
-        '<span class="meta-chip">TOTAL ' + getTotalDuration(nextUpTest) + ' MINS</span>' +
-        '<span class="meta-chip">' + (Number(nextUpTest.questionCount || 0) || nextUpTest.questionIds.length) + ' QUESTIONS</span>' +
-        '</div>' +
-        '</div>' +
-        '<div class="next-up-cta-stack">' +
-        nextUpCta +
-        nextUpSecCta +
-        '</div>' +
-        '</div>' +
-        '</div>';
+        '<section class="db-next" aria-labelledby="db-next-title">' +
+        '<div class="db-next-text"><p class="db-kicker">' + DASHBOARD_ICONS.next + '<span>' + (nextUpInProgress ? "In progress" : nextUpPlan ? "Planned for " + escapeHtml(window.AceIIIT.planner.whenText(nextUpPlan.plannedAt)) : "Next up") + '</span>' + dashboardEditButtonHtml(user, "nextUp", "Next Up test") + '</p>' +
+        '<h2 id="db-next-title">' + escapeHtml(nextUpTest.title) + '</h2>' +
+        '<p class="db-meta">' + (Number(nextUpTest.questionCount || 0) || nextUpTest.questionIds.length) + " questions" + (nextUpMinutes ? ", " + nextUpMinutes + " minutes" : "") + '. SUPR first, then REAP.</p></div>' +
+        '<div class="db-next-actions">' + nextUpCta +
+        '<div class="db-acts">' + (nextUpSubmitted ? '<button class="db-link js-open-result" data-id="' + nextUpSubmitted.id + '">See report</button>' : "") +
+        (isNextUpLocked || nextUpInProgress ? "" : '<button class="db-link is-quiet js-plan-test" data-id="' + nextUpTest.id + '" data-plan="' + escapeAttribute(nextUpPlan ? nextUpPlan.id : "") + '">' + (nextUpPlan ? "Change plan" : "Plan for later") + '</button>') + '</div></div>' +
+        '</section>';
     }
 
-
-    var reminderEligibleTests = dashboardTests.filter(function (test) {
-      if (!test || (test.status !== "live" && test.status !== "scheduled")) return false;
-      if (isTestLocked(test, user)) return false;
-      return true;
-    });
-
-    var reminders = store.listReminders ? store.listReminders().sort(function (left, right) {
-      return new Date(left.plannedAt || left.remindAt || 0).getTime() - new Date(right.plannedAt || right.remindAt || 0).getTime();
-    }) : [];
-    var plannerEvents = buildPlannerEvents(snapshot, reminders);
-    var editingReminder = runtime.dashboardEditingReminderId
-      ? reminders.find(function (item) { return item.id === runtime.dashboardEditingReminderId; }) || null
-      : null;
-    var plannerStats = buildPlannerStats(plannerEvents);
-    var plannerRecommendations = buildPlannerRecommendations(plannerEvents, snapshot);
-    var plannerDayBuckets = getPlannerDayBuckets(plannerEvents);
-    runtime.dashboardPlannerView = ["planner", "history", "reports"].indexOf(runtime.dashboardPlannerView) >= 0
-      ? runtime.dashboardPlannerView
-      : "planner";
     var examDateValue = toDateInputValue(appConfig && appConfig.ugeeExamDate);
-    runtime.dashboardReminderDate = editingReminder && editingReminder.plannedAt
-      ? toDateInputValue(editingReminder.plannedAt)
-      : (runtime.dashboardReminderDate || toDateInputValue(new Date(Date.now() + (24 * 60 * 60 * 1000))));
-    runtime.dashboardCalendarMonth = editingReminder && editingReminder.plannedAt
-      ? toMonthKey(editingReminder.plannedAt)
-      : (runtime.dashboardCalendarMonth || toMonthKey(runtime.dashboardReminderDate || examDateValue || new Date()));
-
     var cards = dashboardTests.map(function (test, index) {
       var attempts = attemptsByTest[test.id] || [];
       var inProgress = attempts.find(function (attempt) { return attempt.status === "in_progress"; });
-      var isExpiredInProgress = isAttemptExpired(inProgress, test);
-      var plannedEventsForTest = plannerEvents.filter(function (event) {
-        return event.mockId === test.id && (event.status === "planned" || event.status === "ongoing");
-      });
-      var nextPlannedEvent = plannedEventsForTest[0] || null;
-      var submitted = attempts.filter(function (attempt) { return attempt.status === "submitted"; });
-      var latestSubmitted = submitted[0] || null;
+      var submitted = attempts.filter(function (attempt) { return attempt.status === "submitted"; })[0] || null;
+      var plan = openPlanOf(test.id);
       var locked = isTestLocked(test, user);
-      var sectionLabel = test.isFree ? "FREE MOCK" : "PAID MOCK";
-      var itemNumStr = index + 1 < 10 ? "0" + (index + 1) : String(index + 1);
-
-      var actionHtml = inProgress
-        ? (isExpiredInProgress
-          ? '<button class="button button-primary js-restart-attempt" data-id="' + test.id + '" data-attempt="' + inProgress.id + '">Restart Test &rarr;</button>'
-          : '<button class="button button-primary js-resume-test" data-id="' + test.id + '" data-attempt="' + inProgress.id + '">Resume Test &rarr;</button>')
-        : eventCtaHtml(test, locked) || (isTestNotOpenYet(test)
-        ? scheduledCtaHtml(test, locked)
-        : '<button class="button button-primary js-open-instructions" data-id="' + test.id + '">Start Test &rarr;</button>');
-
-      var reportHtml = latestSubmitted
-        ? '<button class="button button-secondary js-open-result" data-id="' + latestSubmitted.id + '">Last Report</button>'
-        : '<button class="button button-secondary js-open-instructions" data-id="' + test.id + '">View Details</button>';
-
-      if (locked) {
-        actionHtml = '<button class="button button-primary is-pseudo-disabled js-buy-series" type="button" data-id="' + test.id + '">Locked 🔒</button>';
-        reportHtml = '<button class="button button-secondary js-buy-series" type="button" data-id="' + test.id + '">Buy Series</button>';
-      }
-
-      var filterCategory = test.isFree ? "free" : "paid";
-      var isCompletedStr = latestSubmitted ? "true" : "false";
-
-      return (
-        '<article class="dashboard-test-row animate-fade-in-up" data-filter-type="' + filterCategory + '" data-completed="' + isCompletedStr + '" style="animation-delay: ' + (180 + index * 40) + 'ms;">' +
-        '<div class="test-row-num">' + itemNumStr + '</div>' +
-        '<div class="test-row-main">' +
-        '<div class="test-row-header">' +
-        '<span class="test-type-tag">' + escapeHtml(sectionLabel) + '</span>' +
-        (locked ? '<span class="status-indicator is-locked">LOCKED</span>' : (inProgress ? '<span class="status-indicator is-live">IN PROGRESS</span>' : (latestSubmitted ? '<span class="status-indicator is-completed">COMPLETED</span>' : '<span class="status-indicator is-available">AVAILABLE</span>'))) +
-        '</div>' +
-        '<h3 class="test-row-title">' + escapeHtml(test.title) + '</h3>' +
-        '<p class="test-row-subtitle">' + escapeHtml(test.subtitle || "Full timed practice paper.") + '</p>' +
-        '<div class="test-row-meta">' +
-        '<span>' + getTotalDuration(test) + ' MINS</span>' +
-        '<span>&bull;</span>' +
-        '<span>' + (Number(test.questionCount || 0) || test.questionIds.length) + ' Qs</span>' +
-        '<span>&bull;</span>' +
-        '<span>SUPR / REAP</span>' +
-        (latestSubmitted ? ('<span>&bull;</span><span class="best-score-tag">BEST: ' + escapeHtml(String(latestSubmitted.result ? latestSubmitted.result.score : 0)) + ' (' + escapeHtml(String(latestSubmitted.result ? latestSubmitted.result.percentile : 0)) + '%ile)</span>') : '') +
-        '</div>' +
-        '</div>' +
-        '<div class="test-row-actions">' +
-        actionHtml + reportHtml + (locked ? '' : '<button class="button button-secondary button-compact js-plan-test" data-id="' + test.id + '">' + (nextPlannedEvent ? 'Edit Plan' : 'Plan Mock') + '</button>') +
-        '</div>' +
-        '</article>'
-      );
+      var special = inProgress ? "" : eventCtaHtml(test, locked) || (isTestNotOpenYet(test) ? scheduledCtaHtml(test, locked) : "");
+      var minutes = getTotalDuration(test);
+      var facts = [minutes ? minutes + " min" : "", (Number(test.questionCount || 0) || test.questionIds.length) + " questions"].filter(Boolean).join(", ");
+      var result = attempts.reduce(function (best, attempt) {
+        return attempt.status === "submitted" && attempt.result && (!best || Number(attempt.result.score) > Number(best.score)) ? attempt.result : best;
+      }, null);
+      var meta = inProgress ? "In progress"
+        : plan ? "Planned for " + window.AceIIIT.planner.whenText(plan.plannedAt)
+        : result ? "Best " + formatMarks(result.score) + (result.percentile ? ", " + ordinal(Math.round(result.percentile)) + " percentile" : "")
+        : submitted ? "Submitted"
+        : locked ? "In the paid series" : facts;
+      var link = function (name, label, quiet, extra) {
+        return '<button class="db-link' + (quiet ? " is-quiet" : "") + " " + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' + label + '</button>';
+      };
+      var planLink = link("js-plan-test", plan ? "Change" : "Plan", true, ' data-plan="' + escapeAttribute(plan ? plan.id : "") + '"');
+      var actions = inProgress
+        ? (isAttemptExpired(inProgress, test) ? link("js-restart-attempt", "Restart", false, ' data-attempt="' + inProgress.id + '"') : link("js-resume-test", "Continue", false, ' data-attempt="' + inProgress.id + '"'))
+        : special ? special + (locked ? "" : planLink)
+        : locked ? link("js-buy-series", "Unlock")
+        : submitted ? '<button class="db-link js-open-result" data-id="' + submitted.id + '" aria-label="Report: ' + escapeAttribute(test.title) + '">Report</button>' + link("js-open-instructions", "Retake", true)
+        : link("js-open-instructions", "Start") + planLink;
+      return '<li class="db-row dashboard-test-row' + (locked ? " is-locked" : "") + '" data-filter-type="' + (test.isFree ? "free" : "paid") + '" data-completed="' + Boolean(submitted) + '">' +
+        '<span class="db-mark">' + (submitted || plan ? window.AceIIIT.planner.mark(submitted ? "completed" : "planned", index) : "") + '<span>' + (index + 1) + '</span></span>' +
+        '<div class="db-row-text"><h3>' + escapeHtml(test.title) + '</h3><p class="db-meta">' + escapeHtml(meta) + '</p></div>' +
+        '<div class="db-acts">' + actions + '</div></li>';
     }).join("");
 
-    var recentAttempts = snapshot.attempts.length
-      ? '<div class="attempt-list compact-timeline">' + snapshot.attempts.slice(0, 5).map(function (attempt) {
-        var test = store.getTestById(attempt.testId);
-        var isSubmitted = attempt.status === "submitted";
-        var stateLabel = !isSubmitted
-          ? "In progress"
-          : !attempt.result
-            ? (attempt.resultsPending && attempt.resultsAt ? "Submitted · results " + formatOpensAt(new Date(attempt.resultsAt)) : "Submitted")
-            : (isPracticeAttempt(attempt)
-              ? "Practice · Score " + attempt.result.score
-              : "Score: " + attempt.result.score + " (" + attempt.result.percentile + "%ile)");
+    var recentAttempts = snapshot.attempts.filter(function (attempt) { return attempt.status === "submitted"; }).slice(0, 3).map(function (attempt) {
+      var test = store.getTestById(attempt.testId);
+      var outcome = attempt.result ? "Scored " + formatMarks(attempt.result.score)
+        : attempt.resultsPending && attempt.resultsAt ? "Results " + formatOpensAt(new Date(attempt.resultsAt)) : "Submitted";
+      return '<li><button class="db-recent js-open-result" data-id="' + attempt.id + '"><strong>' + escapeHtml(test ? test.title : "Practice session") + '</strong>' +
+        '<span class="db-meta">' + escapeHtml(outcome) + ', ' + new Date(attempt.submittedAt || attempt.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + '</span></button></li>';
+    }).join("");
 
-        return (
-          '<div class="timeline-item">' +
-          '<div class="timeline-bullet ' + (isSubmitted ? 'is-completed' : 'is-active') + '"></div>' +
-          '<div class="timeline-body">' +
-          '<strong>' + escapeHtml(test ? test.title : attempt.testId) + '</strong>' +
-          '<span class="timeline-meta">' + escapeHtml(stateLabel) + ' &bull; ' + formatDateOnly(attempt.updatedAt) + '</span>' +
-          '</div>' +
-          '</div>'
-        );
-      }).join("") + '</div>'
-      : '<div class="portal-empty-card"><div class="portal-empty-icon" aria-hidden="true">⏱</div><h4 class="portal-empty-title">No Attempts Yet</h4><p class="portal-empty-text">Complete your first mock test to track performance metrics and score history here.</p></div>';
-
-    // The rail header already names the block, so the card carries only the notice itself.
-    var noticeBoardHtml = appConfig && (appConfig.noticeTitle || appConfig.noticeBody)
-      ? (
-        '<div class="dashboard-notice-card">' +
-        (appConfig.noticeTitle ? '<h3>' + escapeHtml(appConfig.noticeTitle) + '</h3>' : "") +
-        (appConfig.noticeBody ? '<p>' + escapeHtml(appConfig.noticeBody).replace(/\n/g, "<br>") + '</p>' : "") +
-        '</div>'
-      )
-      : '<div class="portal-empty-card"><div class="portal-empty-icon" aria-hidden="true">📌</div><h4 class="portal-empty-title">No announcements</h4><p class="portal-empty-text">Portal updates, exam schedules and news will appear here.</p><a href="#updates/events" class="button button-secondary button-compact">Open exam calendar</a></div>';
-
-    var reportsHtml = snapshot.attempts.filter(function (attempt) {
-      return attempt.status === "submitted" && attempt.resultSnapshot;
-    }).length
-      ? '<div class="attempt-list list-scroll-card">' + snapshot.attempts.filter(function (attempt) {
-        return attempt.status === "submitted" && attempt.resultSnapshot;
-      }).slice(0, 12).map(function (attempt) {
-        var report = attempt.resultSnapshot || {};
-        var savedResult = report.result || attempt.result || {};
-        return (
-          '<div class="attempt-item">' +
-          '<strong>' + escapeHtml(report.testTitle || (store.getTestById(attempt.testId) || {}).title || attempt.testId) + '</strong>' +
-          '<div class="meta-row">' +
-          '<span class="meta-chip">Score ' + escapeHtml(savedResult.score) + '</span>' +
-          '<span class="meta-chip">Percentile ' + escapeHtml(savedResult.percentile) + '</span>' +
-          '<span class="meta-chip">' + escapeHtml(formatDateTime(report.submittedAt || attempt.submittedAt)) + '</span>' +
-          '</div>' +
-          '<div class="button-row u-mt-sm"><button class="button button-secondary js-open-result" data-id="' + attempt.id + '">Open Report</button></div>' +
-          '</div>'
-        );
-      }).join("") + '</div>'
-      : '<div class="portal-empty-card"><div class="portal-empty-icon" aria-hidden="true">📊</div><h4 class="portal-empty-title">No Reports Available</h4><p class="portal-empty-text">Submitted exam reports will appear here for post-exam review and detailed analysis.</p></div>';
-
-    var reminderMonthCells = buildCalendarCells(runtime.dashboardCalendarMonth);
-    var selectedDateEvents = getEventsForDate(plannerEvents, runtime.dashboardReminderDate);
-    var plannerHistoryEvents = plannerEvents.filter(function (event) { return event.status === "completed"; }).slice(0, 6);
-    var countdownDays = examDateValue ? Math.max(0, Math.ceil((new Date(appConfig.ugeeExamDate).getTime() - Date.now()) / (24 * 60 * 60 * 1000))) : null;
-    var suggestedMocksRemaining = Math.max(0, plannerStats.weeklyGoal - plannerStats.weeklyCompleted);
-    var reminderOptionValues = [10, 30, 60, 1440];
-    var modalDate = runtime.dashboardPlannerModalDate || "";
-    var modalDateEvents = modalDate ? getEventsForDate(plannerEvents, modalDate) : [];
-    var modalFormReminder = editingReminder || null;
-    var modalDefaultTestId = runtime.dashboardScheduleModalTestId || (modalFormReminder ? modalFormReminder.testId : ((reminderEligibleTests[0] && reminderEligibleTests[0].id) || ""));
-    var modalDefaultDate = modalDate || runtime.dashboardReminderDate;
-    var modalDefaultTime = modalFormReminder && modalFormReminder.plannedAt
-      ? formatTimeOnly(modalFormReminder.plannedAt)
-      : "19:00";
-    var modalDefaultReminderMinutes = modalFormReminder ? Number(modalFormReminder.reminderMinutes || 300) : 60;
-    var modalDefaultNotes = modalFormReminder ? (modalFormReminder.notes || "") : "";
-    var modalDefaultSubjectFocus = normalizeSubjectFocus(modalFormReminder ? modalFormReminder.subjectFocus : []);
-    var alertsEnabled = localStorage.getItem("planner_alerts_enabled") === "true";
-    var notificationPromptHtml = ("Notification" in window)
-      ? '<label style="display:flex; align-items:center; gap:8px; cursor:pointer;" title="Toggle browser push notifications"><input type="checkbox" id="planner-alert-toggle" ' + (alertsEnabled && Notification.permission === "granted" ? 'checked' : '') + ' style="margin:0;"><span class="meta-chip" style="margin:0;">Browser alerts</span></label>'
-      : '';
-    var plannerBucketSections = [];
-    if (plannerDayBuckets.today.length) {
-      plannerBucketSections.push(renderPlannerBucket("Today", plannerDayBuckets.today, "No mocks scheduled for today."));
-    }
-    if (plannerDayBuckets.tomorrow.length) {
-      plannerBucketSections.push(renderPlannerBucket("Tomorrow", plannerDayBuckets.tomorrow, "Nothing lined up for tomorrow yet."));
-    }
-    if (plannerDayBuckets.upcoming.length) {
-      plannerBucketSections.push(renderPlannerBucket("Upcoming", plannerDayBuckets.upcoming.slice(0, 6), "Your future plans will appear here."));
-    }
-    var plannerUpcomingHtml = plannerBucketSections.length
-      ? '<div class="planner-sidebar-stack">' + plannerBucketSections.join("") + '</div>'
-      : '<div class="planner-bucket"><div class="planner-bucket-head"><p class="section-label">Upcoming</p><span>0</span></div><div class="empty-state planner-empty">Your future plans will appear here once you schedule a mock.</div></div>';
-
-    var plannerTabsHtml =
-      '<div class="planner-top-tabs" role="tablist" aria-label="Dashboard planner sections">' +
-      '<button class="planner-tab-button js-planner-view' + (runtime.dashboardPlannerView === "planner" ? ' is-active' : '') + '" type="button" data-view="planner" role="tab" aria-selected="' + (runtime.dashboardPlannerView === "planner" ? 'true' : 'false') + '"><span aria-hidden="true">&#128197;</span> Planner</button>' +
-      '<button class="planner-tab-button js-planner-view' + (runtime.dashboardPlannerView === "history" ? ' is-active' : '') + '" type="button" data-view="history" role="tab" aria-selected="' + (runtime.dashboardPlannerView === "history" ? 'true' : 'false') + '"><span aria-hidden="true">&#128340;</span> History</button>' +
-      '<button class="planner-tab-button js-planner-view' + (runtime.dashboardPlannerView === "reports" ? ' is-active' : '') + '" type="button" data-view="reports" role="tab" aria-selected="' + (runtime.dashboardPlannerView === "reports" ? 'true' : 'false') + '"><span aria-hidden="true">&#128196;</span> Reports</button>' +
-      '</div>';
-    var plannerViewHtml =
-      runtime.dashboardPlannerView === "history"
-        ? (
-          '<div class="planner-tab-panel planner-history-panel">' +
-          '<div class="planner-panel-head"><div><p class="section-label" style="margin:0;">Completed History</p><h3>Mock timeline</h3></div><span class="meta-chip">' + escapeHtml(String(plannerHistoryEvents.length)) + ' recent</span></div>' +
-          (plannerHistoryEvents.length
-            ? '<div class="planner-history-list planner-history-list-large">' + plannerHistoryEvents.map(function (event) {
-              return '<div class="planner-history-item"><strong>' + escapeHtml(event.title) + '</strong><span>' + escapeHtml(formatDateOnly(event.plannedAt)) + ' &bull; ' + escapeHtml(event.startTime) + '</span><span>Score ' + escapeHtml(String(event.score || 0)) + ' &bull; Accuracy ' + escapeHtml(String(event.accuracy || 0)) + '%</span><div class="button-row"><button class="button button-secondary button-compact js-open-result" data-id="' + escapeAttribute(event.completedAttempt && event.completedAttempt.id || "") + '">Quick Review</button></div></div>';
-            }).join("") + '</div>'
-            : '<div class="empty-state planner-empty">Complete a planned mock to unlock your history timeline.</div>') +
-          '</div>'
-        )
-        : runtime.dashboardPlannerView === "reports"
-          ? (
-            '<div class="planner-tab-panel planner-reports-panel">' +
-            '<div class="planner-panel-head"><div><p class="section-label" style="margin:0;">My Reports</p><h3>Saved result reports</h3></div><span class="meta-chip">' + escapeHtml(String(snapshot.attempts.filter(function (attempt) { return attempt.status === "submitted" && attempt.resultSnapshot; }).length)) + '</span></div>' +
-            reportsHtml +
-            '</div>'
-          )
-          : (
-            '<div class="planner-tab-panel planner-main-panel">' +
-            '<div class="planner-summary-strip">' +
-            '<div class="planner-countdown-card">' +
-            '<p class="section-label" style="margin:0;">' + escapeHtml(targetExamLabel()) + '</p>' +
-            '<strong>' + escapeHtml(countdownDays === null ? "Date pending" : (String(countdownDays) + " Days Left")) + '</strong>' +
-            '<span>' + escapeHtml(countdownDays === null ? "Admin will set the final date soon." : (String(suggestedMocksRemaining) + " mocks left this week at your current pace.")) + '</span>' +
-            '</div>' +
-            '<div class="planner-goal-card">' +
-            '<div class="planner-goal-head"><p class="section-label" style="margin:0;">Weekly goal</p><span>' + escapeHtml(String(plannerStats.weeklyCompleted)) + '/' + escapeHtml(String(plannerStats.weeklyGoal)) + '</span></div>' +
-            '<div class="planner-progress"><span style="width:' + escapeAttribute(String(Math.min(100, Math.round((plannerStats.weeklyCompleted / Math.max(1, plannerStats.weeklyGoal)) * 100)))) + '%;"></span></div>' +
-            '<div class="helper-text">Consistency: ' + escapeHtml(String(plannerStats.weeklyConsistency)) + '% &bull; Streak: ' + escapeHtml(String(plannerStats.currentStreak)) + ' day(s)</div>' +
-            '</div>' +
-            '</div>' +
-            '<div class="calendar-head">' +
-            '<div><p class="section-label" style="margin:0;">Mock planner</p><h3>' + escapeHtml(formatMonthLabel(runtime.dashboardCalendarMonth)) + '</h3></div>' +
-            '<div class="button-row">' +
-            notificationPromptHtml +
-            '<button class="button button-secondary button-compact planner-arrow-button" type="button" id="calendar-prev-month" aria-label="Previous month">&larr;</button>' +
-            '<button class="button button-secondary button-compact planner-arrow-button" type="button" id="calendar-next-month" aria-label="Next month">&rarr;</button>' +
-            '</div>' +
-            '</div>' +
-            (runtime.dashboardNotificationMessage ? '<div class="planner-inline-alert">' + escapeHtml(runtime.dashboardNotificationMessage) + '</div>' : '') +
-            '<div class="calendar-weekdays">' + ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(function (label) {
-              return '<span>' + label + '</span>';
-            }).join("") + '</div>' +
-            '<div class="calendar-grid" id="planner-calendar-grid">' + reminderMonthCells.map(function (cell) {
-              var classes = ["calendar-cell"];
-              if (!cell.inMonth) classes.push("is-muted");
-              if (cell.iso === runtime.dashboardReminderDate) classes.push("is-selected");
-              if (examDateValue && cell.iso === examDateValue) classes.push("is-exam-day");
-              if (cell.iso === toDateInputValue(new Date())) classes.push("is-today");
-              var cellEvents = getEventsForDate(plannerEvents, cell.iso);
-              if (cellEvents.some(function (event) { return event.status === "ongoing"; })) classes.push("has-live");
-              var tooltipText = cellEvents.length ? (cellEvents.length + " planned mock" + (cellEvents.length > 1 ? "s" : "")) : "No planned mocks";
-              var dotsHtml = cellEvents.slice(0, 3).map(function (event) {
-                var meta = getPlannerStatusMeta(event.status);
-                var dotClass = (cell.iso === toDateInputValue(new Date()) && event.status === "planned") ? "is-live" : meta.dot;
-                return '<span class="calendar-dot ' + escapeAttribute(dotClass) + '"></span>';
-              }).join("");
-              return '<button type="button" class="' + classes.join(" ") + '" data-calendar-date="' + escapeAttribute(cell.iso) + '" title="' + escapeAttribute(tooltipText) + '"><span class="calendar-date-number">' + escapeHtml(String(cell.label)) + '</span><span class="calendar-dot-stack">' + dotsHtml + (cellEvents.length > 3 ? '<span class="calendar-dot-more">+' + escapeHtml(String(cellEvents.length - 3)) + '</span>' : '') + '</span><span class="calendar-tooltip">' + escapeHtml(tooltipText) + '</span></button>';
-            }).join("") + '</div>' +
-            '<div class="calendar-helper">' + (examDateValue ? ('UGEE exam day: ' + escapeHtml(formatDateOnly(appConfig.ugeeExamDate))) : 'Admin has not set the UGEE exam date yet.') + '</div>' +
-            '<div class="planner-analytics-grid planner-analytics-grid-compact">' +
-            '<div class="planner-analytics-card"><strong>' + escapeHtml(String(plannerStats.totalPlanned)) + '</strong><span>Total planned mocks</span></div>' +
-            '<div class="planner-analytics-card"><strong>' + escapeHtml(String(plannerStats.completed)) + '</strong><span>Completed mocks</span></div>' +
-            '<div class="planner-analytics-card"><strong>' + escapeHtml(String(plannerStats.missed)) + '</strong><span>Missed mocks</span></div>' +
-            '<div class="planner-analytics-card"><strong>' + escapeHtml(String(plannerStats.completionRate)) + '%</strong><span>Completion rate</span></div>' +
-            '<div class="planner-analytics-card"><strong>' + escapeHtml(String(plannerStats.weeklyConsistency)) + '%</strong><span>Weekly consistency</span></div>' +
-            '<div class="planner-analytics-card"><strong>' + escapeHtml(String(plannerStats.monthlyActivity)) + '</strong><span>Monthly activity</span></div>' +
-            '</div>' +
-            '<div class="planner-main-grid">' +
-            '<div class="planner-selected-date-card">' +
-            '<div class="planner-bucket-head"><p class="section-label">Selected date</p><span>' + escapeHtml(formatDateOnly(runtime.dashboardReminderDate)) + '</span></div>' +
-            (selectedDateEvents.length
-              ? '<div class="planner-event-list compact-scroll">' + selectedDateEvents.map(function (event) {
-                return renderPlannerEventCard(event, { showQuickStart: true, showManageActions: true });
-              }).join("") + '</div>'
-              : '<div class="empty-state planner-empty">No planned mocks on this date yet. Click any mock card to schedule one.</div>') +
-            '</div>' +
-            '<div class="planner-right-rail">' +
-            plannerUpcomingHtml +
-            '<div class="planner-insight-card planner-recommendation-card"><p class="section-label">Recommendations</p><strong>' + escapeHtml(plannerRecommendations.nextMock ? plannerRecommendations.nextMock.title : "Schedule your next mock") + '</strong><span>Best timing: ' + escapeHtml(plannerRecommendations.bestHour) + '</span><span>Weak zone: ' + escapeHtml(plannerRecommendations.weakSection) + '</span><span>' + escapeHtml(plannerRecommendations.consistencyTip) + '</span></div>' +
-            '</div>' +
-            '</div>' +
-            '</div>'
-          );
-    var calendarHtml = buildEditorialCalendarHtml(plannerEvents, runtime.dashboardReminderDate, runtime.dashboardCalendarMonth, appConfig);
-
-    var plannerModalHtml = (runtime.dashboardPlannerModalDate || runtime.dashboardScheduleModalTestId)
-      ? (
-        '<div class="transition-modal planner-modal-overlay" id="planner-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="planner-modal-title">' +
-        '<div class="planner-modal-card">' +
-        '<div class="planner-modal-head"><div><p class="section-label" style="margin:0;">Planner</p><h3 id="planner-modal-title">' + escapeHtml(runtime.dashboardPlannerModalDate ? ('Plans for ' + formatDateOnly(runtime.dashboardPlannerModalDate)) : 'Schedule mock') + '</h3></div><button class="modal-close-x" type="button" id="planner-modal-close" aria-label="Close planner dialog">' + MODAL_CLOSE_ICON + '</button></div>' +
-        '<div class="planner-modal-body' + (modalDateEvents.length ? '' : ' is-empty') + '">' +
-        (modalDateEvents.length
-          ? '<div class="planner-modal-column">' +
-            '<p class="section-label">Planned mocks on this date</p>' +
-            '<div class="planner-event-list modal-scroll">' + modalDateEvents.map(function (event) {
-              return renderPlannerEventCard(event, { showQuickStart: true, showManageActions: true });
-            }).join("") + '</div>' +
-            '</div>'
-          : '<div class="empty-state planner-empty planner-modal-empty">No mocks are planned on this date yet.</div>') +
-        '<div class="planner-modal-column">' +
-        '<p class="section-label">' + escapeHtml(editingReminder ? 'Edit scheduled mock' : 'Schedule a mock') + '</p>' +
-        '<form id="reminder-form" class="grid-two planner-form">' +
-        '<div class="field" style="grid-column: 1 / -1;"><label for="reminder-title">Plan title</label><input id="reminder-title" name="title" value="' + escapeAttribute(editingReminder ? editingReminder.title : "Attempt mock test") + '" required></div>' +
-        '<div class="field"><label for="reminder-test">Live mock</label><select id="reminder-test" name="testId" required>' +
-        reminderEligibleTests.map(function (test) { return '<option value="' + escapeAttribute(test.id) + '"' + (modalDefaultTestId === test.id ? ' selected' : '') + '>' + escapeHtml(test.title) + '</option>'; }).join("") +
-        '</select></div>' +
-        '<div class="field"><label for="reminder-date">Date</label><input id="reminder-date" name="date" type="date" value="' + escapeAttribute(modalDefaultDate) + '" required></div>' +
-        '<div class="field"><label for="reminder-time">Time</label><input id="reminder-time" name="time" type="time" value="' + escapeAttribute(modalDefaultTime) + '" required></div>' +
-        '<div class="field"><label for="reminder-window">Reminder</label><select id="reminder-window" name="reminderMinutes">' + reminderOptionValues.map(function (minutes) {
-          return '<option value="' + escapeAttribute(String(minutes)) + '"' + (Number(modalDefaultReminderMinutes) === minutes ? ' selected' : '') + '>' + escapeHtml(formatReminderLabel(minutes)) + '</option>';
-        }).join("") + '</select></div>' +
-        '<div class="field" style="grid-column: 1 / -1;"><label>Subject focus</label><div class="planner-tag-grid">' + ["Physics", "Maths", "Logical"].map(function (subject) {
-          return '<label class="planner-tag-option"><input type="checkbox" name="subjectFocus" value="' + escapeAttribute(subject) + '"' + (modalDefaultSubjectFocus.indexOf(subject) >= 0 ? ' checked' : '') + '><span>' + escapeHtml(subject) + '</span></label>';
-        }).join("") + '</div></div>' +
-        '<div class="field" style="grid-column: 1 / -1;"><label for="reminder-notes">Notes</label><textarea id="reminder-notes" name="notes" rows="3" placeholder="Focus points or plan notes">' + escapeHtml(modalDefaultNotes) + '</textarea></div>' +
-        '<div class="field" style="grid-column: 1 / -1;"><div class="helper-text">Reminder email and optional browser alert will use your logged-in email ' + escapeHtml(user.email || "") + '.</div></div>' +
-        '<div class="button-row planner-form-actions" style="grid-column: 1 / -1;"><button class="button button-primary" type="submit"' + (reminderEligibleTests.length ? '' : ' disabled') + '>' + (editingReminder ? 'Update plan' : 'Save plan') + '</button>' + (editingReminder ? '<button class="button button-secondary" type="button" id="cancel-reminder-edit">Cancel</button>' : '') + '</div>' +
-        '</form>' +
-        '</div>' +
-        '</div>' +
-        '</div>' +
-        '</div>'
-      )
-      : "";
-
-    // Your progress, at the top so it is visible as soon as the dashboard opens.
-    var heroStat = function (label, value, sub) {
-      return '<div class="hero-stat"><dt>' + escapeHtml(label) + '</dt><dd><strong>' + escapeHtml(value) + '</strong>' +
-        (sub ? '<small>' + escapeHtml(sub) + '</small>' : '') + '</dd></div>';
-    };
     var heroProgressHtml = attemptStats.count
-      ? '<section class="hero-progress" aria-labelledby="hero-progress-title">' +
-        '<div class="hero-progress-head"><h2 class="section-label" id="hero-progress-title">Your progress</h2>' +
-        '<a class="hero-progress-link" href="#progress/performance">View progress</a></div>' +
-        '<dl class="hero-progress-grid">' +
-        heroStat("Mocks completed", String(attemptStats.count)) +
-        heroStat("Avg score", formatMarks(attemptStats.averageScore)) +
-        heroStat("Best score", formatMarks(attemptStats.bestScore), attemptStats.bestScorePercentile ? ordinal(attemptStats.bestScorePercentile) + " percentile" : "") +
-        heroStat("Avg accuracy", formatPct(attemptStats.averageAccuracy)) +
-        '</dl>' +
-        '</section>'
-      : '<section class="hero-progress is-empty" aria-labelledby="hero-progress-title">' +
-        '<h2 class="section-label" id="hero-progress-title">Your progress</h2>' +
-        '<p>Your progress shows up here after your first mock.</p>' +
-        '</section>';
-
-    // Notice Board: in the right rail on desktop. When the columns stack (≤992px) a notice
-    // moves up to sit right after Next Up, so it is seen as soon as the page opens; the rail
-    // copy is then hidden (display: none), so it is never read twice.
-    var noticeHeaderHtml = function (labelId) {
-      return '<div class="rail-header">' +
-        '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 10 75 10 76 19 76 11 76 Z M 62 71 63 71 64 72 64 74 64 72 63 71 Z M 9 63 9 64 8 65 9 64 Z M 22 36 21 37 21 38 20 39 18 39 19 40 19 42 20 43 21 42 20 43 19 42 19 41 22 38 23 38 23 37 Z M 42 30 41 29 40 29 39 28 34 28 33 27 31 27 30 26 30 25 30 26 31 27 29 29 28 29 27 28 26 28 26 29 25 30 26 31 25 32 23 32 21 34 24 34 25 35 26 35 25 34 25 33 26 32 27 32 28 33 29 33 30 34 29 35 30 36 30 40 32 38 32 37 33 36 38 36 39 35 41 35 41 34 42 33 Z M 37 33 38 34 36 36 35 36 34 35 36 33 Z M 38 30 39 29 40 30 39 31 Z M 26 31 28 29 29 29 30 30 30 31 29 32 27 32 Z M 33 30 33 29 34 28 38 28 39 29 37 31 36 31 35 30 34 31 Z M 29 29 30 28 31 29 30 30 Z"/><path fill="#125fa4" fill-rule="evenodd" d="M 25 65 26 65 27 66 32 66 31 66 30 65 28 65 27 66 26 65 Z M 19 47 14 52 14 53 13 54 14 54 15 53 16 53 17 54 16 55 16 57 15 58 15 59 14 60 14 61 12 63 11 62 11 60 12 59 11 59 11 64 10 65 10 71 11 72 11 74 25 74 25 73 23 73 22 72 21 72 18 69 18 68 16 66 17 65 18 65 19 64 20 65 19 64 19 63 18 62 18 61 19 60 23 64 23 62 21 60 21 59 20 58 20 57 19 58 18 57 18 50 19 49 Z M 13 65 14 66 14 67 13 68 14 69 14 70 12 72 11 71 11 70 10 69 10 68 Z"/><path fill="#b4783e" fill-rule="evenodd" d="M 38 74 55 74 56 73 63 73 47 73 46 74 Z M 64 69 55 69 54 70 36 70 36 71 41 71 42 70 64 70 Z M 6 59 5 60 5 67 6 68 6 72 7 73 7 75 8 75 8 73 7 72 7 66 6 65 Z M 40 58 40 59 41 60 40 59 Z M 49 31 49 32 51 34 52 34 51 34 49 32 Z M 60 19 64 23 64 30 59 35 54 35 59 35 60 34 61 34 62 33 62 32 64 30 64 23 Z M 58 18 54 18 53 19 52 19 49 22 49 24 48 25 48 29 48 25 49 24 49 22 51 20 52 20 54 18 Z"/><path fill="#0082c9" fill-rule="evenodd" d="M 18 66 19 67 19 68 22 71 23 71 24 72 25 72 26 73 26 74 28 74 28 73 29 72 29 70 28 69 26 69 25 68 24 68 23 67 22 67 21 66 Z M 20 49 19 50 20 51 19 52 19 55 20 55 22 57 22 59 24 61 25 61 27 63 29 63 30 64 32 64 33 65 33 66 32 67 34 67 35 66 36 66 37 65 37 62 34 62 33 61 30 61 29 60 26 60 25 59 24 59 21 56 21 55 20 54 21 53 22 53 25 56 26 56 27 57 28 57 28 56 26 54 25 54 Z"/><path fill="#d3a274" fill-rule="evenodd" d="M 43 64 41 64 40 63 40 66 39 67 41 67 43 65 Z M 41 38 40 37 39 37 38 38 34 38 33 39 33 40 31 42 24 42 23 41 23 43 22 44 22 45 21 46 22 47 22 48 23 48 22 47 22 44 23 43 24 43 25 44 25 46 28 49 31 49 30 48 30 47 31 46 31 45 32 44 33 45 33 46 34 47 34 48 35 48 36 47 37 47 38 46 39 46 40 47 41 47 39 45 39 43 40 42 40 41 41 40 Z M 37 39 39 41 39 43 38 44 36 44 35 43 35 41 Z"/><path fill="#65523f" fill-rule="evenodd" d="M 38 76 39 75 44 75 39 75 Z M 51 68 52 68 53 69 52 68 Z M 62 64 61 65 61 66 61 65 Z M 5 59 4 60 4 62 3 63 4 62 4 60 Z M 39 56 39 57 40 57 40 56 Z M 27 40 26 41 25 41 26 41 Z M 59 33 59 34 60 35 59 34 Z M 48 24 49 25 50 24 49 25 Z M 57 22 57 24 56 25 56 26 56 25 57 24 Z M 50 20 51 21 50 22 51 22 51 21 Z M 61 19 63 21 64 20 63 19 62 20 Z M 62 20 63 19 64 20 63 21 Z"/><path fill="#513928" fill-rule="evenodd" d="M 9 75 7 77 8 77 8 76 Z M 61 74 60 74 59 75 60 75 Z M 36 72 37 72 38 73 40 73 39 73 38 72 Z M 65 69 65 70 66 71 65 70 Z M 53 68 52 69 43 69 52 69 Z M 39 68 38 67 38 68 37 69 36 69 35 70 34 69 35 70 36 69 38 69 Z M 7 62 7 63 8 63 Z M 41 59 40 60 41 61 40 60 Z M 29 39 28 40 29 40 Z M 57 16 56 17 55 17 57 17 Z"/><path fill="#242726" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 26 28 27 28 28 29 27 28 27 Z"/><path fill="#1e1915" fill-rule="evenodd" d="M 56 71 55 71 54 72 51 72 55 72 Z M 40 61 41 62 42 62 41 62 Z M 22 39 21 40 22 40 Z M 51 32 52 33 53 33 52 33 Z M 25 29 22 32 21 32 22 32 Z M 23 27 22 26 21 27 22 26 Z"/><path fill="#d6d6d1" fill-rule="evenodd" d="M 51 29 51 30 52 31 54 31 53 30 53 29 Z M 61 23 59 21 58 21 57 20 56 20 55 21 54 21 53 22 52 22 51 23 51 27 51 25 55 21 56 21 57 20 58 21 58 22 60 24 61 24 Z"/><path fill="#b5b5b4" fill-rule="evenodd" d="M 66 72 65 73 65 74 65 73 Z M 58 25 58 26 59 25 60 25 61 26 60 27 61 26 60 25 Z"/><path fill="#080808" fill-rule="evenodd" d="M 47 31 48 32 48 33 48 32 Z M 20 28 20 29 19 30 19 31 20 31 19 30 20 29 Z"/><path fill="#0e1518" fill-rule="evenodd" d="M 22 65 23 66 23 65 Z M 29 57 28 58 29 59 Z M 14 55 13 56 14 57 13 58 14 57 13 56 Z M 28 53 28 54 29 54 Z M 35 27 36 27 37 26 36 27 35 26 Z"/><path fill="#164568" fill-rule="evenodd" d="M 24 63 24 65 25 64 26 64 27 65 26 66 27 65 26 64 26 63 Z M 19 61 19 62 20 62 22 64 Z M 15 54 15 55 13 57 14 58 12 60 13 61 13 60 14 59 14 58 15 57 14 56 15 55 Z M 13 57 14 56 15 57 14 58 Z"/><path fill="#868684" fill-rule="evenodd" d="M 31 69 33 69 34 70 33 69 Z M 52 66 51 67 52 67 Z M 59 27 59 28 57 30 59 28 Z"/><path fill="#010101" fill-rule="evenodd" d="M 21 33 20 33 20 34 Z M 23 28 22 29 22 30 23 29 Z"/><path fill="#846d56" fill-rule="evenodd" d="M 50 67 49 68 48 68 50 68 Z M 44 67 44 68 46 68 45 68 Z"/><path fill="#cf9f72" fill-rule="evenodd" d="M 23 49 24 50 25 50 26 51 24 49 Z M 22 43 23 44 23 47 23 45 24 44 23 44 Z M 26 36 28 38 27 39 28 38 28 37 27 37 Z"/><path fill="#0b5f9e" fill-rule="evenodd" d="M 11 69 12 69 13 70 12 71 13 70 12 69 Z M 22 54 24 56 23 57 24 56 Z"/><path fill="#0772b6" fill-rule="evenodd" d="M 19 57 20 56 21 57 21 58 21 57 22 56 21 57 20 56 19 56 Z"/></g></svg></span>' +
-        '<p class="section-label"' + (labelId ? ' id="' + labelId + '"' : '') + '>NOTICE BOARD</p>' +
-        dashboardEditButtonHtml(user, "notice", "notice board") +
-        '</div>';
-    };
+      ? '<section class="db-progress" aria-labelledby="db-progress-title"><h2 class="sr-only" id="db-progress-title">Your progress</h2>' +
+        '<p class="db-best"><strong>' + escapeHtml(formatMarks(attemptStats.bestScore)) + '</strong> best score</p>' +
+        '<p class="db-meta">' + escapeHtml(attemptStats.count + (attemptStats.count === 1 ? " mock done" : " mocks done") + ". Average " + formatMarks(attemptStats.averageScore) + ", accuracy " + formatPct(attemptStats.averageAccuracy) + ".") + '</p>' +
+        '<a class="db-link" href="#progress/performance">View progress</a></section>'
+      : "";
+    var isAdmin = user.role === "admin";
     var hasNotice = !!(appConfig && (appConfig.noticeTitle || appConfig.noticeBody));
-    var noticeRailBlockHtml = '<div class="rail-block rail-notice-block">' + noticeHeaderHtml("") + noticeBoardHtml + '</div>';
-    var noticeStackedHtml = hasNotice
-      ? '<section class="rail-block dashboard-notice-stacked" aria-labelledby="notice-board-stacked-title">' + noticeHeaderHtml("notice-board-stacked-title") + noticeBoardHtml + '</section>'
-      : '';
+    var noticeHtml = hasNotice || isAdmin
+      ? '<section class="db-notice" aria-label="Notice">' + DASHBOARD_ICONS.notice + '<p>' +
+        (hasNotice ? (appConfig.noticeTitle ? '<strong>' + escapeHtml(appConfig.noticeTitle) + '</strong> ' : "") + escapeHtml(appConfig.noticeBody || "").replace(/\n/g, "<br>") : "No notice is showing.") + '</p>' +
+        dashboardEditButtonHtml(user, "notice", "notice board") + '</section>'
+      : "";
+    var daysLeft = examDateValue ? Math.round((new Date(examDateValue + "T00:00") - new Date(toDateInputValue(new Date()) + "T00:00")) / 86400000) : -1;
+    var head = function (icon, title, extra) {
+      return '<div class="db-head">' + DASHBOARD_ICONS[icon] + '<h2>' + title + '</h2>' + (extra || "") + '</div>';
+    };
 
     app.innerHTML = buildShell(
       renderPrimaryNav("dashboard", user) +
-      '<div class="dashboard-layout-shell">' +
-      '<section class="dashboard-greeting-hero animate-fade-in-up" style="animation-delay: 0ms;">' +
-      '<div class="dashboard-greeting-hero-content">' +
-      '<div class="hero-eyebrow-row">' +
-      '<span class="section-label">DASHBOARD</span>' +
-      '<span class="aceiiit-signature-dot">&bull;</span>' +
-      '<span class="editorial-meta-date">' + escapeHtml(formatDateOnly(new Date()).toUpperCase()) + ' &bull; ' + escapeHtml(targetExamLabel()) + ' PREPARATION</span>' +
-      '</div>' +
+      '<div class="dashboard-layout-shell db">' +
+      '<section class="db-hello">' +
+      '<div class="dashboard-greeting-mascot" aria-hidden="true"><div class="mascot-art"><span class="mascot-shadow"></span><div class="mascot-figure">' +
+      '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async">' +
+      '<img class="mascot-hand" src="assets/mascot/hand.webp" width="72" height="78" alt="" decoding="async">' +
+      '<img class="mascot-hi" src="assets/mascot/bubble.webp" width="121" height="82" alt="" decoding="async">' +
+      '</div></div></div>' +
+      '<div class="db-hello-text">' +
       '<h1 class="hero-title">' + escapeHtml(getDashboardGreeting()) + '<br>' + escapeHtml(firstName(user.name)) + '</h1>' +
       '<p class="hero-subtitle">Your preparation, ' +
       '<span class="t-think" role="status" id="t-think-container" data-states="assessed.,evaluated.,tested.,sharpened.,refined.,validated.,challenged.,calibrated.,benchmarked.,quantified.,verified.,perfected.">' +
       '<span class="t-think-sizer" aria-hidden="true">benchmarked.</span>' +
       '<span class="t-think-text" data-text="assessed." id="t-think-active">assessed.</span>' +
       '</span></p>' +
-      '</div>' +
-      heroProgressHtml +
-      '<div class="dashboard-greeting-mascot" aria-hidden="true">' +
-      '<div class="mascot-art">' +
-      '<span class="mascot-shadow"></span>' +
-      '<div class="mascot-figure">' +
-      '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async">' +
-      '<img class="mascot-hand" src="assets/mascot/hand.webp" width="72" height="78" alt="" decoding="async">' +
-      '<img class="mascot-hi" src="assets/mascot/bubble.webp" width="121" height="82" alt="" decoding="async">' +
-      '</div>' +
-      '</div>' +
-      '</div>' +
-      '</section>' +
-      nextUpHtml +
-      bmxDashboardCardHtml(user) +
-      noticeStackedHtml +
-      '<section class="dashboard-grid-asymmetric">' +
-      '<div class="dashboard-main-col">' +
-      '<div class="available-tests-header">' +
-      '<div class="header-title-group">' +
-      '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="93" height="115" viewBox="0 0 93 115"><g shape-rendering="geometricPrecision"><path fill="#3f99e1" fill-rule="evenodd" d="M 27 86 27 91 28 92 28 93 29 93 30 94 32 94 33 95 69 95 69 92 30 92 29 91 29 87 31 85 69 85 69 82 33 82 32 83 30 83 29 84 28 84 28 85 Z M 50 50 50 53 66 53 67 52 68 52 68 51 67 51 66 50 Z M 31 49 34 52 37 52 38 53 43 53 43 50 35 50 33 48 33 43 35 41 67 41 68 40 68 39 67 38 38 38 37 39 34 39 31 42 Z"/><path fill="#d7d6d9" fill-rule="evenodd" d="M 65 87 64 88 32 88 31 89 31 90 32 91 65 91 64 90 64 88 Z M 67 73 66 74 34 74 33 75 33 76 34 76 35 77 67 77 66 76 66 74 Z M 62 59 61 60 30 60 29 61 29 62 30 62 31 63 62 63 61 62 61 60 Z M 50 47 50 49 65 49 63 47 Z M 35 48 36 48 37 49 43 49 43 47 39 47 38 46 38 45 39 44 63 44 37 44 36 45 35 45 Z"/><path fill="#ff5128" fill-rule="evenodd" d="M 29 72 29 77 30 78 30 79 31 79 32 80 34 80 35 81 71 81 71 78 33 78 31 76 31 73 33 71 71 71 71 68 35 68 34 69 32 69 31 70 30 70 30 71 Z M 44 47 44 54 44 53 46 51 47 51 49 53 49 54 49 47 Z"/><path fill="#ff9718" fill-rule="evenodd" d="M 25 58 25 63 28 66 30 66 31 67 67 67 67 64 28 64 27 63 27 58 28 57 67 57 67 54 50 54 49 55 48 54 45 54 44 55 43 54 31 54 30 55 28 55 Z"/><path fill="#c5c4c9" fill-rule="evenodd" d="M 31 87 64 87 65 86 32 86 Z M 32 74 33 73 66 73 67 72 34 72 Z M 28 60 29 59 61 59 62 58 30 58 Z M 40 45 40 46 62 46 62 45 Z M 34 45 36 43 63 43 64 42 37 42 36 43 35 43 35 44 Z"/><path fill="#55a3e2" fill-rule="evenodd" d="M 68 38 69 39 69 40 68 41 69 40 69 39 Z"/></g></svg></span>' +
-      '<div>' +
-      '<p class="section-label" style="margin: 0 0 2px;">EXAMINATION CATALOGUE</p>' +
-      '<h2 class="editorial-section-heading">AVAILABLE TESTS</h2>' +
-      '</div>' +
-      '</div>' +
-      '<div class="test-filter-tabs" role="tablist">' +
-      '<button type="button" class="filter-tab-btn is-active js-filter-test" data-filter="all">ALL</button>' +
-      '<button type="button" class="filter-tab-btn js-filter-test" data-filter="free">FREE</button>' +
-      '<button type="button" class="filter-tab-btn js-filter-test" data-filter="paid">PAID</button>' +
-      '<button type="button" class="filter-tab-btn js-filter-test" data-filter="completed">COMPLETED</button>' +
-      '</div>' +
-      '</div>' +
-      '<div class="dashboard-editorial-list dashboard-tests-list" id="available-tests-list">' + cards + '</div>' +
-
-      qotdHtml +
-      '</div>' + // end dashboard-main-col
-      '<aside class="dashboard-sidebar-rail">' +
-      noticeRailBlockHtml +
-      '<div class="rail-divider"></div>' +
-      '<div class="rail-block">' +
-      '<div class="rail-header">' +
-      '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 25 67 25 68 25 67 26 66 39 66 40 67 40 68 40 67 39 66 39 63 39 65 38 66 27 66 26 65 26 63 26 66 Z M 42 61 42 63 43 63 44 64 46 62 46 61 Z M 19 61 19 62 21 64 22 63 23 63 23 61 Z M 8 40 8 42 9 42 10 43 10 68 10 59 11 58 54 58 55 59 55 68 55 43 56 42 57 42 57 40 Z M 49 35 48 34 48 32 47 31 47 29 46 28 46 26 45 25 45 24 44 23 44 21 44 28 45 29 45 30 46 31 45 32 43 32 42 31 41 31 40 30 38 30 37 31 35 31 34 30 32 30 31 29 26 29 20 35 20 36 21 37 30 37 31 36 30 35 24 35 23 34 26 31 27 32 28 32 27 31 28 30 29 30 33 34 33 35 34 36 34 37 39 37 39 33 40 32 41 33 42 33 43 34 44 34 45 35 46 35 47 36 49 36 Z M 34 17 33 18 32 18 31 19 31 21 30 22 30 23 31 24 31 25 33 27 34 27 35 28 38 28 41 25 41 24 42 23 42 21 41 20 41 19 39 17 Z M 31 24 32 23 37 23 39 25 39 26 38 27 37 27 36 26 32 26 31 25 Z M 23 12 24 13 26 13 25 12 Z M 30 10 31 11 31 12 31 11 Z"/><path fill="#cecece" fill-rule="evenodd" d="M 12 59 24 59 25 60 26 59 39 59 40 60 41 59 53 59 Z"/><path fill="#737373" fill-rule="evenodd" d="M 43 12 42 13 43 13 Z"/><path fill="#5a5a5a" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 60 26 61 27 61 Z M 46 16 48 18 48 19 48 18 Z"/></g></svg></span>' +
-      '<p class="section-label">RECENT ACTIVITY</p>' +
-      '</div>' +
-      recentAttempts +
-      '</div>' +
-      '<div class="rail-divider"></div>' +
-      '<div class="rail-block">' +
-      '<div class="rail-header rail-header-calendar">' +
-      '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="93" height="115" viewBox="0 0 93 115"><g shape-rendering="geometricPrecision"><path fill="#c76d39" fill-rule="evenodd" d="M 27 57 27 60 76 60 76 57 Z"/><path fill="#000000" fill-rule="evenodd" d="M 73 76 55 76 54 75 54 62 54 64 53 65 30 65 53 65 54 66 54 75 55 76 Z M 62 44 72 44 73 45 73 47 73 45 72 44 Z M 78 55 71 55 70 54 70 52 70 54 69 55 60 55 59 54 59 42 59 54 58 55 45 55 44 54 43 55 25 55 Z"/><path fill="#2f1c10" fill-rule="evenodd" d="M 74 62 74 68 73 69 74 70 74 75 Z M 65 48 74 48 75 49 75 50 74 51 65 51 74 51 75 50 75 49 74 48 Z M 41 32 42 33 42 34 43 34 Z"/><path fill="#a75225" fill-rule="evenodd" d="M 75 63 75 84 76 84 76 63 Z M 27 63 27 84 28 84 28 63 Z"/><path fill="#858585" fill-rule="evenodd" d="M 75 47 76 48 76 51 75 52 72 52 75 52 76 51 76 48 Z M 26 34 25 35 26 36 27 35 Z M 25 35 26 34 27 35 26 36 Z"/><path fill="#3a444b" fill-rule="evenodd" d="M 73 68 72 69 55 69 72 69 Z M 29 53 29 54 35 54 35 53 Z M 52 44 52 46 50 48 51 49 51 54 52 53 Z M 52 41 53 42 54 42 55 41 58 41 Z M 73 33 72 34 72 36 75 36 75 34 74 33 Z"/><path fill="#120e0b" fill-rule="evenodd" d="M 26 62 27 61 28 61 29 62 30 61 76 61 77 62 76 61 27 61 Z M 50 42 51 43 52 42 51 43 Z M 71 34 71 36 73 38 71 36 Z"/><path fill="#f6cd91" fill-rule="evenodd" d="M 56 70 56 74 72 74 72 70 Z M 61 72 62 71 65 71 66 72 66 73 65 74 62 74 61 73 Z"/><path fill="#cdb587" fill-rule="evenodd" d="M 55 70 55 74 56 75 72 75 56 75 55 74 Z"/><path fill="#eaeaea" fill-rule="evenodd" d="M 53 76 54 77 72 77 54 77 Z M 71 53 72 54 78 54 72 54 Z"/><path fill="#ffdfb2" fill-rule="evenodd" d="M 56 63 56 67 72 67 72 63 Z M 61 65 63 63 65 63 67 65 66 66 62 66 Z"/><path fill="#85b393" fill-rule="evenodd" d="M 63 45 63 46 72 46 71 45 Z M 53 43 53 53 54 53 54 43 Z"/><path fill="#76736c" fill-rule="evenodd" d="M 73 63 73 67 72 68 56 68 72 68 73 67 Z"/><path fill="#ef2d3a" fill-rule="evenodd" d="M 60 53 60 54 69 54 69 53 Z M 50 43 49 43 48 44 48 46 47 47 47 49 46 50 46 52 45 53 46 53 47 52 47 50 48 49 48 47 49 46 49 44 Z"/><path fill="#202534" fill-rule="evenodd" d="M 75 33 76 34 76 35 77 34 76 34 Z"/><path fill="#ffd300" fill-rule="evenodd" d="M 41 34 40 34 39 33 37 33 35 35 35 36 36 37 36 38 37 39 40 36 40 35 Z"/><path fill="#da9542" fill-rule="evenodd" d="M 66 49 66 50 74 50 74 49 Z M 34 31 32 33 33 34 34 33 Z"/></g></svg></span>' +
-      '<p class="section-label">EXAM CALENDAR</p>' +
-      renderGoogleCalendarControl() +
-      '</div>' +
-      (user.role === "admin"
-        ? '<div class="rail-exam-date"><span>Exam date: <strong>' + escapeHtml(examDateValue ? formatDateOnly(appConfig.ugeeExamDate) : "not set") + '</strong></span>' + dashboardEditButtonHtml(user, "examDate", "exam date") + '</div>'
-        : '') +
-      calendarHtml +
-      '</div>' +
-      '</aside>' +
-      '</section>' +
-      '</div>' +
-      plannerModalHtml,
+      '<p class="editorial-meta-date db-meta">' + new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }) +
+      (daysLeft > 0 ? '. <strong>' + daysLeft + (daysLeft === 1 ? " day" : " days") + '</strong> to ' + escapeHtml(targetExamLabel()) + '.' : daysLeft === 0 ? ". " + escapeHtml(targetExamLabel()) + " is today." : "") +
+      (isAdmin ? " " + dashboardEditButtonHtml(user, "examDate", "exam date") : "") + '</p>' +
+      '</div>' + heroProgressHtml + '</section>' +
+      nextUpHtml + noticeHtml + bmxDashboardCardHtml(user) +
+      '<div class="db-columns">' +
+      '<section class="db-mocks">' + head("mocks", "Mocks",
+        '<div class="test-filter-tabs" role="group" aria-label="Show">' + [["all", "All"], ["free", "Free"], ["paid", "Paid"], ["completed", "Done"]].map(function (tab, i) {
+          return '<button type="button" class="js-filter-test' + (i ? "" : " is-active") + '" aria-pressed="' + !i + '" data-filter="' + tab[0] + '">' + tab[1] + '</button>';
+        }).join("") + '</div>') +
+      '<ul class="db-list dashboard-tests-list" id="available-tests-list">' + cards + '</ul><p class="db-quiet" id="db-no-mocks" hidden>None yet.</p>' +
+      '<button type="button" class="db-link" id="db-all-mocks" hidden></button></section>' +
+      '<section class="db-plan">' + head("plan", "Your plan", renderGoogleCalendarControl()) + window.AceIIIT.planner.html() + '</section>' +
+      '<section class="db-question">' + head("quiz", "Question of the day") + qotdHtml + '</section>' +
+      '<section class="db-latest">' + head("recent", "Recent") + (recentAttempts ? '<ul class="db-list">' + recentAttempts + '</ul>' : '<p class="db-quiet">Your finished mocks will be listed here.</p>') + '</section>' +
+      '</div></div>',
       { fluid: true, poweredBy: true }
     );
 
-    // Attach filter tab listeners
-    var filterBtns = document.querySelectorAll(".js-filter-test");
-    filterBtns.forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        filterBtns.forEach(function (b) { b.classList.remove("is-active"); });
-        btn.classList.add("is-active");
-        var filter = btn.getAttribute("data-filter");
-        var rows = document.querySelectorAll(".dashboard-test-row");
-        rows.forEach(function (row) {
-          var type = row.getAttribute("data-filter-type");
-          var isCompleted = row.getAttribute("data-completed") === "true";
-          if (filter === "all") {
-            row.style.display = "";
-          } else if (filter === "free") {
-            row.style.display = type === "free" ? "" : "none";
-          } else if (filter === "paid") {
-            row.style.display = type === "paid" ? "" : "none";
-          } else if (filter === "completed") {
-            row.style.display = isCompleted ? "" : "none";
-          }
+    // The list stays short: the first six, then the rest on request.
+    var mockRows = Array.prototype.slice.call(app.querySelectorAll(".dashboard-test-row"));
+    var allMocks = document.getElementById("db-all-mocks");
+    function showMocks(filter) {
+      var matching = mockRows.filter(function (row) {
+        return filter === "all" || (filter === "completed" ? row.dataset.completed === "true" : row.dataset.filterType === filter);
+      });
+      mockRows.forEach(function (row) { row.hidden = matching.indexOf(row) === -1 || (!runtime.showAllMocks && matching.indexOf(row) >= 6); });
+      document.getElementById("db-no-mocks").hidden = matching.length > 0;
+      allMocks.hidden = runtime.showAllMocks || matching.length <= 6;
+      allMocks.textContent = "Show all " + matching.length;
+    }
+    allMocks.addEventListener("click", function () {
+      runtime.showAllMocks = true;
+      showMocks(app.querySelector(".js-filter-test.is-active").dataset.filter);
+    });
+    showMocks("all");
+
+    app.querySelectorAll(".js-filter-test").forEach(function (tab, _i, tabs) {
+      tab.addEventListener("click", function () {
+        tabs.forEach(function (other) {
+          other.classList.toggle("is-active", other === tab);
+          other.setAttribute("aria-pressed", String(other === tab));
         });
+        showMocks(tab.dataset.filter);
       });
     });
-
-
-
 
     var qotdOptions = app.querySelectorAll(".js-qotd-option");
     qotdOptions.forEach(function (button) {
@@ -12273,13 +11599,6 @@
       });
     });
 
-    app.querySelectorAll(".js-planner-view").forEach(function (button) {
-      button.addEventListener("click", function () {
-        runtime.dashboardPlannerView = button.dataset.view || "planner";
-        renderDashboard(user);
-      });
-    });
-
     app.querySelectorAll(".js-resume-test").forEach(function (button) {
       button.addEventListener("click", function () {
         launchExam(user, button.dataset.id);
@@ -12345,269 +11664,13 @@
       });
     });
 
-    function openPlannerModal(dateIso, testId) {
-      runtime.dashboardPlannerModalDate = dateIso || runtime.dashboardReminderDate;
-      runtime.dashboardReminderDate = runtime.dashboardPlannerModalDate;
-      runtime.dashboardScheduleModalTestId = testId || "";
-      renderDashboard(user);
-    }
-
-    function closePlannerModal() {
-      runtime.dashboardPlannerModalDate = "";
-      runtime.dashboardScheduleModalTestId = "";
-      runtime.dashboardEditingReminderId = null;
-      renderDashboard(user);
-    }
-
-    function startMockFromPlanner(testId) {
-      if (!testId) return;
-      var existingAttempt = store.getInProgressAttempt(user.id, testId);
-      if (existingAttempt) {
-        launchExam(user, testId);
-        return;
-      }
-      navigate("instructions/" + testId);
-    }
-
     app.querySelectorAll(".js-dashboard-edit").forEach(function (button) {
       button.addEventListener("click", function () { editDashboardSetting(user, button.dataset.setting); });
     });
+    showPlanner(user, function () { renderDashboard(user); });
     app.querySelectorAll(".js-plan-test").forEach(function (button) {
       button.addEventListener("click", function () {
-        openPlannerModal(runtime.dashboardReminderDate || toDateInputValue(new Date()), button.dataset.id);
-      });
-    });
-
-    app.querySelectorAll(".js-start-planned-mock").forEach(function (button) {
-      button.addEventListener("click", function () {
-        startMockFromPlanner(button.dataset.test);
-      });
-    });
-
-    app.querySelectorAll("[data-calendar-date]").forEach(function (button) {
-      button.addEventListener("click", function () {
-        runtime.dashboardReminderDate = button.getAttribute("data-calendar-date") || runtime.dashboardReminderDate;
-        runtime.dashboardPlannerModalDate = runtime.dashboardReminderDate;
-        runtime.dashboardScheduleModalTestId = "";
-        renderDashboard(user);
-      });
-    });
-    var calendarPrevMonth = document.getElementById("calendar-prev-month");
-    if (calendarPrevMonth) {
-      calendarPrevMonth.addEventListener("click", function () {
-        runtime.dashboardCalendarMonth = shiftMonthKey(runtime.dashboardCalendarMonth, -1);
-        renderDashboard(user);
-      });
-    }
-    var calendarNextMonth = document.getElementById("calendar-next-month");
-    if (calendarNextMonth) {
-      calendarNextMonth.addEventListener("click", function () {
-        runtime.dashboardCalendarMonth = shiftMonthKey(runtime.dashboardCalendarMonth, 1);
-        renderDashboard(user);
-      });
-    }
-    var plannerCalendarGrid = document.getElementById("planner-calendar-grid");
-    if (plannerCalendarGrid) {
-      plannerCalendarGrid.addEventListener("touchstart", function (event) {
-        var touch = event.touches && event.touches[0];
-        if (!touch) return;
-        runtime.dashboardTouchStartX = touch.clientX;
-        runtime.dashboardTouchStartY = touch.clientY;
-      }, { passive: true });
-      plannerCalendarGrid.addEventListener("touchend", function (event) {
-        var touch = event.changedTouches && event.changedTouches[0];
-        if (!touch) return;
-        var deltaX = touch.clientX - Number(runtime.dashboardTouchStartX || 0);
-        var deltaY = touch.clientY - Number(runtime.dashboardTouchStartY || 0);
-        if (Math.abs(deltaX) > 40 && Math.abs(deltaY) < 30) {
-          runtime.dashboardCalendarMonth = shiftMonthKey(runtime.dashboardCalendarMonth, deltaX < 0 ? 1 : -1);
-          renderDashboard(user);
-        }
-      }, { passive: true });
-    }
-    var alertToggle = document.getElementById("planner-alert-toggle");
-    if (alertToggle) {
-      alertToggle.addEventListener("change", function (e) {
-        if (e.target.checked) {
-          requestPlannerNotificationPermission().then(function (perm) {
-            if (perm === "granted") {
-              localStorage.setItem("planner_alerts_enabled", "true");
-              schedulePlannerNotifications(buildPlannerEvents(store.getDashboardSnapshot(user.id), store.listReminders ? store.listReminders() : []));
-            } else {
-              e.target.checked = false;
-              localStorage.setItem("planner_alerts_enabled", "false");
-            }
-            renderDashboard(user);
-          });
-        } else {
-          localStorage.setItem("planner_alerts_enabled", "false");
-          schedulePlannerNotifications([]); // Clear current timers
-          renderDashboard(user);
-        }
-      });
-    }
-    var plannerModalClose = document.getElementById("planner-modal-close");
-    if (plannerModalClose) {
-      plannerModalClose.addEventListener("click", function () {
-        closePlannerModal();
-      });
-    }
-    var plannerModalOverlay = document.getElementById("planner-modal-overlay");
-    if (plannerModalOverlay) {
-      var plannerCard = plannerModalOverlay.querySelector(".planner-modal-card");
-      if (plannerCard) {
-        clearActiveRenderModal();
-        activeRenderModalCleanup = activateModalFocus(plannerCard, {
-          titleId: "planner-modal-title",
-          onEscape: closePlannerModal
-        });
-      }
-      plannerModalOverlay.addEventListener("click", function (event) {
-        if (event.target === plannerModalOverlay) {
-          closePlannerModal();
-        }
-      });
-    } else {
-      clearActiveRenderModal();
-    }
-    var reminderForm = document.getElementById("reminder-form");
-    if (reminderForm) {
-      reminderForm.addEventListener("submit", async function (event) {
-        event.preventDefault();
-        var form = new FormData(reminderForm);
-        var remindAt = String(form.get("date") || "") + "T" + String(form.get("time") || "00:00") + ":00";
-        var selectedTestId = String(form.get("testId") || "").trim();
-        var reminderMinutes = Number(form.get("reminderMinutes") || 60);
-        var subjectFocus = normalizeSubjectFocus(form.getAll("subjectFocus"));
-        var notes = String(form.get("notes") || "").trim();
-        var duplicatePlan = plannerEvents.find(function (plannerEvent) {
-          return plannerEvent.mockId === selectedTestId &&
-            plannerEvent.plannedAt === new Date(remindAt).toISOString() &&
-            plannerEvent.id !== (editingReminder && editingReminder.id);
-        });
-        if (duplicatePlan) {
-          var allowDuplicate = await uiConfirm("Do you still want to save another plan?", {
-            title: "This mock is already planned at the same time",
-            confirmLabel: "Save another plan",
-            cancelLabel: "Go back"
-          });
-          if (!allowDuplicate) {
-            return;
-          }
-        }
-        showOverlayLoader(editingReminder ? "Updating plan." : "Saving plan.");
-        try {
-          var payload = {
-            title: form.get("title"),
-            testId: selectedTestId,
-            remindAt: new Date(remindAt).toISOString(),
-            reminderMinutes: reminderMinutes,
-            subjectFocus: subjectFocus,
-            notes: notes,
-          };
-          if (editingReminder) {
-            await store.updateReminder(editingReminder.id, payload);
-            runtime.dashboardEditingReminderId = null;
-          } else {
-            await store.createReminder(payload);
-          }
-
-          if (!runtime.googleCalendarState || runtime.googleCalendarState.status !== "connected" || !runtime.googleCalendarState.autoAddEnabled) {
-            function toGCalUTC(dateStr) {
-              return new Date(dateStr).toISOString().replace(/-|:|\.\d\d\d/g, "");
-            }
-            var gCalPlanDate = payload.remindAt;
-            var gCalEndDate = new Date(new Date(gCalPlanDate).getTime() + 3 * 60 * 60 * 1000).toISOString();
-            var gCalTitle = encodeURIComponent(payload.title || "ACE IIIT Mock Plan");
-            var gCalOrigin = window.location.origin || "https://portal.aceiiit.in";
-            var gCalLink = payload.testId ? gCalOrigin + "/#instructions/" + payload.testId : gCalOrigin + "/#dashboard";
-            var gCalDesc = "Subject Focus: " + (payload.subjectFocus || []).join(", ") + "\n\nLink: " + gCalLink;
-            if (payload.notes) gCalDesc += "\n\nNotes: " + payload.notes;
-            gCalDesc = encodeURIComponent(gCalDesc);
-
-            var gCalUrl = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + gCalTitle +
-              "&dates=" + toGCalUTC(gCalPlanDate) + "/" + toGCalUTC(gCalEndDate) +
-              "&details=" + gCalDesc;
-            window.open(gCalUrl, "_blank");
-          }
-
-          runtime.dashboardReminderDate = String(form.get("date") || runtime.dashboardReminderDate);
-          runtime.dashboardPlannerModalDate = runtime.dashboardReminderDate;
-          runtime.dashboardScheduleModalTestId = "";
-          runtime.dashboardNotificationMessage = "Planner updated for " + String(form.get("title") || "your mock") + ".";
-          await store.refreshFromRemote();
-          schedulePlannerNotifications(buildPlannerEvents(store.getDashboardSnapshot(user.id), store.listReminders ? store.listReminders() : []));
-          renderDashboard(user);
-        } catch (err) {
-          console.error("Failed to save plan:", err);
-          var msg = err.error || err.message || "Failed to save plan. Please check your inputs.";
-          if (err.response && err.response.error) msg = err.response.error;
-          hideOverlayLoader();
-          await uiAlert(msg, { title: "Plan not saved", tone: "error" });
-        } finally {
-          hideOverlayLoader();
-        }
-      });
-    }
-    var cancelReminderEdit = document.getElementById("cancel-reminder-edit");
-    if (cancelReminderEdit) {
-      cancelReminderEdit.addEventListener("click", function () {
-        runtime.dashboardEditingReminderId = null;
-        runtime.dashboardScheduleModalTestId = "";
-        renderDashboard(user);
-      });
-    }
-    app.querySelectorAll(".js-edit-reminder").forEach(function (button) {
-      button.addEventListener("click", function () {
-        runtime.dashboardEditingReminderId = button.dataset.id;
-        var currentEvent = plannerEvents.find(function (event) { return event.id === button.dataset.id; });
-        runtime.dashboardPlannerModalDate = currentEvent ? currentEvent.date : runtime.dashboardReminderDate;
-        renderDashboard(user);
-      });
-    });
-    app.querySelectorAll(".js-reschedule-reminder").forEach(function (button) {
-      button.addEventListener("click", function () {
-        runtime.dashboardEditingReminderId = button.dataset.id;
-        var currentEvent = plannerEvents.find(function (event) { return event.id === button.dataset.id; });
-        runtime.dashboardPlannerModalDate = currentEvent ? currentEvent.date : runtime.dashboardReminderDate;
-        renderDashboard(user);
-      });
-    });
-    app.querySelectorAll(".js-quick-reschedule").forEach(function (button) {
-      button.addEventListener("click", async function () {
-        var currentEvent = plannerEvents.find(function (event) { return event.id === button.dataset.id; });
-        if (!currentEvent) return;
-        var suggestedDate = suggestRescheduleSlot(plannerEvents, new Date());
-        showOverlayLoader("Rescheduling mock.");
-        try {
-          await store.updateReminder(currentEvent.id, {
-            title: currentEvent.title,
-            testId: currentEvent.mockId,
-            remindAt: suggestedDate.toISOString(),
-            reminderMinutes: currentEvent.reminder,
-            subjectFocus: currentEvent.subjectFocus,
-            notes: currentEvent.notes,
-          });
-          runtime.dashboardPlannerModalDate = toDateInputValue(suggestedDate);
-          await store.refreshFromRemote();
-          renderDashboard(user);
-        } finally {
-          hideOverlayLoader();
-        }
-      });
-    });
-    app.querySelectorAll(".js-delete-reminder").forEach(function (button) {
-      button.addEventListener("click", async function () {
-        var confirmed = await uiConfirm("Delete this scheduled mock plan?", { confirmLabel: "Delete plan", destructive: true });
-        if (!confirmed) {
-          return;
-        }
-        await store.deleteReminder(button.dataset.id);
-        if (runtime.dashboardEditingReminderId === button.dataset.id) {
-          runtime.dashboardEditingReminderId = null;
-        }
-        runtime.dashboardNotificationMessage = "Planned mock removed.";
-        renderDashboard(user);
+        window.AceIIIT.planner.planMock(button.dataset.id, button.dataset.plan);
       });
     });
     schedulePlannerNotifications(plannerEvents);
