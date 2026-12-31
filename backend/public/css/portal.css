@@ -24236,3 +24236,18 @@ body[data-theme="dark"] .db { --marker: #ea6a63; --sheet: #211d19; --rule: rgba(
 .db :is(.js-buy-series, .db-next .button-primary)::before, .db :is(.js-buy-series, .db-next .button-primary):not(:disabled):hover::before { top: 50%; left: 50%; z-index: -1; width: 50%; height: auto; aspect-ratio: 1; border-radius: 50%; background: rgba(255, 255, 255, 0.5); opacity: 0; transform: translate(-50%, -50%) scale(0); transition: none; animation: login-ripple 1.6s linear infinite; }
 .db .db-row:nth-child(even) .js-buy-series::before { animation-delay: 0.8s; }
 @media (prefers-reduced-motion: reduce) { .db :is(.js-buy-series, .db-next .button-primary)::before { animation: none !important; } }
+
+/* ---- The dashboard's skeleton takes the sizes of the finished parts ---- */
+.page-skel .hero-progress > .skel { margin-bottom: 12px; }
+.page-skel .db-row { min-height: 85px; }
+@media (max-width: 760px) {
+  .page-skel .db-next .skel-icon { width: 30px; height: 30px; }
+  .page-skel .db-next .skel-stack { gap: 6px; padding-top: 4px; }
+  .page-skel .db-next .skel-stack .skel:first-child { height: 26px !important; }
+  .page-skel .db-next-actions .skel { height: 46px !important; }
+  .page-skel .hero-progress > .skel { height: 56px !important; margin-bottom: 10px; }
+  .page-skel .hero-progress .skel-stack .skel:first-child { height: 20px !important; }
+  .page-skel .hero-progress .skel-stack .skel + .skel { display: none; }
+  .page-skel .db-notice .skel-icon { width: 32px; height: 32px; }
+  .page-skel .db-row { min-height: 78px; }
+}

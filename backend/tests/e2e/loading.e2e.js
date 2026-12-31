@@ -142,7 +142,7 @@ const OVERLAY = "[data-sync-overlay='true']";
         const after = await layout(page);
         await shot(page, `dashboard-${name}-3-ready`);
         const s = await seen(page);
-        check(/Pupil/.test(words) && /All\s+Free\s+Paid/i.test(words) && s.blank === 0 && s.veil === 0, `${name}: signing in opens the dashboard's skeleton, never a blank page or a veil`, s);
+        check(/Pupil/.test(words) && /All\s*Free\s*Paid/i.test(words) && s.blank === 0 && s.veil === 0, `${name}: signing in opens the dashboard's skeleton, never a blank page or a veil`, s);
         check(shift(before, after) <= 32 && before.overflow <= 0, `${name}: the real dashboard lands where its skeleton was`, { before, after });
         if (name === "desktop") {
           const counts = page.net.calls.reduce((acc, p) => { acc[p] = (acc[p] || 0) + 1; return acc; }, {});

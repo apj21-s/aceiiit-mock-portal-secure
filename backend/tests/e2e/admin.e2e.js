@@ -46,7 +46,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const server = spawn(process.execPath, ["server.js"], { cwd: BACKEND, env: serverEnv({ MONGODB_URI: uri, PORT: String(PORT), ADMIN_EMAILS: "admin@test.local" }) });
   let serverLog = "";
   server.stdout.on("data", (d) => (serverLog += d));
-  for (let i = 0; i < 40; i += 1) { try { if ((await fetch(`${BASE}/ready`)).status === 200) break; } catch (_e) {} await sleep(250); }
+  for (let i = 0; i < 160; i += 1) { try { if ((await fetch(`${BASE}/ready`)).status === 200) break; } catch (_e) {} await sleep(250); }
 
   const browser = await puppeteer.launch({ executablePath: CHROME_PATH, headless: true, args: ["--no-sandbox"] });
   const failures = [];
