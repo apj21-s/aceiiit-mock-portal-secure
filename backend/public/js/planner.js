@@ -127,6 +127,28 @@
     return document.querySelector("[data-mock-planner]");
   }
 
+  /** The next plans and the exam day, on the calendar's own page. */
+  function soonHtml(today) {
+    var rows = ctx.events.filter(function (plan) { return plan.status === "planned" && dayFrom(new Date(plan.plannedAt)) >= today; })
+      .sort(function (a, b) { return new Date(a.plannedAt) - new Date(b.plannedAt); }).slice(0, 4)
+      .map(function (plan, i) { return { day: new Date(plan.plannedAt), name: nameOf(plan), when: window.AceIIIT.planner.whenText(plan.plannedAt), mark: circle("planned", i) }; });
+    if (ctx.examDay && dayFrom(new Date(ctx.examDay)) >= today) {
+      var exam = new Date(ctx.examDay);
+      rows.push({ day: exam, name: ctx.examLabel, when: "Exam day, " + dayText(exam), mark: circle("exam", 0) });
+    }
+    if (!rows.length) return "";
+    return '<section class="mp-soon"><h3>Coming up</h3><ul>' + rows.map(function (row) {
+      return '<li><button type="button" data-mp-day="' + dateValue(row.day) + '"><b>' + row.day.getDate() + row.mark + "</b><span><strong>" + escapeHtml(row.name) + "</strong>" + escapeHtml(row.when) + "</span></button></li>";
+    }).join("") + "</ul></section>";
+  }
+
+  // "Plan a mock": the student runs over the button, the letters hop out of the way, the flag goes up.
+  var RUN = "Plan a mock".split("").map(function (letter, i) {
+    return '<span class="mp-hop" aria-hidden="true" style="--i:' + i + '">' + (letter === " " ? "&nbsp;" : letter) + "</span>";
+  }).join("") + '<span class="mp-track" aria-hidden="true"><svg viewBox="-14 -46 28 48" fill="none">' + window.AceIIIT.studentFigure + "</svg></span>" +
+    '<svg class="mp-goal" viewBox="0 0 24 32" fill="none" aria-hidden="true"><path d="M4 31V3" stroke="#14110f" stroke-width="2.4" stroke-linecap="round"/><path d="M5 3q8-3 16 0l-4 6 4 6q-8 3-16 0z" fill="#b42318"/></svg><i class="mp-pop" aria-hidden="true"></i>';
+
+  var wholeMonth = false; // phones show the picked week until the student asks for the month
   var turned = false; // the month was just changed: the page turns
 
   function draw() {
@@ -137,13 +159,15 @@
     var today = dayFrom();
     var first = dayFrom(month, -((month.getDay() + 6) % 7));
     var cells = "";
+    var weekDay = picked.getMonth() === month.getMonth() && picked.getFullYear() === month.getFullYear() ? picked : month;
+    var week = Math.floor((weekDay.getDate() - 1 + (month.getDay() + 6) % 7) / 7);
     for (var i = 0; i < 42; i += 1) {
       var day = dayFrom(first, i);
       if (i >= 35 && i % 7 === 0 && day.getMonth() !== month.getMonth()) break;
       var plans = plansOn(day);
       var main = plans.filter(function (p) { return p.status === "planned" || p.status === "ongoing"; })[0] || plans[0];
       var isExam = ctx.examDay && sameDay(day, ctx.examDay);
-      cells += '<button type="button" class="mp-day' + (day < today ? " is-past" : "") + (sameDay(day, today) ? " is-today" : "") + (sameDay(day, picked) ? " is-picked" : "") + '" data-mp-day="' + dateValue(day) + '"' +
+      cells += '<button type="button" class="mp-day' + (day < today ? " is-past" : "") + (sameDay(day, today) ? " is-today" : "") + (sameDay(day, picked) ? " is-picked" : "") + (Math.floor(i / 7) === week ? "" : " is-other-week") + '" data-mp-day="' + dateValue(day) + '"' +
         (sameDay(day, picked) ? ' aria-pressed="true"' : ' aria-pressed="false"') +
         ' aria-label="' + escapeHtml(dayText(day) + plans.map(function (p) { return ", " + nameOf(p) + " " + (p.status === "ongoing" ? "in progress" : p.status); }).join("") + (isExam ? ", exam day" : "")) + '">' +
         day.getDate() + (isExam ? circle("exam", 0) : main ? circle(main.status === "ongoing" ? "planned" : main.status, day.getDate(), main.id === justPlanned) : "") + "</button>";
@@ -154,17 +178,18 @@
     var daysLeft = exam ? Math.round((dayFrom(exam) - today) / 86400000) : -1;
     var monthsLeft = exam ? (exam.getFullYear() - month.getFullYear()) * 12 + exam.getMonth() - month.getMonth() : null;
     el.innerHTML =
-      '<section class="mp-month' + (turned ? " is-turned" : "") + '" aria-label="Calendar"><div class="mp-picture' + (month.getMonth() > 9 ? " is-night" : "") + '">' +
+      '<section class="mp-month' + (wholeMonth ? " is-whole" : "") + (turned ? " is-turned" : "") + '" aria-label="Calendar"><div class="mp-picture' + (month.getMonth() > 9 ? " is-night" : "") + '">' +
       window.AceIIIT.calendarScene(month.getMonth(), monthsLeft) +
       (daysLeft >= 0 ? "<p><strong>" + (daysLeft || "Today") + "</strong> " + (daysLeft ? (daysLeft === 1 ? "day" : "days") + " to " : "is ") + escapeHtml(ctx.examLabel) + "</p>" : "") + '</div><div class="mp-month-head"><h3>' + month.toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + "</h3>" +
       '<button type="button" data-mp-month="-1" aria-label="Previous month">&lsaquo;</button><button type="button" data-mp-month="1" aria-label="Next month">&rsaquo;</button></div>' +
-      '<div class="mp-grid">' + ["M", "T", "W", "T", "F", "S", "S"].map(function (d) { return '<small aria-hidden="true">' + d + "</small>"; }).join("") + cells + "</div></section>" +
+      '<div class="mp-grid">' + ["M", "T", "W", "T", "F", "S", "S"].map(function (d) { return '<small aria-hidden="true">' + d + "</small>"; }).join("") + cells + "</div>" +
+      '<button type="button" class="mp-link is-quiet mp-unfold" data-mp-unfold aria-expanded="' + wholeMonth + '">' + (wholeMonth ? "Show one week" : "Show the month") + "</button></section>" +
       '<section class="mp-agenda" aria-label="Plans of the day"><h3>' + (nearDay(picked) || picked.toLocaleDateString("en-IN", { weekday: "long" })) + "</h3>" +
       '<p class="mp-date">' + (nearDay(picked) ? dayText(picked) : picked.toLocaleDateString("en-IN", { day: "numeric", month: "long" })) + "</p>" +
       (examPicked ? '<p class="mp-empty">' + escapeHtml(ctx.examLabel) + " exam day.</p>" : "") +
       (list.length ? "<ul>" + list.map(planHtml).join("") + "</ul>" : examPicked ? "" : '<p class="mp-empty">' + (picked < today ? "Nothing was planned." : "Nothing planned.") + "</p>") +
-      (picked < today || examPicked ? "" : ctx.mocks.length ? '<button type="button" class="button button-primary mp-main" data-mp-new>Plan a mock</button>' : '<p class="mp-empty">No mock is open for planning yet.</p>') +
-      "</section>";
+      (picked < today || examPicked ? "" : ctx.mocks.length ? '<button type="button" class="button button-primary mp-main mp-run" data-mp-new aria-label="Plan a mock">' + RUN + "</button>" : '<p class="mp-empty">No mock is open for planning yet.</p>') +
+      "</section>" + (el.closest(".plan-page") ? soonHtml(today) : "");
     justPlanned = "";
     turned = false;
     if (focus && el.querySelector(focus)) el.querySelector(focus).focus({ preventScroll: true });
@@ -382,7 +407,8 @@
     if (!button || !ctx) return;
     var data = button.dataset;
     if (data.mpDay) { pick(data.mpDay + "T00:00"); draw(); }
-    else if (data.mpMonth) { month = new Date(month.getFullYear(), month.getMonth() + Number(data.mpMonth), 1); turned = true; draw(); }
+    else if ("mpUnfold" in data) { wholeMonth = !wholeMonth; draw(); root().querySelector("[data-mp-unfold]").focus({ preventScroll: true }); }
+    else if (data.mpMonth) { wholeMonth = true; month = new Date(month.getFullYear(), month.getMonth() + Number(data.mpMonth), 1); turned = true; draw(); }
     else if (data.mpStart) ctx.start(data.mpStart);
     else if (data.mpResult) ctx.result(data.mpResult);
     else if (data.mpChange) { var plan = planById(data.mpChange); if (plan) openForm(plan, "", plan.plannedAt); }

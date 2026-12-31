@@ -67,12 +67,12 @@
       '<section class="db-next"><div class="db-next-text"><p class="db-kicker">' + icon() + "<span>Next up</span></p>" +
       '<div class="skel-stack">' + block("min(260px,80%),32px") + block("min(300px,90%),14px") + "</div></div>" +
       '<div class="db-next-actions">' + block("100%,52px", "is-card") + '<span class="db-link">&nbsp;</span></div></section>' +
-      '<div class="db-columns"><section class="db-mocks">' + head("Available tests") + '<ul class="db-list">' + repeat(6, function () {
+      '<div class="db-columns"><div class="db-col"><section class="db-mocks">' + head("Available tests") + '<ul class="db-list">' + repeat(6, function () {
         return '<li class="db-row"><span class="db-mark">' + block("18px,16px") + '</span><div class="db-row-text skel-stack">' + block("min(150px,90%),17px") + block("min(190px,100%),12px") + '</div><div class="db-acts">' + block("70px,16px") + "</div></li>";
       }) + "</ul></section>" +
-      '<section class="db-plan">' + head("Your plan") + block("100%,520px", "is-card") + "</section>" +
-      '<section class="db-question">' + head("Question of the day") + lines(4) + "</section>" +
-      '<section class="db-latest">' + head("Recent") + lines(2) + "</section></div></div>";
+      '<section class="db-question">' + head("Question of the day") + lines(4) + "</section></div>" +
+      '<div class="db-col"><section class="db-plan">' + head("Your plan") + block("100%,520px", "is-card") + "</section>" +
+      '<section class="db-latest">' + head("Recent") + lines(2) + "</section></div></div></div>";
   }
 
   function examRow() {

@@ -5556,6 +5556,16 @@
     return false;
   }
 
+  // On a phone's dashboard Ace steps aside while the page is scrolled down and is back on the way up.
+  var mentorLastY = 0;
+  document.addEventListener("scroll", function () {
+    var y = Math.max(0, window.scrollY);
+    if (Math.abs(y - mentorLastY) < 12) return;
+    var away = y > mentorLastY && y > 60 && window.innerWidth <= 760 && Boolean(document.querySelector(".db, .plan-page"));
+    mentorLastY = y;
+    document.querySelectorAll(".js-mentor-toggle").forEach(function (button) { button.classList.toggle("is-aside", away); });
+  }, { passive: true });
+
   var mentorPillScroll = 0;
   document.addEventListener("scroll", function () {
     if (mentorPillScroll || mentorPill.resting) return;
@@ -10858,7 +10868,10 @@
       '</div>'
     );
 
-    var activeContentHtml = subTab === "events" ? window.AceIIIT.planner.html() : noticesHtml;
+    if (subTab === "events") loadCalendarStatus(user);
+    var activeContentHtml = subTab === "events"
+      ? '<div class="plan-page">' + window.AceIIIT.planner.html() + '<div class="plan-page-sync">' + renderGoogleCalendarControl() + '</div></div>'
+      : noticesHtml;
 
     app.innerHTML = buildShell(
       renderPrimaryNav("updates", user) +
@@ -11210,6 +11223,19 @@
   }
 
   /** Only the button changes: the page around it stays as it is. */
+  function loadCalendarStatus(user) {
+    if (!runtime.googleCalendarState.fetched && user) {
+      runtime.googleCalendarState.fetched = true;
+      store.getCalendarStatus().then(function (res) {
+        runtime.googleCalendarState = { status: res.status, autoAddEnabled: res.autoAddEnabled, fetched: true };
+        updateCalendarControl();
+      }).catch(function () {
+        runtime.googleCalendarState = { status: "error", autoAddEnabled: false, fetched: true };
+        updateCalendarControl();
+      });
+    }
+  }
+
   function updateCalendarControl() {
     var control = app.querySelector(".gcal-control-container");
     if (control) control.outerHTML = renderGoogleCalendarControl();
@@ -11354,16 +11380,7 @@
 
   function renderDashboard(user) {
     markDrawn(user);
-    if (!runtime.googleCalendarState.fetched && user) {
-      runtime.googleCalendarState.fetched = true;
-      store.getCalendarStatus().then(function (res) {
-        runtime.googleCalendarState = { status: res.status, autoAddEnabled: res.autoAddEnabled, fetched: true };
-        updateCalendarControl();
-      }).catch(function () {
-        runtime.googleCalendarState = { status: "error", autoAddEnabled: false, fetched: true };
-        updateCalendarControl();
-      });
-    }
+    loadCalendarStatus(user);
 
     try { localStorage.setItem("aceiiit_last_view", "dashboard"); } catch (_e) { }
     var snapshot = store.getDashboardSnapshot(user.id);
@@ -11552,16 +11569,16 @@
       '</div>' + heroProgressHtml + '</section>' +
       nextUpHtml + noticeHtml + bmxDashboardCardHtml(user) +
       '<div class="db-columns">' +
-      '<section class="db-mocks">' + head("mocks", "Available tests",
+      '<div class="db-col"><section class="db-mocks">' + head("mocks", "Available tests",
         '<div class="test-filter-tabs" role="group" aria-label="Show">' + [["all", "All"], ["free", "Free"], ["paid", "Paid"], ["completed", "Completed"]].map(function (tab, i) {
           return '<button type="button" class="js-filter-test' + (i ? "" : " is-active") + '" aria-pressed="' + !i + '" data-filter="' + tab[0] + '">' + tab[1] + '</button>';
         }).join("") + '</div>') +
       '<ul class="db-list dashboard-tests-list" id="available-tests-list">' + cards + '</ul><p class="db-quiet" id="db-no-mocks" hidden>None yet.</p>' +
       '<button type="button" class="db-link" id="db-all-mocks" hidden></button></section>' +
-      '<section class="db-plan">' + head("plan", "Your plan", renderGoogleCalendarControl()) + window.AceIIIT.planner.html() + '</section>' +
-      '<section class="db-question">' + head("quiz", "Question of the day") + qotdHtml + '</section>' +
+      '<section class="db-question">' + head("quiz", "Question of the day") + qotdHtml + '</section></div>' +
+      '<div class="db-col"><section class="db-plan">' + head("plan", "Your plan", renderGoogleCalendarControl()) + window.AceIIIT.planner.html() + '</section>' +
       '<section class="db-latest">' + head("recent", "Recent") + (recentAttempts ? '<ul class="db-list">' + recentAttempts + '</ul>' : '<p class="db-quiet">Your finished mocks will be listed here.</p>') + '</section>' +
-      '</div></div>',
+      '</div></div></div>',
       { fluid: true, poweredBy: true }
     );
 

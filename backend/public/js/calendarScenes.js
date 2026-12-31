@@ -60,6 +60,11 @@
     function () { return each([[136, 62, 1.2], [128, 18, 1.4], [150, 46, 1], [186, 30, 1.7], [222, 18, 1.1], [68, 74, 1], [262, 30, 1.2], [340, 54, 1.4]], function (x, y, r) { return '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="#f4ecd2"/>'; }) + '<path d="M0 92q60-10 120 0t130-6 110 2v10H0z" fill="#f4ecd2" opacity=".16"/>'; }
   ];
 
+  // The student, standing on 0,0 and about 44 high.
+  var STUDENT = '<g stroke="#14110f" stroke-width="4" stroke-linecap="round"><path class="mp-leg" d="M-1-13l-5 13"/><path class="mp-leg is-front" d="M1-13l5 12"/></g><rect x="-11" y="-29" width="8" height="14" rx="3.5" fill="#14110f"/>' +
+    '<rect x="-6" y="-31" width="12" height="20" rx="5" fill="#fff8e8"/><path d="M3-26l7 7" stroke="#fff8e8" stroke-width="3.6" stroke-linecap="round"/>' +
+    '<circle cx="1" cy="-37" r="6.4" fill="#e0a878"/><path d="M-6-37a7 7 0 0 1 13-4q-5 3-8 2-2 4-5 2z" fill="#14110f"/>';
+
   // The path up the hill, in two curves; `t` 0 is its start and 1 the flag.
   var PATH = [[[34, 134], [120, 122], [210, 118], [200, 98]], [[200, 98], [190, 78], [230, 70], [284, 46]]];
   function onPath(t) {
@@ -72,6 +77,7 @@
   }
 
   window.AceIIIT = window.AceIIIT || {};
+  window.AceIIIT.studentFigure = STUDENT;
   /** `month` is 0 to 11; `monthsLeft` runs from the shown month to the exam month (null when no exam is set). */
   window.AceIIIT.calendarScene = function (month, monthsLeft) {
     var c = MONTHS[month];
@@ -79,15 +85,13 @@
     var t = monthsLeft == null ? 0.45 : Math.max(0.06, Math.min(0.93, 0.93 - monthsLeft * 0.082));
     var at = onPath(t);
     var size = 1.25 - t * 0.6;
-    return '<svg class="mp-scene" viewBox="0 0 360 140" preserveAspectRatio="xMidYMax slice" fill="none" aria-hidden="true">' +
+    return '<svg class="mp-scene" viewBox="0 6 360 134" fill="none" aria-hidden="true">' +
       '<path fill="' + c[0] + '" d="M0 0h360v140H0z"/><circle cx="244" cy="28" r="' + (month === 4 ? 21 : 15) + '" fill="' + c[3] + '"/>' +
       '<path fill="' + c[1] + '" d="M0 92q50-34 104-10t96-16 92 4 68-14v84H0z"/>' + SEASONS[month]() +
       '<path fill="' + c[2] + '" d="M0 108C70 96 130 92 176 72S250 36 292 44s48 26 68 34v62H0z"/>' +
       '<path d="M34 134C120 122 210 118 200 98S230 70 284 46" stroke="' + (night ? "#d9c9a0" : "#fff3d6") + '" stroke-width="5" stroke-linecap="round" stroke-dasharray="1 9"/>' +
       '<path d="M290 46V14" stroke="' + (night ? "#f4ecd2" : "#14110f") + '" stroke-width="2.4" stroke-linecap="round"/><path class="mp-flag" d="M291 14q10-5 19 0t17-1l-6 8 6 8q-9 4-17 0t-19 1z" fill="#b42318"/>' +
       '<g transform="translate(' + at[0].toFixed(1) + " " + at[1].toFixed(1) + ") scale(" + size.toFixed(2) + ')"><g class="mp-walker">' +
-      '<path d="M-1-13l-5 13M1-13l5 12" stroke="#14110f" stroke-width="4" stroke-linecap="round"/><rect x="-11" y="-29" width="8" height="14" rx="3.5" fill="#14110f"/>' +
-      '<rect x="-6" y="-31" width="12" height="20" rx="5" fill="#fff8e8"/><path d="M3-26l7 7" stroke="#fff8e8" stroke-width="3.6" stroke-linecap="round"/>' +
-      '<circle cx="1" cy="-37" r="6.4" fill="#e0a878"/><path d="M-6-37a7 7 0 0 1 13-4q-5 3-8 2-2 4-5 2z" fill="#14110f"/></g></g></svg>';
+      STUDENT + '</g></g></svg>';
   };
 })();
