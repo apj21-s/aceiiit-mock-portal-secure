@@ -127,6 +127,8 @@
     return document.querySelector("[data-mock-planner]");
   }
 
+  var turned = false; // the month was just changed: the page turns
+
   function draw() {
     var el = root();
     if (!el || !ctx) return;
@@ -148,8 +150,13 @@
     }
     var list = plansOn(picked);
     var examPicked = ctx.examDay && sameDay(picked, ctx.examDay);
+    var exam = ctx.examDay ? new Date(ctx.examDay) : null;
+    var daysLeft = exam ? Math.round((dayFrom(exam) - today) / 86400000) : -1;
+    var monthsLeft = exam ? (exam.getFullYear() - month.getFullYear()) * 12 + exam.getMonth() - month.getMonth() : null;
     el.innerHTML =
-      '<section class="mp-month" aria-label="Calendar"><div class="mp-month-head"><h3>' + month.toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + "</h3>" +
+      '<section class="mp-month' + (turned ? " is-turned" : "") + '" aria-label="Calendar"><div class="mp-picture' + (month.getMonth() > 9 ? " is-night" : "") + '">' +
+      window.AceIIIT.calendarScene(month.getMonth(), monthsLeft) +
+      (daysLeft >= 0 ? "<p><strong>" + (daysLeft || "Today") + "</strong> " + (daysLeft ? (daysLeft === 1 ? "day" : "days") + " to " : "is ") + escapeHtml(ctx.examLabel) + "</p>" : "") + '</div><div class="mp-month-head"><h3>' + month.toLocaleDateString("en-IN", { month: "long", year: "numeric" }) + "</h3>" +
       '<button type="button" data-mp-month="-1" aria-label="Previous month">&lsaquo;</button><button type="button" data-mp-month="1" aria-label="Next month">&rsaquo;</button></div>' +
       '<div class="mp-grid">' + ["M", "T", "W", "T", "F", "S", "S"].map(function (d) { return '<small aria-hidden="true">' + d + "</small>"; }).join("") + cells + "</div></section>" +
       '<section class="mp-agenda" aria-label="Plans of the day"><h3>' + (nearDay(picked) || picked.toLocaleDateString("en-IN", { weekday: "long" })) + "</h3>" +
@@ -159,6 +166,7 @@
       (picked < today || examPicked ? "" : ctx.mocks.length ? '<button type="button" class="mp-main" data-mp-new>Plan a mock</button>' : '<p class="mp-empty">No mock is open for planning yet.</p>') +
       "</section>";
     justPlanned = "";
+    turned = false;
     if (focus && el.querySelector(focus)) el.querySelector(focus).focus({ preventScroll: true });
   }
 
@@ -374,7 +382,7 @@
     if (!button || !ctx) return;
     var data = button.dataset;
     if (data.mpDay) { pick(data.mpDay + "T00:00"); draw(); }
-    else if (data.mpMonth) { month = new Date(month.getFullYear(), month.getMonth() + Number(data.mpMonth), 1); draw(); }
+    else if (data.mpMonth) { month = new Date(month.getFullYear(), month.getMonth() + Number(data.mpMonth), 1); turned = true; draw(); }
     else if (data.mpStart) ctx.start(data.mpStart);
     else if (data.mpResult) ctx.result(data.mpResult);
     else if (data.mpChange) { var plan = planById(data.mpChange); if (plan) openForm(plan, "", plan.plannedAt); }
@@ -407,7 +415,7 @@
       openForm(plan, mockId, plan ? plan.plannedAt : null);
     },
     /** The pencil mark of a planned or completed mock, for use beside its name. */
-    mark: function (kind, seed) { return circle(kind, seed || 0); },
+    mark: function (kind, seed, draw) { return circle(kind, seed || 0, draw); },
     showDay: function (day) { pick(day); draw(); },
     /** "Sat 2 Jan, 6:00 pm", or "Today, 6:00 pm". */
     whenText: function (value) {

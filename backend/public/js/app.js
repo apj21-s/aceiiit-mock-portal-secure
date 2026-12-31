@@ -5524,6 +5524,10 @@
     var button = document.querySelector(".js-mentor-toggle:not(.is-morphed)");
     var copy = button && button.querySelector(".support-chat-copy");
     if (!button || !copy || window.getComputedStyle(copy).display !== "none") return;
+    button.classList.add("is-peeking");
+    var inTheWay = mentorPillCovers();
+    button.classList.remove("is-peeking");
+    if (inTheWay) return;
     try {
       if (window.sessionStorage.getItem("aceMentorPeeked")) { mentorPill.peeked = true; return; }
       window.sessionStorage.setItem("aceMentorPeeked", "1");
@@ -5538,9 +5542,33 @@
   // change wakes it straight away (it jumps in and talks again).
   var ACE_REST_MS = 45000;
 
+  /** The bubble never sits on top of something a student can press: there it folds away. */
+  function mentorPillCovers() {
+    var bubble = document.querySelector(".js-mentor-toggle:not(.is-morphed) .support-chat-copy");
+    var box = bubble && bubble.getBoundingClientRect();
+    if (!box || !box.width) return false;
+    for (var col = 0; col <= 6; col += 1) {
+      for (var row = 0; row <= 2; row += 1) {
+        var under = document.elementsFromPoint(box.left + box.width * col / 6, box.top + box.height * row / 2);
+        if (under.some(function (el) { return !el.closest(".js-mentor-toggle") && el.closest("button, a, input, select, textarea, .db-row.is-locked"); })) return true;
+      }
+    }
+    return false;
+  }
+
+  var mentorPillScroll = 0;
+  document.addEventListener("scroll", function () {
+    if (mentorPillScroll || mentorPill.resting) return;
+    mentorPillScroll = window.setTimeout(function () {
+      mentorPillScroll = 0;
+      if (!mentorPill.resting && mentorPillCovers()) mentorPillRest();
+    }, 120);
+  }, { passive: true, capture: true });
+
   function mentorPillTick() {
     mentorPill.timer = null;
     if (mentorPill.resting) return;
+    if (mentorPillCovers()) { mentorPillRest(); return; }
     var el = document.querySelector(".js-mentor-toggle:not(.is-morphed) .support-chat-say");
     var waiting = !el || document.hidden || (mentorState && mentorState.open) || window.getComputedStyle(el.closest(".support-chat-copy")).display === "none";
     if (!waiting && (mentorPill.lines.length < 2 || mentorPill.spoken >= mentorPill.lines.length - 1)) { mentorPillRest(); return; }
@@ -5567,6 +5595,7 @@
     window.clearTimeout(mentorPill.wakeTimer);
     mentorPill.wakeTimer = 0;
     if (!mentorPill.resting) return;
+    if (live && mentorPillCovers()) { mentorPill.wakeTimer = window.setTimeout(function () { mentorPillWake(true); }, ACE_REST_MS); return; }
     mentorPill.resting = false;
     mentorPill.spoken = 0;
     if (live) {
@@ -5594,6 +5623,7 @@
       mentorPillWake(false);
     }
     window.setTimeout(mentorPillPeek, 1800);
+    window.setTimeout(function () { if (!mentorPill.resting && mentorPillCovers()) mentorPillRest(); }, 300);
     bindAceBuddyLook();
     startAceTricks();
     if (mentorPill.timer || mentorPill.resting || mentorPillReduced()) return;
@@ -11290,15 +11320,37 @@
     });
   }
 
-  // The drawn icons of the dashboard's sections.
+  // The drawn icons of the dashboard's sections. Their outline takes the text colour, so it holds in both themes.
+  function drawnIcon(shapes) {
+    return '<span class="editorial-num-tag" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + shapes + '</svg></span>';
+  }
   var DASHBOARD_ICONS = {
-    quiz: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#ffed92" fill-rule="evenodd" d="M 26 48 26 51 27 52 27 54 31 58 31 75 48 75 49 74 49 69 50 68 50 61 51 60 51 55 52 54 52 52 53 51 52 50 52 48 Z M 34 52 45 52 47 54 47 63 42 68 33 68 32 67 32 66 31 65 31 55 Z"/><path fill="#000000" fill-rule="evenodd" d="M 41 62 41 66 42 65 41 64 Z M 46 56 46 61 45 62 46 61 Z M 45 54 34 54 33 55 33 65 33 55 34 54 Z M 22 43 22 45 24 47 25 46 53 46 54 47 54 49 54 47 55 46 23 46 22 45 Z M 48 33 48 35 49 35 48 34 Z M 50 28 49 29 49 31 49 29 Z M 29 28 30 28 31 29 31 30 31 29 30 28 Z M 43 27 43 35 43 32 45 30 44 31 43 30 Z M 21 25 21 26 22 27 21 26 Z M 29 20 29 22 28 23 29 23 30 24 30 25 30 24 29 23 Z M 36 21 38 19 41 19 43 21 41 19 38 19 Z"/><path fill="#b3d8fb" fill-rule="evenodd" d="M 44 55 35 55 35 65 39 65 39 62 41 60 44 60 Z M 38 21 37 22 37 29 38 30 38 34 41 34 41 29 42 28 42 22 41 21 Z"/><path fill="#8795da" fill-rule="evenodd" d="M 16 66 16 75 28 75 28 66 Z M 38 37 38 40 41 40 41 37 Z"/><path fill="#50423a" fill-rule="evenodd" d="M 14 59 15 60 15 63 16 64 28 64 16 64 15 63 15 60 Z M 45 25 46 26 46 27 46 26 Z M 37 16 38 17 38 18 38 17 Z"/><path fill="#ff85ae" fill-rule="evenodd" d="M 16 59 16 63 28 63 28 60 27 59 27 58 26 57 18 57 Z M 28 21 27 20 27 19 26 19 25 20 22 20 21 21 21 22 22 23 24 23 25 22 27 22 Z"/><path fill="#d69d69" fill-rule="evenodd" d="M 24 43 24 45 54 45 55 44 55 43 Z"/><path fill="#616b68" fill-rule="evenodd" d="M 45 55 45 60 44 61 41 61 44 61 45 60 Z"/><path fill="#8cb07a" fill-rule="evenodd" d="M 57 20 55 20 54 19 53 19 53 20 54 20 56 22 55 23 52 23 54 25 53 26 52 26 51 27 53 27 54 28 54 29 53 30 50 30 52 32 51 33 50 33 49 34 51 34 52 35 52 36 51 37 49 37 50 38 50 39 49 40 48 40 52 40 52 39 53 38 53 35 54 34 54 31 55 30 55 27 56 26 56 24 57 23 Z"/><path fill="#0f100e" fill-rule="evenodd" d="M 44 62 44 63 43 64 44 63 Z"/><path fill="#21221f" fill-rule="evenodd" d="M 15 59 14 60 14 64 15 64 14 63 14 60 Z M 43 23 43 24 44 24 Z"/><path fill="#151616" fill-rule="evenodd" d="M 38 16 37 17 37 18 37 17 Z"/><path fill="#3a2f31" fill-rule="evenodd" d="M 19 56 25 56 26 55 25 56 24 55 20 55 Z M 36 37 36 40 37 40 37 37 Z M 30 27 31 28 31 27 Z M 42 17 41 17 41 18 Z"/><path fill="#f0db7c" fill-rule="evenodd" d="M 24 31 25 32 25 34 26 35 26 38 27 39 27 40 28 40 27 39 27 36 26 35 26 32 25 31 Z M 28 30 29 31 29 33 30 34 30 37 31 38 31 40 32 40 32 39 31 38 31 35 30 34 30 31 29 30 Z"/><path fill="#f1efde" fill-rule="evenodd" d="M 28 26 27 25 26 25 25 26 23 26 24 27 24 28 25 27 28 27 Z"/><path fill="#070706" fill-rule="evenodd" d="M 22 29 23 30 23 31 23 30 Z"/></g></svg></span>',
-    next: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#f3e7d7" fill-rule="evenodd" d="M 13 28 13 46 14 47 14 48 17 51 54 51 54 28 Z M 43 46 44 45 51 45 52 46 52 47 51 48 44 48 43 47 Z M 23 46 24 45 31 45 32 46 32 47 31 48 24 48 23 47 Z M 36 43 37 42 40 42 41 43 41 46 40 47 37 47 36 46 Z M 16 43 17 42 20 42 21 43 21 46 20 47 17 47 16 46 Z M 43 42 44 41 51 41 52 42 52 43 51 44 44 44 43 43 Z M 23 42 24 41 31 41 32 42 32 43 31 44 24 44 23 43 Z M 43 36 44 35 51 35 52 36 52 37 51 38 44 38 43 37 Z M 23 36 24 35 31 35 32 36 32 37 31 38 24 38 23 37 Z M 36 33 37 32 40 32 41 33 41 36 40 37 37 37 36 36 Z M 16 33 17 32 20 32 21 33 21 36 20 37 17 37 16 36 Z M 43 32 44 31 51 31 52 32 52 33 51 34 44 34 43 33 Z M 23 32 24 31 31 31 32 32 32 33 31 34 24 34 23 33 Z"/><path fill="#929292" fill-rule="evenodd" d="M 62 21 60 21 59 20 55 20 55 23 59 23 60 24 60 55 59 56 25 56 26 57 27 57 28 58 29 58 30 59 31 59 32 60 32 59 33 58 34 58 35 59 35 61 38 61 39 62 47 62 48 63 60 63 61 62 62 62 62 61 63 60 63 24 62 23 Z M 12 20 8 20 7 21 5 21 5 28 6 29 6 32 7 33 7 34 7 24 8 23 12 23 Z"/><path fill="#68c06b" fill-rule="evenodd" d="M 38 18 37 17 36 18 36 19 38 19 Z M 13 12 13 14 14 15 14 17 15 18 15 19 16 20 16 21 18 23 18 15 19 14 24 14 25 16 24 17 21 17 21 18 24 18 25 19 25 20 24 21 21 21 21 22 24 22 25 23 25 24 24 25 21 25 22 25 23 26 25 26 26 27 54 27 54 12 Z M 42 14 43 14 45 16 45 17 46 17 46 16 48 14 49 14 50 15 50 24 49 25 48 25 47 24 47 23 46 24 45 24 44 23 44 24 43 25 42 25 41 24 41 15 Z M 35 14 39 14 41 16 41 24 40 25 39 25 38 24 38 22 36 22 36 24 35 25 34 25 33 24 33 16 Z M 26 14 28 14 29 15 29 16 29 15 30 14 32 14 33 15 33 16 32 17 32 18 31 19 31 20 32 21 32 22 33 23 33 24 32 25 30 25 29 24 29 23 29 24 28 25 26 25 25 24 25 23 26 22 26 21 27 20 27 19 26 18 26 17 25 16 25 15 Z"/><path fill="#94eafc" fill-rule="evenodd" d="M 59 25 58 24 55 24 55 51 54 52 19 52 21 54 22 54 23 55 58 55 59 54 Z M 9 24 8 25 8 38 9 39 9 40 11 42 11 43 12 44 12 24 Z"/><path fill="#686868" fill-rule="evenodd" d="M 4 28 4 60 7 63 39 63 36 63 35 62 33 62 32 61 30 61 29 60 28 60 27 59 26 59 24 57 23 57 22 56 8 56 7 55 7 38 6 37 6 35 5 34 5 32 4 31 Z"/><path fill="#606060" fill-rule="evenodd" d="M 44 46 44 47 51 47 51 46 Z M 24 46 24 47 31 47 31 46 Z M 44 42 44 43 51 43 51 42 Z M 24 42 24 43 31 43 31 42 Z M 44 36 44 37 51 37 51 36 Z M 24 36 24 37 31 37 31 36 Z M 44 32 44 33 51 33 51 32 Z M 24 32 24 33 31 33 31 32 Z"/><path fill="#494949" fill-rule="evenodd" d="M 23 71 44 71 39 66 39 65 38 64 29 64 29 65 Z"/><path fill="#5ed2f2" fill-rule="evenodd" d="M 8 40 8 54 9 55 21 55 20 55 17 52 13 52 12 51 12 46 10 44 10 43 8 41 Z"/><path fill="#fe8d3c" fill-rule="evenodd" d="M 37 43 37 46 40 46 40 43 Z M 17 43 17 46 20 46 20 43 Z M 37 33 37 36 40 36 40 33 Z M 17 33 17 36 20 36 20 33 Z"/><path fill="#57b15e" fill-rule="evenodd" d="M 13 15 13 27 25 27 23 27 22 26 21 26 20 25 19 25 15 21 15 20 14 19 14 18 13 17 Z"/><path fill="#ced9c4" fill-rule="evenodd" d="M 13 47 13 51 16 51 13 48 Z"/><path fill="#2e2e2e" fill-rule="evenodd" d="M 33 59 33 60 34 60 34 59 Z"/></g></svg></span>',
-    notice: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 10 75 10 76 19 76 11 76 Z M 62 71 63 71 64 72 64 74 64 72 63 71 Z M 9 63 9 64 8 65 9 64 Z M 22 36 21 37 21 38 20 39 18 39 19 40 19 42 20 43 21 42 20 43 19 42 19 41 22 38 23 38 23 37 Z M 42 30 41 29 40 29 39 28 34 28 33 27 31 27 30 26 30 25 30 26 31 27 29 29 28 29 27 28 26 28 26 29 25 30 26 31 25 32 23 32 21 34 24 34 25 35 26 35 25 34 25 33 26 32 27 32 28 33 29 33 30 34 29 35 30 36 30 40 32 38 32 37 33 36 38 36 39 35 41 35 41 34 42 33 Z M 37 33 38 34 36 36 35 36 34 35 36 33 Z M 38 30 39 29 40 30 39 31 Z M 26 31 28 29 29 29 30 30 30 31 29 32 27 32 Z M 33 30 33 29 34 28 38 28 39 29 37 31 36 31 35 30 34 31 Z M 29 29 30 28 31 29 30 30 Z"/><path fill="#125fa4" fill-rule="evenodd" d="M 25 65 26 65 27 66 32 66 31 66 30 65 28 65 27 66 26 65 Z M 19 47 14 52 14 53 13 54 14 54 15 53 16 53 17 54 16 55 16 57 15 58 15 59 14 60 14 61 12 63 11 62 11 60 12 59 11 59 11 64 10 65 10 71 11 72 11 74 25 74 25 73 23 73 22 72 21 72 18 69 18 68 16 66 17 65 18 65 19 64 20 65 19 64 19 63 18 62 18 61 19 60 23 64 23 62 21 60 21 59 20 58 20 57 19 58 18 57 18 50 19 49 Z M 13 65 14 66 14 67 13 68 14 69 14 70 12 72 11 71 11 70 10 69 10 68 Z"/><path fill="#b4783e" fill-rule="evenodd" d="M 38 74 55 74 56 73 63 73 47 73 46 74 Z M 64 69 55 69 54 70 36 70 36 71 41 71 42 70 64 70 Z M 6 59 5 60 5 67 6 68 6 72 7 73 7 75 8 75 8 73 7 72 7 66 6 65 Z M 40 58 40 59 41 60 40 59 Z M 49 31 49 32 51 34 52 34 51 34 49 32 Z M 60 19 64 23 64 30 59 35 54 35 59 35 60 34 61 34 62 33 62 32 64 30 64 23 Z M 58 18 54 18 53 19 52 19 49 22 49 24 48 25 48 29 48 25 49 24 49 22 51 20 52 20 54 18 Z"/><path fill="#0082c9" fill-rule="evenodd" d="M 18 66 19 67 19 68 22 71 23 71 24 72 25 72 26 73 26 74 28 74 28 73 29 72 29 70 28 69 26 69 25 68 24 68 23 67 22 67 21 66 Z M 20 49 19 50 20 51 19 52 19 55 20 55 22 57 22 59 24 61 25 61 27 63 29 63 30 64 32 64 33 65 33 66 32 67 34 67 35 66 36 66 37 65 37 62 34 62 33 61 30 61 29 60 26 60 25 59 24 59 21 56 21 55 20 54 21 53 22 53 25 56 26 56 27 57 28 57 28 56 26 54 25 54 Z"/><path fill="#d3a274" fill-rule="evenodd" d="M 43 64 41 64 40 63 40 66 39 67 41 67 43 65 Z M 41 38 40 37 39 37 38 38 34 38 33 39 33 40 31 42 24 42 23 41 23 43 22 44 22 45 21 46 22 47 22 48 23 48 22 47 22 44 23 43 24 43 25 44 25 46 28 49 31 49 30 48 30 47 31 46 31 45 32 44 33 45 33 46 34 47 34 48 35 48 36 47 37 47 38 46 39 46 40 47 41 47 39 45 39 43 40 42 40 41 41 40 Z M 37 39 39 41 39 43 38 44 36 44 35 43 35 41 Z"/><path fill="#65523f" fill-rule="evenodd" d="M 38 76 39 75 44 75 39 75 Z M 51 68 52 68 53 69 52 68 Z M 62 64 61 65 61 66 61 65 Z M 5 59 4 60 4 62 3 63 4 62 4 60 Z M 39 56 39 57 40 57 40 56 Z M 27 40 26 41 25 41 26 41 Z M 59 33 59 34 60 35 59 34 Z M 48 24 49 25 50 24 49 25 Z M 57 22 57 24 56 25 56 26 56 25 57 24 Z M 50 20 51 21 50 22 51 22 51 21 Z M 61 19 63 21 64 20 63 19 62 20 Z M 62 20 63 19 64 20 63 21 Z"/><path fill="#513928" fill-rule="evenodd" d="M 9 75 7 77 8 77 8 76 Z M 61 74 60 74 59 75 60 75 Z M 36 72 37 72 38 73 40 73 39 73 38 72 Z M 65 69 65 70 66 71 65 70 Z M 53 68 52 69 43 69 52 69 Z M 39 68 38 67 38 68 37 69 36 69 35 70 34 69 35 70 36 69 38 69 Z M 7 62 7 63 8 63 Z M 41 59 40 60 41 61 40 60 Z M 29 39 28 40 29 40 Z M 57 16 56 17 55 17 57 17 Z"/><path fill="#242726" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 26 28 27 28 28 29 27 28 27 Z"/><path fill="#1e1915" fill-rule="evenodd" d="M 56 71 55 71 54 72 51 72 55 72 Z M 40 61 41 62 42 62 41 62 Z M 22 39 21 40 22 40 Z M 51 32 52 33 53 33 52 33 Z M 25 29 22 32 21 32 22 32 Z M 23 27 22 26 21 27 22 26 Z"/><path fill="#d6d6d1" fill-rule="evenodd" d="M 51 29 51 30 52 31 54 31 53 30 53 29 Z M 61 23 59 21 58 21 57 20 56 20 55 21 54 21 53 22 52 22 51 23 51 27 51 25 55 21 56 21 57 20 58 21 58 22 60 24 61 24 Z"/><path fill="#b5b5b4" fill-rule="evenodd" d="M 66 72 65 73 65 74 65 73 Z M 58 25 58 26 59 25 60 25 61 26 60 27 61 26 60 25 Z"/><path fill="#080808" fill-rule="evenodd" d="M 47 31 48 32 48 33 48 32 Z M 20 28 20 29 19 30 19 31 20 31 19 30 20 29 Z"/><path fill="#0e1518" fill-rule="evenodd" d="M 22 65 23 66 23 65 Z M 29 57 28 58 29 59 Z M 14 55 13 56 14 57 13 58 14 57 13 56 Z M 28 53 28 54 29 54 Z M 35 27 36 27 37 26 36 27 35 26 Z"/><path fill="#164568" fill-rule="evenodd" d="M 24 63 24 65 25 64 26 64 27 65 26 66 27 65 26 64 26 63 Z M 19 61 19 62 20 62 22 64 Z M 15 54 15 55 13 57 14 58 12 60 13 61 13 60 14 59 14 58 15 57 14 56 15 55 Z M 13 57 14 56 15 57 14 58 Z"/><path fill="#868684" fill-rule="evenodd" d="M 31 69 33 69 34 70 33 69 Z M 52 66 51 67 52 67 Z M 59 27 59 28 57 30 59 28 Z"/><path fill="#010101" fill-rule="evenodd" d="M 21 33 20 33 20 34 Z M 23 28 22 29 22 30 23 29 Z"/><path fill="#846d56" fill-rule="evenodd" d="M 50 67 49 68 48 68 50 68 Z M 44 67 44 68 46 68 45 68 Z"/><path fill="#cf9f72" fill-rule="evenodd" d="M 23 49 24 50 25 50 26 51 24 49 Z M 22 43 23 44 23 47 23 45 24 44 23 44 Z M 26 36 28 38 27 39 28 38 28 37 27 37 Z"/><path fill="#0b5f9e" fill-rule="evenodd" d="M 11 69 12 69 13 70 12 71 13 70 12 69 Z M 22 54 24 56 23 57 24 56 Z"/><path fill="#0772b6" fill-rule="evenodd" d="M 19 57 20 56 21 57 21 58 21 57 22 56 21 57 20 56 19 56 Z"/></g></svg></span>',
-    mocks: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="93" height="115" viewBox="0 0 93 115"><g shape-rendering="geometricPrecision"><path fill="#3f99e1" fill-rule="evenodd" d="M 27 86 27 91 28 92 28 93 29 93 30 94 32 94 33 95 69 95 69 92 30 92 29 91 29 87 31 85 69 85 69 82 33 82 32 83 30 83 29 84 28 84 28 85 Z M 50 50 50 53 66 53 67 52 68 52 68 51 67 51 66 50 Z M 31 49 34 52 37 52 38 53 43 53 43 50 35 50 33 48 33 43 35 41 67 41 68 40 68 39 67 38 38 38 37 39 34 39 31 42 Z"/><path fill="#d7d6d9" fill-rule="evenodd" d="M 65 87 64 88 32 88 31 89 31 90 32 91 65 91 64 90 64 88 Z M 67 73 66 74 34 74 33 75 33 76 34 76 35 77 67 77 66 76 66 74 Z M 62 59 61 60 30 60 29 61 29 62 30 62 31 63 62 63 61 62 61 60 Z M 50 47 50 49 65 49 63 47 Z M 35 48 36 48 37 49 43 49 43 47 39 47 38 46 38 45 39 44 63 44 37 44 36 45 35 45 Z"/><path fill="#ff5128" fill-rule="evenodd" d="M 29 72 29 77 30 78 30 79 31 79 32 80 34 80 35 81 71 81 71 78 33 78 31 76 31 73 33 71 71 71 71 68 35 68 34 69 32 69 31 70 30 70 30 71 Z M 44 47 44 54 44 53 46 51 47 51 49 53 49 54 49 47 Z"/><path fill="#ff9718" fill-rule="evenodd" d="M 25 58 25 63 28 66 30 66 31 67 67 67 67 64 28 64 27 63 27 58 28 57 67 57 67 54 50 54 49 55 48 54 45 54 44 55 43 54 31 54 30 55 28 55 Z"/><path fill="#c5c4c9" fill-rule="evenodd" d="M 31 87 64 87 65 86 32 86 Z M 32 74 33 73 66 73 67 72 34 72 Z M 28 60 29 59 61 59 62 58 30 58 Z M 40 45 40 46 62 46 62 45 Z M 34 45 36 43 63 43 64 42 37 42 36 43 35 43 35 44 Z"/><path fill="#55a3e2" fill-rule="evenodd" d="M 68 38 69 39 69 40 68 41 69 40 69 39 Z"/></g></svg></span>',
-    recent: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="72" height="90" viewBox="0 0 72 90"><g shape-rendering="geometricPrecision"><path fill="#000000" fill-rule="evenodd" d="M 25 67 25 68 25 67 26 66 39 66 40 67 40 68 40 67 39 66 39 63 39 65 38 66 27 66 26 65 26 63 26 66 Z M 42 61 42 63 43 63 44 64 46 62 46 61 Z M 19 61 19 62 21 64 22 63 23 63 23 61 Z M 8 40 8 42 9 42 10 43 10 68 10 59 11 58 54 58 55 59 55 68 55 43 56 42 57 42 57 40 Z M 49 35 48 34 48 32 47 31 47 29 46 28 46 26 45 25 45 24 44 23 44 21 44 28 45 29 45 30 46 31 45 32 43 32 42 31 41 31 40 30 38 30 37 31 35 31 34 30 32 30 31 29 26 29 20 35 20 36 21 37 30 37 31 36 30 35 24 35 23 34 26 31 27 32 28 32 27 31 28 30 29 30 33 34 33 35 34 36 34 37 39 37 39 33 40 32 41 33 42 33 43 34 44 34 45 35 46 35 47 36 49 36 Z M 34 17 33 18 32 18 31 19 31 21 30 22 30 23 31 24 31 25 33 27 34 27 35 28 38 28 41 25 41 24 42 23 42 21 41 20 41 19 39 17 Z M 31 24 32 23 37 23 39 25 39 26 38 27 37 27 36 26 32 26 31 25 Z M 23 12 24 13 26 13 25 12 Z M 30 10 31 11 31 12 31 11 Z"/><path fill="#cecece" fill-rule="evenodd" d="M 12 59 24 59 25 60 26 59 39 59 40 60 41 59 53 59 Z"/><path fill="#737373" fill-rule="evenodd" d="M 43 12 42 13 43 13 Z"/><path fill="#5a5a5a" fill-rule="evenodd" d="M 38 60 38 61 39 61 Z M 27 60 26 61 27 61 Z M 46 16 48 18 48 19 48 18 Z"/></g></svg></span>',
-    plan: '<span class="editorial-num-tag"><svg class="editorial-traced-icon" xmlns="http://www.w3.org/2000/svg" width="93" height="115" viewBox="0 0 93 115"><g shape-rendering="geometricPrecision"><path fill="#c76d39" fill-rule="evenodd" d="M 27 57 27 60 76 60 76 57 Z"/><path fill="#000000" fill-rule="evenodd" d="M 73 76 55 76 54 75 54 62 54 64 53 65 30 65 53 65 54 66 54 75 55 76 Z M 62 44 72 44 73 45 73 47 73 45 72 44 Z M 78 55 71 55 70 54 70 52 70 54 69 55 60 55 59 54 59 42 59 54 58 55 45 55 44 54 43 55 25 55 Z"/><path fill="#2f1c10" fill-rule="evenodd" d="M 74 62 74 68 73 69 74 70 74 75 Z M 65 48 74 48 75 49 75 50 74 51 65 51 74 51 75 50 75 49 74 48 Z M 41 32 42 33 42 34 43 34 Z"/><path fill="#a75225" fill-rule="evenodd" d="M 75 63 75 84 76 84 76 63 Z M 27 63 27 84 28 84 28 63 Z"/><path fill="#858585" fill-rule="evenodd" d="M 75 47 76 48 76 51 75 52 72 52 75 52 76 51 76 48 Z M 26 34 25 35 26 36 27 35 Z M 25 35 26 34 27 35 26 36 Z"/><path fill="#3a444b" fill-rule="evenodd" d="M 73 68 72 69 55 69 72 69 Z M 29 53 29 54 35 54 35 53 Z M 52 44 52 46 50 48 51 49 51 54 52 53 Z M 52 41 53 42 54 42 55 41 58 41 Z M 73 33 72 34 72 36 75 36 75 34 74 33 Z"/><path fill="#120e0b" fill-rule="evenodd" d="M 26 62 27 61 28 61 29 62 30 61 76 61 77 62 76 61 27 61 Z M 50 42 51 43 52 42 51 43 Z M 71 34 71 36 73 38 71 36 Z"/><path fill="#f6cd91" fill-rule="evenodd" d="M 56 70 56 74 72 74 72 70 Z M 61 72 62 71 65 71 66 72 66 73 65 74 62 74 61 73 Z"/><path fill="#cdb587" fill-rule="evenodd" d="M 55 70 55 74 56 75 72 75 56 75 55 74 Z"/><path fill="#eaeaea" fill-rule="evenodd" d="M 53 76 54 77 72 77 54 77 Z M 71 53 72 54 78 54 72 54 Z"/><path fill="#ffdfb2" fill-rule="evenodd" d="M 56 63 56 67 72 67 72 63 Z M 61 65 63 63 65 63 67 65 66 66 62 66 Z"/><path fill="#85b393" fill-rule="evenodd" d="M 63 45 63 46 72 46 71 45 Z M 53 43 53 53 54 53 54 43 Z"/><path fill="#76736c" fill-rule="evenodd" d="M 73 63 73 67 72 68 56 68 72 68 73 67 Z"/><path fill="#ef2d3a" fill-rule="evenodd" d="M 60 53 60 54 69 54 69 53 Z M 50 43 49 43 48 44 48 46 47 47 47 49 46 50 46 52 45 53 46 53 47 52 47 50 48 49 48 47 49 46 49 44 Z"/><path fill="#202534" fill-rule="evenodd" d="M 75 33 76 34 76 35 77 34 76 34 Z"/><path fill="#ffd300" fill-rule="evenodd" d="M 41 34 40 34 39 33 37 33 35 35 35 36 36 37 36 38 37 39 40 36 40 35 Z"/><path fill="#da9542" fill-rule="evenodd" d="M 66 49 66 50 74 50 74 49 Z M 34 31 32 33 33 34 34 33 Z"/></g></svg></span>'
+    next: drawnIcon('<path fill="#8fc0c9" d="M7 11h34a2 2 0 0 1 2 2v20a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V13a2 2 0 0 1 2-2z"/><path d="M24 35v7M15 43h18"/><path class="ic-paper" d="M13 4h22v25H13z"/><path fill="#d9ae3f" d="M13 4h22v7H13z"/><path d="M17 17l2 2 3-4M26 17h5M17 24l2 2 3-4M26 24h5"/>'),
+    notice: drawnIcon('<path d="M11 37l-3 7M37 37l3 7"/><path fill="#c98b4a" d="M6 7h36a2 2 0 0 1 2 2v26a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><path class="ic-paper" d="M10 13h15v18H10z"/><path d="M14 20h7M14 25h5"/><path fill="#d9ae3f" d="M30 14l9 1-1 10-9-1z"/><circle cx="17.5" cy="13" r="2.2" fill="#b42318"/><circle cx="34.5" cy="14.5" r="2.2" fill="#b42318"/>'),
+    mocks: drawnIcon('<path fill="#b42318" d="M42 32H11a4.5 4.5 0 0 0 0 9h31"/><path class="ic-paper" d="M42 34.5H13a2 2 0 0 0 0 4h29z"/><path fill="#d9ae3f" d="M38 21H8a5.5 5.5 0 0 0 0 11h30"/><path class="ic-paper" d="M38 24H10a2.5 2.5 0 0 0 0 5h28z"/><path fill="#7f9a5b" d="M42 10H14a5.5 5.5 0 0 0 0 11h28"/><path class="ic-paper" d="M42 13H16a2.5 2.5 0 0 0 0 5h26z"/><path fill="#b42318" d="M30 13h5v10l-2.5-2.5L30 23z"/>'),
+    plan: drawnIcon('<path d="M8 28v15M40 40v3"/><path class="ic-paper" d="M25 28h15v12H25z"/><path d="M25 34h15M31.5 31h2M31.5 37h2"/><path fill="#c98b4a" d="M4 23h40v5H4z"/><path d="M9 23h8M13 23l-3-9 7-6"/><path fill="#d9ae3f" d="M15 4l9 6-4 5-8-6z"/><path fill="#b42318" d="M28 18h13v5H28z"/><path fill="#8fc0c9" d="M30 13h9v5h-9z"/>'),
+    quiz: drawnIcon('<path fill="#d9ae3f" d="M15 24L10 9l2-4 4 2 5 17z"/><path d="M10 9l6-2"/><path fill="#8fc0c9" d="M21 24V5h6v19z"/><path d="M21 10h3M21 15h3M21 20h3"/><path fill="#b42318" d="M29 24l5-15c2-4 5-4 5 0l-5 15z"/><path class="ic-paper" d="M11 22h26l-3 21H14z"/><path d="M20.5 30c0-4.5 7.5-4.5 7.5 0 0 2.5-3.5 2.5-3.5 5M24.5 38.5v.1"/>'),
+    recent: drawnIcon('<path d="M9 34v9M39 34v9"/><path class="ic-paper" d="M12 30c0-7 5-10 12-10s12 3 12 10z"/><circle cx="24" cy="13" r="7" fill="#e0a878"/><path class="ic-hair" d="M16.5 13C15 5 21 3 25 4c5 0 7 4 6 8-3 0-5-1-7-3-1 3-4 4-7.5 4z"/><path fill="#c98b4a" d="M4 30h40v5H4z"/><path fill="#d9ae3f" d="M24 28c-2-2-5-3-9-2v5h18v-5c-4-1-7 0-9 2z"/><path d="M24 28v3"/>')
   };
+
+  /** The last twelve scores as one pencil line, the best one circled; each point opens its report. */
+  function scoreLineHtml(stats) {
+    var list = stats.submitted.slice(-12);
+    var scores = list.map(function (a) { return Number(a.result.score) || 0; });
+    var low = Math.min.apply(null, scores);
+    var span = Math.max.apply(null, scores) - low;
+    var best = scores.lastIndexOf(low + span);
+    var x = function (i) { return (i + 0.5) * 100 / list.length; };
+    var y = function (i) { return span ? 82 - (scores[i] - low) / span * 60 : 50; };
+    return '<div class="hero-line" role="group" aria-label="' + (list.length < stats.count ? "Your last " + list.length + " scores" : "Your scores") + ', oldest first">' +
+      '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline pathLength="1" points="' + scores.map(function (_s, i) { return x(i).toFixed(2) + "," + y(i).toFixed(2); }).join(" ") + '"/></svg>' +
+      list.map(function (attempt, i) {
+        var test = store.getTestById(attempt.testId);
+        var label = (test ? test.title : "Mock") + ": " + formatMarks(scores[i]) + (i === best ? ", your best" : "");
+        return '<button class="js-open-result" data-id="' + attempt.id + '" aria-label="' + escapeAttribute(label) + '" style="left:' + x(i).toFixed(2) + '%;width:' + (100 / list.length).toFixed(2) + '%;--y:' + y(i).toFixed(1) + '%">' +
+          (i === best ? window.AceIIIT.planner.mark("best", 0, true) : "") + '<span class="hero-line-tip' + (i < list.length / 3 ? " is-first" : i >= list.length * 2 / 3 ? " is-last" : "") + '" aria-hidden="true">' + escapeHtml(label) + '</span></button>';
+      }).join("") + '</div>';
+  }
 
   function renderDashboard(user) {
     markDrawn(user);
@@ -11389,15 +11441,15 @@
 
       var nextUpSpecial = eventCtaHtml(nextUpTest, isNextUpLocked) || (isTestNotOpenYet(nextUpTest) ? scheduledCtaHtml(nextUpTest, isNextUpLocked) : "");
       var nextUpCta = nextUpInProgress
-        ? '<button class="db-main ' + (isNextUpExpired ? "js-restart-attempt" : "js-resume-test") + '" data-id="' + nextUpTest.id + '" data-attempt="' + nextUpInProgress.id + '">' + (isNextUpExpired ? "Restart mock" : "Continue mock") + '</button>'
+        ? '<button class="button button-primary ' + (isNextUpExpired ? "js-restart-attempt" : "js-resume-test") + '" data-id="' + nextUpTest.id + '" data-attempt="' + nextUpInProgress.id + '">' + (isNextUpExpired ? "Restart mock" : "Continue mock") + '</button>'
         : nextUpSpecial || (isNextUpLocked
-          ? '<button class="db-main js-buy-series" data-id="' + nextUpTest.id + '">Unlock the series</button>'
-          : '<button class="db-main js-open-instructions" data-id="' + nextUpTest.id + '">' + (nextUpSubmitted ? "Take it again" : "Start mock") + '</button>');
+          ? '<button class="button button-primary js-buy-series" data-id="' + nextUpTest.id + '">Buy series</button>'
+          : '<button class="button button-primary js-open-instructions" data-id="' + nextUpTest.id + '">' + (nextUpSubmitted ? "Take it again" : "Start test") + " &rarr;" + '</button>');
       var nextUpPlan = openPlanOf(nextUpTest.id);
       var nextUpMinutes = getTotalDuration(nextUpTest);
       nextUpHtml =
         '<section class="db-next" aria-labelledby="db-next-title">' +
-        '<div class="db-next-text"><p class="db-kicker">' + DASHBOARD_ICONS.next + '<span>' + (nextUpInProgress ? "In progress" : nextUpPlan ? "Planned for " + escapeHtml(window.AceIIIT.planner.whenText(nextUpPlan.plannedAt)) : "Next up") + '</span>' + dashboardEditButtonHtml(user, "nextUp", "Next Up test") + '</p>' +
+        '<div class="db-next-text"><p class="db-kicker">' + DASHBOARD_ICONS.next + '<span>' + (nextUpInProgress ? "In progress" : nextUpPlan ? "Planned for " + escapeHtml(window.AceIIIT.planner.whenText(nextUpPlan.plannedAt)) : "Next up") + '</span><span class="test-type-tag">' + (nextUpTest.isFree ? "Free mock" : "Paid mock") + '</span>' + dashboardEditButtonHtml(user, "nextUp", "Next Up test") + '</p>' +
         '<h2 id="db-next-title">' + escapeHtml(nextUpTest.title) + '</h2>' +
         '<p class="db-meta">' + (Number(nextUpTest.questionCount || 0) || nextUpTest.questionIds.length) + " questions" + (nextUpMinutes ? ", " + nextUpMinutes + " minutes" : "") + '. SUPR first, then REAP.</p></div>' +
         '<div class="db-next-actions">' + nextUpCta +
@@ -11415,28 +11467,31 @@
       var locked = isTestLocked(test, user);
       var special = inProgress ? "" : eventCtaHtml(test, locked) || (isTestNotOpenYet(test) ? scheduledCtaHtml(test, locked) : "");
       var minutes = getTotalDuration(test);
-      var facts = [minutes ? minutes + " min" : "", (Number(test.questionCount || 0) || test.questionIds.length) + " questions"].filter(Boolean).join(", ");
+      var facts = [minutes ? minutes + " MINS" : "", (Number(test.questionCount || 0) || test.questionIds.length) + " Qs"].filter(Boolean).join(" \u2022 ");
       var result = attempts.reduce(function (best, attempt) {
         return attempt.status === "submitted" && attempt.result && (!best || Number(attempt.result.score) > Number(best.score)) ? attempt.result : best;
       }, null);
-      var meta = inProgress ? "In progress"
-        : plan ? "Planned for " + window.AceIIIT.planner.whenText(plan.plannedAt)
-        : result ? "Best " + formatMarks(result.score) + (result.percentile ? ", " + ordinal(Math.round(result.percentile)) + " percentile" : "")
-        : submitted ? "Submitted"
-        : locked ? "In the paid series" : facts;
-      var link = function (name, label, quiet, extra) {
-        return '<button class="db-link' + (quiet ? " is-quiet" : "") + " " + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' + label + '</button>';
+      var state = locked ? ["is-locked", "Locked"] : inProgress ? ["is-live", "In progress"] : plan ? ["is-planned", "Planned"] : submitted ? ["is-completed", "Completed"] : null;
+      var button = function (name, label, strong, extra) {
+        return '<button class="button ' + (strong ? "button-primary " : "button-secondary ") + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' + label + '</button>';
       };
-      var planLink = link("js-plan-test", plan ? "Change" : "Plan", true, ' data-plan="' + escapeAttribute(plan ? plan.id : "") + '"');
+      var link = function (name, label, extra) {
+        return '<button class="db-link is-quiet ' + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' + label + '</button>';
+      };
+      var planLink = link("js-plan-test", plan ? "Change plan" : "Plan mock", ' data-plan="' + escapeAttribute(plan ? plan.id : "") + '"');
       var actions = inProgress
-        ? (isAttemptExpired(inProgress, test) ? link("js-restart-attempt", "Restart", false, ' data-attempt="' + inProgress.id + '"') : link("js-resume-test", "Continue", false, ' data-attempt="' + inProgress.id + '"'))
+        ? (isAttemptExpired(inProgress, test) ? button("js-restart-attempt", "Restart", false, ' data-attempt="' + inProgress.id + '"') : button("js-resume-test", "Resume", false, ' data-attempt="' + inProgress.id + '"'))
         : special ? special + (locked ? "" : planLink)
-        : locked ? link("js-buy-series", "Unlock")
-        : submitted ? '<button class="db-link js-open-result" data-id="' + submitted.id + '" aria-label="Report: ' + escapeAttribute(test.title) + '">Report</button>' + link("js-open-instructions", "Retake", true)
-        : link("js-open-instructions", "Start") + planLink;
+        : locked ? button("js-buy-series", "Buy series", true)
+        : submitted ? '<button class="button button-secondary js-open-result" data-id="' + submitted.id + '" aria-label="Last report: ' + escapeAttribute(test.title) + '">Report</button>' + link("js-open-instructions", "Retake")
+        : button("js-open-instructions", "Start test") + planLink;
       return '<li class="db-row dashboard-test-row' + (locked ? " is-locked" : "") + '" data-filter-type="' + (test.isFree ? "free" : "paid") + '" data-completed="' + Boolean(submitted) + '">' +
-        '<span class="db-mark">' + (submitted || plan ? window.AceIIIT.planner.mark(submitted ? "completed" : "planned", index) : "") + '<span>' + (index + 1) + '</span></span>' +
-        '<div class="db-row-text"><h3>' + escapeHtml(test.title) + '</h3><p class="db-meta">' + escapeHtml(meta) + '</p></div>' +
+        '<span class="db-mark">' + (submitted || plan ? window.AceIIIT.planner.mark(submitted ? "completed" : "planned", index) : "") + '<span>' + (index < 9 ? "0" : "") + (index + 1) + '</span></span>' +
+        '<div class="db-row-text"><p class="db-tags"><span class="test-type-tag">' + (test.isFree ? "Free mock" : "Paid mock") + '</span>' +
+        (state ? '<span class="status-indicator ' + state[0] + '">' + (locked ? '<svg viewBox="0 0 12 14" aria-hidden="true"><path d="M3 6V4a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="1" y="6" width="10" height="7.5" rx="1.8" fill="currentColor"/></svg>' : "") + state[1] + '</span>' : "") + '</p>' +
+        '<h3>' + escapeHtml(test.title) + '</h3><p class="db-facts">' + escapeHtml(facts) + '<span> &bull; SUPR / REAP</span>' +
+        (result ? ' <strong>BEST: ' + escapeHtml(formatMarks(result.score)) + (Number(result.percentile) > 0 ? " (" + Math.round(result.percentile) + "%ile)" : "") + '</strong>' : "") +
+        (plan && !locked ? ' <strong>' + escapeHtml(window.AceIIIT.planner.whenText(plan.plannedAt)) + '</strong>' : "") + '</p></div>' +
         '<div class="db-acts">' + actions + '</div></li>';
     }).join("");
 
@@ -11448,12 +11503,22 @@
         '<span class="db-meta">' + escapeHtml(outcome) + ', ' + new Date(attempt.submittedAt || attempt.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) + '</span></button></li>';
     }).join("");
 
-    var heroProgressHtml = attemptStats.count
-      ? '<section class="db-progress" aria-labelledby="db-progress-title"><h2 class="sr-only" id="db-progress-title">Your progress</h2>' +
-        '<p class="db-best"><strong>' + escapeHtml(formatMarks(attemptStats.bestScore)) + '</strong> best score</p>' +
-        '<p class="db-meta">' + escapeHtml(attemptStats.count + (attemptStats.count === 1 ? " mock done" : " mocks done") + ". Average " + formatMarks(attemptStats.averageScore) + ", accuracy " + formatPct(attemptStats.averageAccuracy) + ".") + '</p>' +
-        '<a class="db-link" href="#progress/performance">View progress</a></section>'
-      : "";
+    var heroStat = function (label, value, sub) {
+      return '<div class="hero-stat"><dt>' + escapeHtml(label) + '</dt><dd><strong>' + escapeHtml(value) + '</strong>' +
+        (sub ? '<small>' + escapeHtml(sub) + '</small>' : '') + '</dd></div>';
+    };
+    var heroProgressHtml = '<section class="hero-progress' + (attemptStats.count ? "" : " is-empty") + '" aria-labelledby="hero-progress-title">' +
+      '<div class="hero-progress-head"><h2 class="section-label" id="hero-progress-title">Your progress</h2>' +
+      (attemptStats.count ? '<a class="hero-progress-link" href="#progress/performance">View progress</a></div>' +
+        scoreLineHtml(attemptStats) +
+        '<dl class="hero-progress-grid">' +
+        heroStat(attemptStats.count === 1 ? "Mock completed" : "Mocks completed", String(attemptStats.count)) +
+        heroStat("Avg score", formatMarks(attemptStats.averageScore)) +
+        heroStat("Best score", formatMarks(attemptStats.bestScore), attemptStats.bestScorePercentile ? ordinal(attemptStats.bestScorePercentile) + " percentile" : "") +
+        heroStat("Avg accuracy", formatPct(attemptStats.averageAccuracy)) +
+        '</dl>'
+        : '</div><p>Your progress shows up here after your first mock.</p>') +
+      '</section>';
     var isAdmin = user.role === "admin";
     var hasNotice = !!(appConfig && (appConfig.noticeTitle || appConfig.noticeBody));
     var noticeHtml = hasNotice || isAdmin
@@ -11461,7 +11526,6 @@
         (hasNotice ? (appConfig.noticeTitle ? '<strong>' + escapeHtml(appConfig.noticeTitle) + '</strong> ' : "") + escapeHtml(appConfig.noticeBody || "").replace(/\n/g, "<br>") : "No notice is showing.") + '</p>' +
         dashboardEditButtonHtml(user, "notice", "notice board") + '</section>'
       : "";
-    var daysLeft = examDateValue ? Math.round((new Date(examDateValue + "T00:00") - new Date(toDateInputValue(new Date()) + "T00:00")) / 86400000) : -1;
     var head = function (icon, title, extra) {
       return '<div class="db-head">' + DASHBOARD_ICONS[icon] + '<h2>' + title + '</h2>' + (extra || "") + '</div>';
     };
@@ -11476,20 +11540,20 @@
       '<img class="mascot-hi" src="assets/mascot/bubble.webp" width="121" height="82" alt="" decoding="async">' +
       '</div></div></div>' +
       '<div class="db-hello-text">' +
+      '<div class="hero-eyebrow-row"><span class="section-label">Dashboard</span><span class="aceiiit-signature-dot">&bull;</span>' +
+      '<span class="editorial-meta-date">' + escapeHtml(formatDateOnly(new Date())) + ' &bull; ' + escapeHtml(targetExamLabel()) + ' PREPARATION</span>' +
+      (isAdmin ? dashboardEditButtonHtml(user, "examDate", "exam date") : "") + '</div>' +
       '<h1 class="hero-title">' + escapeHtml(getDashboardGreeting()) + '<br>' + escapeHtml(firstName(user.name)) + '</h1>' +
       '<p class="hero-subtitle">Your preparation, ' +
       '<span class="t-think" role="status" id="t-think-container" data-states="assessed.,evaluated.,tested.,sharpened.,refined.,validated.,challenged.,calibrated.,benchmarked.,quantified.,verified.,perfected.">' +
       '<span class="t-think-sizer" aria-hidden="true">benchmarked.</span>' +
       '<span class="t-think-text" data-text="assessed." id="t-think-active">assessed.</span>' +
       '</span></p>' +
-      '<p class="editorial-meta-date db-meta">' + new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" }) +
-      (daysLeft > 0 ? '. <strong>' + daysLeft + (daysLeft === 1 ? " day" : " days") + '</strong> to ' + escapeHtml(targetExamLabel()) + '.' : daysLeft === 0 ? ". " + escapeHtml(targetExamLabel()) + " is today." : "") +
-      (isAdmin ? " " + dashboardEditButtonHtml(user, "examDate", "exam date") : "") + '</p>' +
       '</div>' + heroProgressHtml + '</section>' +
       nextUpHtml + noticeHtml + bmxDashboardCardHtml(user) +
       '<div class="db-columns">' +
-      '<section class="db-mocks">' + head("mocks", "Mocks",
-        '<div class="test-filter-tabs" role="group" aria-label="Show">' + [["all", "All"], ["free", "Free"], ["paid", "Paid"], ["completed", "Done"]].map(function (tab, i) {
+      '<section class="db-mocks">' + head("mocks", "Available tests",
+        '<div class="test-filter-tabs" role="group" aria-label="Show">' + [["all", "All"], ["free", "Free"], ["paid", "Paid"], ["completed", "Completed"]].map(function (tab, i) {
           return '<button type="button" class="js-filter-test' + (i ? "" : " is-active") + '" aria-pressed="' + !i + '" data-filter="' + tab[0] + '">' + tab[1] + '</button>';
         }).join("") + '</div>') +
       '<ul class="db-list dashboard-tests-list" id="available-tests-list">' + cards + '</ul><p class="db-quiet" id="db-no-mocks" hidden>None yet.</p>' +
@@ -11516,6 +11580,13 @@
     allMocks.addEventListener("click", function () {
       runtime.showAllMocks = true;
       showMocks(app.querySelector(".js-filter-test.is-active").dataset.filter);
+    });
+    // A locked mock is one big way to the series, not only its button.
+    app.querySelectorAll(".db-row.is-locked").forEach(function (row) {
+      row.addEventListener("click", function (event) {
+        var buy = row.querySelector(".js-buy-series");
+        if (buy && !event.target.closest("button, a")) buy.click();
+      });
     });
     showMocks("all");
 
