@@ -11367,7 +11367,8 @@
     var span = Math.max.apply(null, scores) - low;
     var best = scores.lastIndexOf(low + span);
     var x = function (i) { return (i + 0.5) * 100 / list.length; };
-    var y = function (i) { return span ? 82 - (scores[i] - low) / span * 60 : 50; };
+    var y = function (i) { return span ? 80 - (scores[i] - low) / span * 50 : 56; };
+    var noteLeft = x(best) > 60;
     return '<div class="hero-line" role="group" aria-label="' + (list.length < stats.count ? "Your last " + list.length + " scores" : "Your scores") + ', oldest first">' +
       '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline pathLength="1" points="' + scores.map(function (_s, i) { return x(i).toFixed(2) + "," + y(i).toFixed(2); }).join(" ") + '"/></svg>' +
       list.map(function (attempt, i) {
@@ -11375,7 +11376,7 @@
         var label = (test ? test.title : "Mock") + ": " + formatMarks(scores[i]) + (i === best ? ", your best" : "");
         return '<button class="js-open-result" data-id="' + attempt.id + '" aria-label="' + escapeAttribute(label) + '" style="left:' + x(i).toFixed(2) + '%;width:' + (100 / list.length).toFixed(2) + '%;--y:' + y(i).toFixed(1) + '%">' +
           (i === best ? window.AceIIIT.planner.mark("best", 0, true) : "") + '<span class="hero-line-tip' + (i < list.length / 3 ? " is-first" : i >= list.length * 2 / 3 ? " is-last" : "") + '" aria-hidden="true">' + escapeHtml(label) + '</span></button>';
-      }).join("") + '</div>';
+      }).join("") + '<span class="hero-note" aria-hidden="true" style="bottom:' + (100 - y(best)).toFixed(1) + '%;' + (noteLeft ? "right:" + (100 - x(best)).toFixed(2) : "left:" + x(best).toFixed(2)) + '%">' + (list.length > 1 && best === list.length - 1 && span ? "best so far!" : "my best") + '</span></div>';
   }
 
   function renderDashboard(user) {
@@ -11524,17 +11525,20 @@
       return '<div class="hero-stat"><dt>' + escapeHtml(label) + '</dt><dd><strong>' + escapeHtml(value) + '</strong>' +
         (sub ? '<small>' + escapeHtml(sub) + '</small>' : '') + '</dd></div>';
     };
+    // A sheet of the notebook the site's guides are drawn in; the filter makes its lines hand-drawn.
     var heroProgressHtml = '<section class="hero-progress' + (attemptStats.count ? "" : " is-empty") + '" aria-labelledby="hero-progress-title">' +
+      '<svg class="hero-sketch" width="0" height="0" aria-hidden="true"><filter id="db-sketch" x="-5%" y="-20%" width="110%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></svg>' +
       '<div class="hero-progress-head"><h2 class="section-label" id="hero-progress-title">Your progress</h2>' +
       (attemptStats.count ? '<a class="hero-progress-link" href="#progress/performance">View progress</a></div>' +
         scoreLineHtml(attemptStats) +
         '<dl class="hero-progress-grid">' +
         heroStat(attemptStats.count === 1 ? "Mock completed" : "Mocks completed", String(attemptStats.count)) +
         heroStat("Avg score", formatMarks(attemptStats.averageScore)) +
-        heroStat("Best score", formatMarks(attemptStats.bestScore), attemptStats.bestScorePercentile ? ordinal(attemptStats.bestScorePercentile) + " percentile" : "") +
+        heroStat("Best score", formatMarks(attemptStats.bestScore), attemptStats.bestScorePercentile ? ordinal(attemptStats.bestScorePercentile) + " percentile" : "").replace('hero-stat"', 'hero-stat is-note"') +
         heroStat("Avg accuracy", formatPct(attemptStats.averageAccuracy)) +
         '</dl>'
-        : '</div><p>Your progress shows up here after your first mock.</p>') +
+        : '</div><p>Your progress shows up here after your first mock.</p>' +
+        '<div class="hero-line is-blank" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="4,84 24,70 44,74 66,44 88,26"/></svg><span class="hero-note">your line starts here</span></div>') +
       '</section>';
     var isAdmin = user.role === "admin";
     var hasNotice = !!(appConfig && (appConfig.noticeTitle || appConfig.noticeBody));

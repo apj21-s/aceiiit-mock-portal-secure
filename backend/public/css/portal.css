@@ -24134,3 +24134,32 @@ body[data-theme="dark"] .mp-scene { filter: brightness(0.84); }
   .mp-hop, .mp-track, .mp-goal, .mp-pop, .mp-track svg, .mp-track .mp-leg { animation: none; }
   .mp-track, .mp-goal { display: none; }
 }
+
+/* ---- Your progress: a sheet of the guides' notebook (graph paper, ink, red marker, one sticky note) ---- */
+.db { --marker: #c4282c; --sheet: #fbf5ea; --rule: rgba(29, 26, 23, 0.07); --pen: #1d1a17; --note: #f0dc9c; }
+body[data-theme="dark"] .db { --marker: #ea6a63; --sheet: #211d19; --rule: rgba(244, 237, 226, 0.07); --pen: #d9cfbd; --note: #d9b95c; }
+.db .hero-progress, body[data-theme="dark"] .db .hero-progress { position: relative; padding: 20px 24px 18px; border: 1.6px solid var(--pen); border-radius: 5px 3px 6px 4px; transform: rotate(0.7deg);
+  background: linear-gradient(var(--rule) 1px, transparent 1px) 0 -1px / 16px 16px, linear-gradient(90deg, var(--rule) 1px, transparent 1px) -1px 0 / 16px 16px, var(--sheet); box-shadow: 6px 7px 0 rgba(20, 17, 15, 0.1); }
+.db .hero-progress::before { content: ""; position: absolute; top: -13px; left: 50%; width: 92px; height: 25px; margin-left: -46px; border: 1px solid rgba(150, 120, 30, 0.35); background: rgba(222, 198, 122, 0.72); transform: rotate(-2.4deg); }
+.db .hero-sketch { position: absolute; }
+.db .hero-progress .hero-line { height: 78px; margin-bottom: 12px; border-bottom: 1.6px solid color-mix(in srgb, var(--pen) 55%, transparent); }
+.db .hero-line svg:not(.mp-circle) { filter: url(#db-sketch); }
+.db .hero-line polyline { stroke: var(--marker); stroke-width: 3; }
+.db .hero-line button::before { box-sizing: border-box; width: 11px; height: 11px; margin: -5.5px; border: 2px solid var(--pen); background: var(--sheet); box-shadow: none; }
+.db .hero-line .mp-circle { width: 32px; height: 32px; stroke: var(--marker); stroke-width: 7; }
+.db .hero-note { position: absolute; margin: 0 24px 2px; font: 600 1.45rem/1 "Caveat", "Kalam", cursive; color: var(--marker); white-space: nowrap; transform: rotate(-3deg); pointer-events: none; }
+.db .hero-line.is-blank { opacity: 0.75; }
+.db .hero-line.is-blank polyline { stroke-dasharray: 7 8; stroke-width: 2.4; }
+.db .hero-line.is-blank .hero-note { left: 0; bottom: 48%; }
+.db .hero-progress .is-note { position: relative; z-index: 0; }
+.db .hero-progress .is-note::before { content: ""; position: absolute; z-index: -1; inset: -7px -11px -8px; border: 1.3px solid var(--pen); border-radius: 2px; background: var(--note); box-shadow: 4px 5px 0 rgba(20, 17, 15, 0.1); transform: rotate(-1.8deg); }
+.db .hero-progress .is-note :is(strong, dt, small) { color: #1d1a17; }
+@media (hover: hover) {
+  .db .hero-progress { transition: transform 260ms var(--ease-out); }
+  .db .hero-progress:hover, body[data-theme="dark"] .db .hero-progress:hover { transform: none; }
+}
+@media (max-width: 760px) {
+  .db .hero-progress, body[data-theme="dark"] .db .hero-progress { margin-top: 24px !important; margin-right: 6px; padding: 18px; transform: rotate(0.4deg); }
+  .db .hero-progress .hero-progress-grid { gap: 20px 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .db .hero-progress { transition: none; } }
