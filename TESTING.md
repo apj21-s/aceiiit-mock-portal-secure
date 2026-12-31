@@ -68,6 +68,10 @@ Uses `puppeteer-core` with a locally installed Chrome (`CHROME_PATH`, default
   page; Google sign-in goes from the clipboard to the skeleton; the clipboard joins a slow skeleton;
   a failed load offers Try again; one clipboard stays from Submit to the score. Run one part with
   `LOADING_FLOWS=google,results`.
+- **`planner.e2e.js`**: the student dashboard's planner. The calendar opens on today; a mock planned
+  from the list shows the saved screen, the row's plan and the calendar's mark; the same plan twice is
+  refused, a change stays one plan and a delete asks first; the Exam calendar page lists what is coming
+  up; on phones (390 and 320 px) the Tests, Plan and Question tabs show one list at a time.
 - **`exam.e2e.js`** (24 checks): no token in `localStorage`, httpOnly cookie; QOTD answer
   hidden until submit and persisted; paid test locked without an entitlement; server
   timer; A–D options and number keys; watermark; copy attempt recorded; autosave and
