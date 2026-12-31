@@ -1017,6 +1017,12 @@ async function flowAdmin(browser, { uri }) {
 async function flowLoader(browser) {
   const page = await newHermeticPage(browser);
   await page.emulate({ viewport: PHONE, userAgent: (await browser.userAgent()).replace("Headless", "") + " Mobile" });
+  // Like an iPhone: no fullscreen, so the student's zoom stays when an exam starts.
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(Document.prototype, "fullscreenEnabled", { configurable: true, get: () => false });
+    Element.prototype.requestFullscreen = undefined;
+    Element.prototype.webkitRequestFullscreen = undefined;
+  });
   await login(page, "student@test.local");
   await page.goto(`${BASE}/#/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".dashboard-header", { timeout: 15000 });
@@ -1049,13 +1055,14 @@ async function flowLoader(browser) {
   });
   // Pages open as skeletons; the clipboard is for actions, such as starting an exam.
   const testId = await page.evaluate(() => fetch("/api/tests", { credentials: "same-origin" }).then((r) => r.json()).then((b) => b.tests.find((t) => t.title === "Mobile Mock").id));
-  const showLoader = async () => {
+  const showLoader = async (zoom) => {
     hold = true;
     await page.evaluate((id) => { location.hash = `#/instructions/${id}`; }, testId);
     await page.waitForSelector("#ready-check", { timeout: 9000 });
     await page.evaluate(() => { document.getElementById("ready-check").click(); document.getElementById("begin-test").click(); });
     await page.waitForSelector("[data-sync-overlay='true'] .app-loading-screen__content", { timeout: 9000 }).catch(() => null);
-    await sleep(250);
+    if (zoom) await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: zoom });
+    await sleep(zoom ? 500 : 250);
     return measure();
   };
   const back = async () => {
@@ -1071,9 +1078,7 @@ async function flowLoader(browser) {
   check(pic.loaded && Math.abs(pic.board - 140) <= 2 && pic.gap >= 8 && pic.gap <= 40, "loader: the clipboard is drawn at its usual size, just above its label", pic);
   await shot(page, "loader-390");
   await back();
-  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.7 });
-  await sleep(300);
-  const zoomed = await showLoader();
+  const zoomed = await showLoader(1.7);
   check(zoomed && zoomed.scale > 1.5 && Math.abs(zoomed.dx) <= 4 && Math.abs(zoomed.dy) <= 4 && zoomed.inside, "loader: still centred and fully visible when the page is zoomed in", zoomed);
   await shot(page, "loader-390-zoomed");
   await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });

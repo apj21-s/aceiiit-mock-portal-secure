@@ -219,8 +219,10 @@ const OVERLAY = "[data-sync-overlay='true']";
       await signIn(page, "google@test.local");
       await ready(page);
       await sleep(1600);
-      await page.evaluate(() => { localStorage.clear(); location.hash = "#/login"; });
-      await page.reload({ waitUntil: "domcontentloaded" });
+      // Cleared from a page without the portal: an open portal could save its data back.
+      await page.goto(`${BASE}/health`);
+      await page.evaluate(() => { localStorage.clear(); });
+      await page.goto(`${BASE}/#/login`, { waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => window.__google && document.querySelector("#login-email"), { timeout: 10000 });
       await sleep(1500);
       page.net.delay = 700;
@@ -319,6 +321,8 @@ const OVERLAY = "[data-sync-overlay='true']";
         const look = () => {
           const img = document.querySelector("[data-sync-overlay='true'] .app-loading-screen__animation");
           const word = document.querySelector("[data-sync-overlay='true'] .app-loading-screen__text");
+          // "Starting REAP." has its own clipboard; the one that counts starts with Submit.
+          if (word && word.textContent === "Submitting your paper." && window.__clip.words.at(-1) !== word.textContent) { window.__clip.nodes.clear(); window.__clip.gaps = 0; }
           if (img) window.__clip.nodes.add(img);
           else if (window.__clip.nodes.size && !document.querySelector("#retake-test")) window.__clip.gaps += 1;
           if (word && window.__clip.words.at(-1) !== word.textContent) window.__clip.words.push(word.textContent);
@@ -350,7 +354,7 @@ const OVERLAY = "[data-sync-overlay='true']";
         await page.waitForSelector("#retake-test", { timeout: 10000 });
         const clip = await page.evaluate(() => ({ pictures: window.__clip.nodes.size, words: window.__clip.words, gaps: window.__clip.gaps }));
         const last = clip.words.slice(-2);
-        check(last[0] === "Submitting your paper." && last[1] === "Checking your answers." && clip.gaps === 0, "one clipboard stays from Submit to the score", clip);
+        check(last[0] === "Submitting your paper." && last[1] === "Checking your answers." && clip.gaps === 0 && clip.pictures === 1, "one clipboard stays from Submit to the score", clip);
         await settle(page);
         check(await page.$(OVERLAY) === null, "the clipboard leaves once the score is there");
       }
