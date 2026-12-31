@@ -83,7 +83,7 @@ const SHOTS = path.join(SHOTS_DIR, "practice");
     await page.type("#login-password", "Passw0rd!long");
     await page.click("#login-submit-btn");
     await page.waitForFunction(() => /dashboard/.test(location.hash), { timeout: 15000 });
-    await page.waitForSelector(".hero-eyebrow-row", { timeout: 15000 });
+    await page.waitForSelector(".editorial-meta-date", { timeout: 15000 }); // the skeleton has the row, not the date
 
     // ---- Dashboard header ----
     const header = await page.evaluate(() => {

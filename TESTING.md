@@ -61,6 +61,13 @@ Uses `puppeteer-core` with a locally installed Chrome (`CHROME_PATH`, default
   create account, forgot, set password) fits from 320 to 1920 px in both themes. Ace is drawn in
   3D (`js/ace3d.js`) only where there is a graphics chip; headless Chrome gets the pictures in
   `assets/ace` instead.
+- **`loading.e2e.js`**: every wait. The first sign-in opens the page's skeleton (desktop, 390 and
+  320 px, both themes), the real page lands where the skeleton was, and no frame is blank; the data
+  is asked for once; a reload and a page change show the saved page at once, news arrives without
+  undoing what the student is doing, and another student on the device never sees the last one's
+  page; Google sign-in goes from the clipboard to the skeleton; the clipboard joins a slow skeleton;
+  a failed load offers Try again; one clipboard stays from Submit to the score. Run one part with
+  `LOADING_FLOWS=google,results`.
 - **`exam.e2e.js`** (24 checks): no token in `localStorage`, httpOnly cookie; QOTD answer
   hidden until submit and persisted; paid test locked without an entitlement; server
   timer; A–D options and number keys; watermark; copy attempt recorded; autosave and

@@ -1012,11 +1012,17 @@ async function flowAdmin(browser, { uri }) {
   await page.close();
 }
 
-// The "Syncing…" loader must sit in the middle of what the student sees, even when the page is
+// The clipboard loader must sit in the middle of what the student sees, even when the page is
 // zoomed in (pinch, input zoom, in-app browsers): it used to drift to the bottom-right.
 async function flowLoader(browser) {
   const page = await newHermeticPage(browser);
   await page.emulate({ viewport: PHONE, userAgent: (await browser.userAgent()).replace("Headless", "") + " Mobile" });
+  // Like an iPhone: no fullscreen, so the student's zoom stays when an exam starts.
+  await page.evaluateOnNewDocument(() => {
+    Object.defineProperty(Document.prototype, "fullscreenEnabled", { configurable: true, get: () => false });
+    Element.prototype.requestFullscreen = undefined;
+    Element.prototype.webkitRequestFullscreen = undefined;
+  });
   await login(page, "student@test.local");
   await page.goto(`${BASE}/#/dashboard`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector(".dashboard-header", { timeout: 15000 });
@@ -1024,8 +1030,10 @@ async function flowLoader(browser) {
   const cdp = await page.target().createCDPSession();
   let hold = false;
   page.interceptHook = async (r) => {
-    if (hold && /\/api\/tests$/.test(new URL(r.url()).pathname)) await sleep(2500);
-    return false;
+    if (!hold || !/\/api\/attempt\/start$/.test(new URL(r.url()).pathname)) return false;
+    await sleep(1800);
+    await r.abort(); // no exam is started: only the wait matters here
+    return true;
   };
   const measure = () => page.evaluate(() => {
     const overlay = document.querySelector("[data-sync-overlay='true']");
@@ -1045,33 +1053,38 @@ async function flowLoader(browser) {
       scale: Math.round(vv.scale * 100) / 100,
     };
   });
-  // Page changes no longer show it (they keep the page with a thin progress bar), so a slow
-  // first load brings it up: the portal opening on a zoomed phone.
-  const showLoader = async (hash) => {
+  // Pages open as skeletons; the clipboard is for actions, such as starting an exam.
+  const testId = await page.evaluate(() => fetch("/api/tests", { credentials: "same-origin" }).then((r) => r.json()).then((b) => b.tests.find((t) => t.title === "Mobile Mock").id));
+  const showLoader = async (zoom) => {
     hold = true;
-    await page.evaluate((h) => { history.replaceState(null, "", h); }, hash);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.evaluate((id) => { location.hash = `#/instructions/${id}`; }, testId);
+    await page.waitForSelector("#ready-check", { timeout: 9000 });
+    await page.evaluate(() => { document.getElementById("ready-check").click(); document.getElementById("begin-test").click(); });
     await page.waitForSelector("[data-sync-overlay='true'] .app-loading-screen__content", { timeout: 9000 }).catch(() => null);
-    await sleep(150);
-    const m = await measure();
-    hold = false;
-    return m;
+    if (zoom) await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: zoom });
+    await sleep(zoom ? 500 : 250);
+    return measure();
   };
-  const plain = await showLoader("#/progress");
+  const back = async () => {
+    await page.waitForSelector('.ui-dialog-overlay [data-dialog-action="confirm"]', { timeout: 9000 });
+    await page.evaluate(() => document.querySelector('.ui-dialog-overlay [data-dialog-action="confirm"]').click());
+    hold = false;
+    await page.evaluate(() => { location.hash = "#/dashboard"; });
+    await page.waitForFunction(() => !document.querySelector("[data-sync-overlay='true'], .ui-dialog-overlay"), { timeout: 8000 }).catch(() => null);
+  };
+  const plain = await showLoader();
   check(plain && Math.abs(plain.dx) <= 4 && Math.abs(plain.dy) <= 4 && plain.inside, "loader: centred on screen at normal zoom", plain);
   const pic = (plain && plain.picture) || {};
   check(pic.loaded && Math.abs(pic.board - 140) <= 2 && pic.gap >= 8 && pic.gap <= 40, "loader: the clipboard is drawn at its usual size, just above its label", pic);
   await shot(page, "loader-390");
-  await page.waitForFunction(() => !document.querySelector("[data-sync-overlay='true']"), { timeout: 8000 }).catch(() => null);
-  await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.7 });
-  await sleep(300);
-  const zoomed = await showLoader("#/resources/bookmarks");
+  await back();
+  const zoomed = await showLoader(1.7);
   check(zoomed && zoomed.scale > 1.5 && Math.abs(zoomed.dx) <= 4 && Math.abs(zoomed.dy) <= 4 && zoomed.inside, "loader: still centred and fully visible when the page is zoomed in", zoomed);
   await shot(page, "loader-390-zoomed");
   await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
-  await page.waitForFunction(() => !document.querySelector("[data-sync-overlay='true']"), { timeout: 8000 }).catch(() => null);
+  await back();
   await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  const still = await showLoader("#/progress");
+  const still = await showLoader();
   check(still && still.picture.loaded && still.picture.file === "favicon-round.svg" && Math.abs(still.dy) <= 4 && still.inside, "loader: reduced motion shows the still logo, centred", still);
   await page.emulateMediaFeatures([]);
   page.interceptHook = null;

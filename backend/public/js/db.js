@@ -15,6 +15,9 @@
   window.AceIIIT.db = {
     init: bind("init"),
     refreshFromRemote: bind("refreshFromRemote"),
+    hasDataFor: bind("hasDataFor"),
+    refreshedWithin: bind("refreshedWithin"),
+    getDataVersion: bind("getDataVersion"),
     subscribeToRemoteChanges: bind("subscribeToRemoteChanges"),
     getCurrentUser: bind("getCurrentUser"),
     getSettings: bind("getSettings"),
