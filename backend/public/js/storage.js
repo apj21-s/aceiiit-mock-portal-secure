@@ -115,12 +115,23 @@
     if (!user || !current || String(current.id || "") !== String(user.id || "")) return false;
     adoptNewerStoredUser();
     if (!(sentAt > Number(state.session.userAt || 0))) return false;
+    var same = JSON.stringify(state.session.user) === JSON.stringify(user);
     setSessionUser(user, sentAt);
-    saveState();
+    saveState(same);
     return true;
   }
 
-  function saveState() {
+  // dataVersion goes up whenever this device's copy changes, so a page knows if it is out of date.
+  // mutationSeq goes up when a change is sent and again when it is answered: portal data asked
+  // for before that point may miss the change.
+  var dataVersion = 0;
+  var mutationSeq = 0;
+  var refreshSeq = 0;
+  var refreshInFlight = null;
+  var lastRefresh = { at: 0, seq: 0, mutationSeq: 0, userId: "" };
+
+  function saveState(unchanged) {
+    if (unchanged !== true) dataVersion += 1;
     adoptNewerStoredUser();
     saveJson(LOCAL_DB_KEY, state.db);
     saveJson(SESSION_KEY, state.session);
@@ -264,6 +275,16 @@
   // Single request path for the whole app: cookie session + CSRF header on mutations.
   // A stale CSRF token is refreshed and the request retried once.
   async function request(path, init, retried) {
+    if (!isMutating(init && init.method)) return send(path, init, retried);
+    mutationSeq += 1;
+    try {
+      return await send(path, init, retried);
+    } finally {
+      mutationSeq += 1;
+    }
+  }
+
+  async function send(path, init, retried) {
     var options = Object.assign({}, init || {});
     var headers = Object.assign({}, options.headers || {});
     if (isMutating(options.method)) {
@@ -276,7 +297,7 @@
     if (!response.ok) {
       if (response.status === 403 && data && data.code === "CSRF_FAILED" && !retried) {
         await ensureCsrfToken(true);
-        return request(path, init, true);
+        return send(path, init, true);
       }
       if (response.status === 401) {
         // Session expired or was revoked; force re-login.
@@ -475,11 +496,43 @@
     };
   }
 
-  async function refreshStudentData() {
-    var testsPayload = await api("/api/tests", { method: "GET" });
-    var attemptsPayload = await api("/api/attempts", { method: "GET" });
-    var remindersPayload = await api("/api/reminders", { method: "GET" });
-    var activePayload = await api("/api/attempt/sessions/active", { method: "GET" }).catch(function () { return { sessions: [] }; });
+  // The calls run together, except attempts: listing the active sessions submits the ones whose
+  // time is over, and the attempts list must already contain those.
+  async function fetchStudentData() {
+    var active = api("/api/attempt/sessions/active", { method: "GET" }).catch(function () { return { sessions: [] }; });
+    var payloads = await Promise.all([
+      api("/api/tests", { method: "GET" }),
+      active.then(function () { return api("/api/attempts", { method: "GET" }); }),
+      api("/api/reminders", { method: "GET" }),
+      active,
+    ]);
+    return { tests: payloads[0], attempts: payloads[1], reminders: payloads[2], active: payloads[3] };
+  }
+
+  async function fetchAdminData() {
+    var payloads = await Promise.all([
+      api("/api/admin/snapshot", { method: "GET" }),
+      api("/api/reminders", { method: "GET" }),
+    ]);
+    return { snapshot: payloads[0], reminders: payloads[1] };
+  }
+
+  /** What the pages draw from, as text, without the fields that differ on every refresh. */
+  function pageDataText() {
+    return JSON.stringify([state.db.dataOwner, state.db.tests, state.db.questions, state.db.qotd, state.db.reminders, state.db.appConfig, state.db.adminSnapshot,
+      (state.db.attempts || []).map(function (a) {
+        return a && a.status === "in_progress" ? Object.assign({}, a, { updatedAt: "" }) : a;
+      })], function (key, value) {
+      // savedAt is this device's own stamp, new on every refresh.
+      return key === "lastActiveAt" || key === "__version" || key === "savedAt" ? undefined : value;
+    });
+  }
+
+  function applyStudentData(payload) {
+    var testsPayload = payload.tests;
+    var attemptsPayload = payload.attempts;
+    var remindersPayload = payload.reminders;
+    var activePayload = payload.active;
     var userId = state.session.user && state.session.user.id;
     var activeSessions = (activePayload && activePayload.sessions) || [];
     var activeById = activeSessions.reduce(function (acc, session) {
@@ -581,20 +634,17 @@
     }));
     state.db.reminders = (remindersPayload.reminders || []).map(mapReminderData);
     state.db.appConfig = Object.assign({}, state.db.appConfig || {}, testsPayload.appConfig || {});
-
-    saveState();
-    return { changed: true };
   }
 
   // Bumped on every admin refresh (every mutation ends in one), so the UI can tell when a
   // cached question-bank page is stale.
   var adminSnapshotVersion = 0;
 
-  async function refreshAdminData() {
-    var snapshot = await api("/api/admin/snapshot", { method: "GET" });
+  function applyAdminData(payload) {
+    var snapshot = payload.snapshot;
+    var remindersPayload = payload.reminders;
     adminSnapshotVersion += 1;
     snapshot.__version = adminSnapshotVersion;
-    var remindersPayload = await api("/api/reminders", { method: "GET" });
     var localPracticeTests = (state.db.tests || []).filter(function (t) { return t && t.isPractice; });
     state.db.adminSnapshot = snapshot;
     state.db.tests = (snapshot.tests || []).concat(localPracticeTests);
@@ -611,26 +661,75 @@
     state.db.attempts = inProgress.concat((snapshot.attempts || []).map(function (remote) {
       return mapRemoteAttempt(remote, String(remote.userId || userId || ""));
     }));
-
-    saveState();
-    return { changed: true };
   }
 
-  async function refreshFromRemote() {
-    if (!state.session.user) {
-      return { changed: false };
+  /** The portal's data for this user, applied once. `changed` is false when nothing is new. */
+  function refreshFromRemote() {
+    if (!state.session.user) return Promise.resolve({ changed: false });
+    var userId = String(state.session.user.id || "");
+    // Somebody already asked, and nothing was sent since: share that answer.
+    if (refreshInFlight && refreshInFlight.userId === userId && refreshInFlight.mutationSeq === mutationSeq) {
+      return refreshInFlight.promise;
     }
-    try {
+    var run = { userId: userId, mutationSeq: mutationSeq, promise: null };
+    refreshInFlight = run;
+    run.promise = runRefresh(run).finally(function () {
+      if (refreshInFlight === run) refreshInFlight = null;
+    });
+    return run.promise;
+  }
+
+  async function runRefresh(run) {
+    // Asked again when a change went out meanwhile (an exam just started, a plan just saved):
+    // the first answer may be from before it.
+    for (var tries = 0; tries < 4; tries += 1) {
+      var admin = isAdmin(state.session.user);
+      var seq = (refreshSeq += 1);
       var sentAt = Date.now();
-      var me = await api("/api/auth/me", { method: "GET" });
-      if (me && me.user) applyMeUser(me.user, sentAt);
-    } catch (_err) {}
-    if (!state.session.user) {
-      return { changed: false };
+      run.mutationSeq = mutationSeq;
+      var pending = admin ? fetchAdminData() : fetchStudentData();
+      pending.catch(function () {}); // reported below, unless the user is gone by then
+      try {
+        var me = await api("/api/auth/me", { method: "GET" });
+        if (me && me.user) applyMeUser(me.user, sentAt);
+      } catch (_err) {}
+      if (!sameUser(run.userId)) return { changed: false };
+      if (isAdmin(state.session.user) !== admin) continue;
+      // Bookmarks sync in the background (throttled); sign-in never waits for them.
+      bmStart(false);
+      var payload = await pending;
+      if (!sameUser(run.userId) || seq < lastRefresh.seq) return { changed: false };
+      if (run.mutationSeq !== mutationSeq) {
+        if (refreshInFlight && refreshInFlight !== run && refreshInFlight.mutationSeq === mutationSeq) return refreshInFlight.promise;
+        continue;
+      }
+
+      var before = pageDataText();
+      if (admin) applyAdminData(payload);
+      else applyStudentData(payload);
+      state.db.dataOwner = run.userId;
+      // The Studio also shows things outside this data (question bank pages): any change counts.
+      var changed = (admin && lastRefresh.mutationSeq !== mutationSeq) || before !== pageDataText();
+      lastRefresh = { at: Date.now(), seq: seq, mutationSeq: mutationSeq, userId: run.userId };
+      saveState(!changed);
+      return { changed: changed };
     }
-    // Bookmarks sync in the background (throttled); sign-in never waits for them.
-    bmStart(false);
-    return isAdmin(state.session.user) ? refreshAdminData() : refreshStudentData();
+    return { changed: false };
+  }
+
+  function sameUser(userId) {
+    return !!state.session.user && String(state.session.user.id || "") === userId;
+  }
+
+  /** True when this device holds portal data of this user (not of whoever signed in before). */
+  function hasDataFor(userId) {
+    return !!userId && String(state.db.dataOwner || "") === String(userId);
+  }
+
+  /** True when the data arrived within the last `ms` and no change was sent since. */
+  function refreshedWithin(ms) {
+    return !!state.session.user && lastRefresh.userId === String(state.session.user.id || "") &&
+      lastRefresh.mutationSeq === mutationSeq && Date.now() - lastRefresh.at < ms;
   }
 
   async function touchPresence() {
@@ -654,7 +753,6 @@
     });
     setSessionUser(data.user, sentAt);
     saveState();
-    await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
   }
 
@@ -687,7 +785,6 @@
     });
     setSessionUser(data.user, sentAt);
     saveState();
-    await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
   }
 
@@ -741,7 +838,6 @@
     });
     setSessionUser(data.user, sentAt);
     saveState();
-    await refreshFromRemote();
     return { ok: true, user: clone(state.session.user) };
   }
 
@@ -3547,6 +3643,9 @@
     },
     getCurrentUser: getCurrentUser,
     refreshFromRemote: refreshFromRemote,
+    hasDataFor: hasDataFor,
+    refreshedWithin: refreshedWithin,
+    getDataVersion: function () { return dataVersion; },
     touchPresence: touchPresence,
     subscribeToRemoteChanges: function () {
       return function () {};

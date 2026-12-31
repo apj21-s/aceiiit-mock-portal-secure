@@ -1562,15 +1562,41 @@
 
   // The loader SVG animates with SMIL, which CSS can't pause, so reduced-motion users get
   // the static mark. The timestamp restarts the animation on every show.
+  // The drawing is kept in memory: fetched again on each show, it arrived last on a slow
+  // connection, exactly when it was needed.
+  var loaderArt = {};
+
+  function loaderFile() {
+    // Dark theme: a copy with a cream clipboard; the brand colours stay as they are.
+    var dark = document.body ? document.body.getAttribute("data-theme") === "dark" : getEffectiveTheme() === "dark";
+    return "assets/aceiiit_reference_exact_solid_loader" + (dark ? "-dark" : "") + ".svg";
+  }
+
+  function keepLoaderArt() {
+    var file = loaderFile();
+    if (loaderArt[file] !== undefined) return;
+    loaderArt[file] = "";
+    fetch(file).then(function (response) { return response.ok ? response.text() : ""; }).then(function (art) {
+      if (art) loaderArt[file] = art;
+      else delete loaderArt[file];
+    }).catch(function () { delete loaderArt[file]; });
+  }
+
   function loaderSrc(ts) {
     var reduce = false;
     try {
       reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     } catch (_err) { }
     if (reduce) return "assets/favicon-round.svg";
-    // Dark theme: a copy with a cream clipboard; the brand colours stay as they are.
-    var dark = document.body ? document.body.getAttribute("data-theme") === "dark" : getEffectiveTheme() === "dark";
-    return "assets/aceiiit_reference_exact_solid_loader" + (dark ? "-dark" : "") + ".svg?t=" + ts;
+    var file = loaderFile();
+    if (loaderArt[file]) {
+      // A new address each time, so the scene starts from its beginning.
+      var url = URL.createObjectURL(new Blob([loaderArt[file]], { type: "image/svg+xml" }));
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
+      return url;
+    }
+    keepLoaderArt();
+    return file + "?t=" + ts;
   }
 
   function renderLoadingScreen(label) {
@@ -2085,7 +2111,6 @@
     var settings = options || {};
     var delayMs = settings.immediate ? 0 : Math.max(0, Number(settings.delayMs || 260));
     var textToShow = label || "Syncing";
-    var ts = Date.now();
 
     var existing = document.querySelector("[data-sync-overlay='true']");
     if (existing) {
@@ -2105,11 +2130,7 @@
           srText.setAttribute("data-text", textToShow);
         }
       }
-      var img = existing.querySelector(".app-loading-screen__animation");
-      if (img) {
-        img.src = loaderSrc(ts);
-      }
-      return;
+      return; // the scene plays on: only its words change
     }
 
     hideOverlayLoader();
@@ -2159,11 +2180,11 @@
     if (existing) {
       // Fading out: it must not swallow the next click while it disappears.
       existing.style.pointerEvents = "none";
-      existing.style.transition = "opacity 0.8s ease";
+      existing.style.transition = "opacity 0.45s ease";
       existing.style.opacity = "0";
       existing.dataset.fadeTimer = window.setTimeout(function () {
         existing.remove();
-      }, 800).toString();
+      }, 450).toString();
     }
   }
 
@@ -2640,7 +2661,7 @@
         return '<option value="' + d + '"' + (protectionAdmin.days === d ? ' selected' : '') + '>' + d + (d === 1 ? ' day' : ' days') + '</option>';
       }).join("") + '</select></label></div>' +
       '<p class="helper-text">Accounts with heavy review volume, many browsers, device-cap sign-outs, or blocked print / screenshot / watermark-removal attempts. These are signals to check, not proof.</p>' +
-      '<div id="cg-watch-list"><p class="helper-text" aria-busy="true">Loading…</p></div>' +
+      '<div id="cg-watch-list">' + window.AceIIIT.skeletons.rows("Loading…", 3) + '</div>' +
       '</div>' +
       '</div>';
   }
@@ -2762,7 +2783,7 @@
       protectionAdmin.days = Number(daysSelect.value) || 7;
       protectionAdmin.data = null;
       var el = document.getElementById("cg-watch-list");
-      if (el) el.innerHTML = '<p class="helper-text" aria-busy="true">Loading…</p>';
+      if (el) el.innerHTML = window.AceIIIT.skeletons.rows("Loading…", 3);
       loadProtectionWatchList();
     });
     function refreshAfterAccessChange(result) {
@@ -2826,7 +2847,7 @@
   }
 
   function buildAdminReportsHtml() {
-    return '<div class="reports-studio" id="reports-admin-root"><div class="admin-card"><p class="helper-text" aria-busy="true">Loading reports…</p></div></div>';
+    return '<div class="reports-studio" id="reports-admin-root"><div class="admin-card">' + window.AceIIIT.skeletons.rows("Loading reports…") + '</div></div>';
   }
 
   function mountAdminReports(onFix) {
@@ -2976,7 +2997,7 @@
   }
 
   function buildAdminPracticeBankHtml() {
-    return '<div class="pb-studio" id="pb-admin-root"><div class="admin-card"><p class="helper-text" aria-busy="true">Loading the practice bank…</p></div></div>';
+    return '<div class="pb-studio" id="pb-admin-root"><div class="admin-card">' + window.AceIIIT.skeletons.rows("Loading the practice bank…") + '</div></div>';
   }
 
   function mountAdminPracticeBank() {
@@ -3454,7 +3475,7 @@
   }
 
   function buildAdminWhatsNewHtml() {
-    return '<div class="wn-studio" id="wn-admin-root"><div class="admin-card"><p class="helper-text" aria-busy="true">Loading notes…</p></div></div>';
+    return '<div class="wn-studio" id="wn-admin-root"><div class="admin-card">' + window.AceIIIT.skeletons.rows("Loading notes…") + '</div></div>';
   }
 
   function mountAdminWhatsNew() {
@@ -5441,8 +5462,31 @@
     }
   }
 
+  // A page opened by a link or button starts at its top; Back returns to where it was left.
+  var pageOpening = { byLink: false, left: {} };
+
+  function notePageLeft() {
+    pageOpening.byLink = true;
+    pageOpening.left[window.location.hash] = window.scrollY;
+  }
+
+  document.addEventListener("click", function (event) {
+    var link = event.target && event.target.closest ? event.target.closest('a[href^="#"]') : null;
+    if (link && link.getAttribute("href") !== window.location.hash) notePageLeft();
+  }, true);
+
+  function placeOpenedPage(previousView) {
+    var byLink = pageOpening.byLink;
+    pageOpening.byLink = false;
+    if (previousView === (routeParts()[0] || "")) return;
+    var left = pageOpening.left[window.location.hash];
+    if (byLink) window.scrollTo(0, 0);
+    else if (left) window.scrollTo(0, left);
+  }
+
   function navigate(path) {
     var target = "#/" + path;
+    notePageLeft();
     if (window.location.hash === target) {
       syncAndRenderCurrentRoute({ navigation: true });
     } else {
@@ -6570,8 +6614,11 @@
         }
         if (desk) desk.refuse();
       } finally {
-        btn.disabled = false;
-        btn.textContent = "Log in";
+        // Signed in: the button keeps saying so until the dashboard takes over.
+        if (!auth.getCurrentUser()) {
+          btn.disabled = false;
+          btn.textContent = "Log in";
+        }
       }
     });
 
@@ -11440,6 +11487,12 @@
     bindAccountNameEdit(user);
   }
 
+  /** Only the button changes: the page around it stays as it is. */
+  function updateCalendarControl() {
+    var control = app.querySelector(".gcal-control-container");
+    if (control) control.outerHTML = renderGoogleCalendarControl();
+  }
+
   function renderGoogleCalendarControl() {
     var state = runtime.googleCalendarState || { status: "syncing", autoAddEnabled: false };
     var icon = "";
@@ -11546,14 +11599,15 @@
   }
 
   function renderDashboard(user) {
+    markDrawn(user);
     if (!runtime.googleCalendarState.fetched && user) {
       runtime.googleCalendarState.fetched = true;
       store.getCalendarStatus().then(function (res) {
         runtime.googleCalendarState = { status: res.status, autoAddEnabled: res.autoAddEnabled, fetched: true };
-        renderRoute();
+        updateCalendarControl();
       }).catch(function () {
         runtime.googleCalendarState = { status: "error", autoAddEnabled: false, fetched: true };
-        renderRoute();
+        updateCalendarControl();
       });
     }
 
@@ -12561,7 +12615,7 @@
   }
 
   // Thin top progress bar for background refreshes after a page change: appears only if the
-  // refresh takes over 200 ms, grows with transform (compositor only), then completes and fades.
+  // refresh takes over 600 ms, grows with transform (compositor only), then completes and fades.
   var routeProgress = { timer: 0, el: null };
 
   function startRouteProgress() {
@@ -12580,7 +12634,7 @@
       el.classList.remove("is-done");
       void el.offsetWidth;
       el.classList.add("is-active");
-    }, 200);
+    }, 600);
   }
 
   function finishRouteProgress() {
@@ -12601,13 +12655,163 @@
     return Boolean(runtime.openReview && attemptId && runtime.openReview.attemptId === decodeURIComponent(String(attemptId)));
   }
 
+  // ---- Waiting for a page ----
+  // One rule for every wait: a page with no data yet opens as a skeleton, a page this device
+  // already has opens at once and is refreshed behind the scenes, and an action (signing in,
+  // starting or submitting an exam, saving in the Studio) shows the clipboard. The clipboard also
+  // joins a skeleton that takes long, so a slow connection never looks like a stuck page.
+  var SKELETON_CLIPBOARD_MS = 3500;
+  var SKELETON_GIVE_UP_MS = 25000;
+  var SKELETON_FADE_MS = 240;
+
+  function renderSkeletonPage(view, sub, user) {
+    var studio = view === "admin" || view === "admin-activity";
+    var body = runtime.dataFailed && view !== "results"
+      ? '<div class="page-section-shell"><main><div class="portal-empty-card" role="alert">' +
+        '<h4 class="portal-empty-title">' + (navigator.onLine === false ? "You're offline" : "Couldn't load your portal") + '</h4>' +
+        '<p class="portal-empty-text">' + (navigator.onLine === false ? "Connect to the internet and try again." : "Something went wrong on our side or with the connection. Try again in a moment.") + '</p>' +
+        '<button type="button" class="button button-primary" id="retry-data">Try again</button></div></main></div>'
+      : '<div class="page-skel" aria-busy="true"><p class="sr-only" role="status">Loading this page</p>' +
+        window.AceIIIT.skeletons.page(view, sub, { greeting: escapeHtml(getDashboardGreeting()), name: escapeHtml(firstName(user.name)) }) + '</div>';
+    app.innerHTML = buildShell((studio ? "" : renderPrimaryNav(view === "results" ? "progress" : view, user)) + body, { fluid: true, hideSupportChat: studio, hideFooter: true });
+
+    var retry = document.getElementById("retry-data");
+    if (retry) {
+      runtime.skeletonSince = 0;
+      retry.addEventListener("click", function () {
+        syncAndRenderCurrentRoute({ navigation: true });
+      });
+      return;
+    }
+    // Opening another page meanwhile doesn't start the wait over.
+    runtime.skeletonSince = runtime.skeletonSince || Date.now();
+    var waited = Date.now() - runtime.skeletonSince;
+    var node = app.querySelector(".page-skel");
+    window.setTimeout(function () {
+      // Straight from the exam the big clipboard is already up.
+      if (app.querySelector(".page-skel") === node && !overlayLoaderVisible) node.insertAdjacentHTML("beforeend", slowSkeletonHtml());
+    }, Math.max(0, SKELETON_CLIPBOARD_MS - waited));
+    if (view === "results") return;
+    window.setTimeout(function () {
+      if (app.querySelector(".page-skel") !== node) return;
+      runtime.dataFailed = true;
+      renderRoute();
+    }, Math.max(0, SKELETON_GIVE_UP_MS - waited));
+  }
+
+  function slowSkeletonHtml() {
+    return '<div class="skel-slow" role="status"><div class="skel-slow-card">' +
+      '<img class="skel-slow-clipboard" src="' + loaderSrc(Date.now()) + '" alt="" aria-hidden="true" />' +
+      '<p><strong>Still loading</strong><span>The connection is slow. Your page is on its way.</span></p></div></div>';
+  }
+
+  /** Runs `draw`; if it replaces a skeleton with a page, the skeleton fades away over the page. */
+  function replaceSkeleton(draw) {
+    var old = app.querySelector(".page-skel");
+    var place = old ? old.getBoundingClientRect() : null;
+    draw();
+    if (!app.querySelector(".page-skel")) runtime.skeletonSince = 0;
+    if (!old || old.isConnected || app.querySelector(".page-skel") || !document.querySelector(".dashboard-header, .studio-topbar-banner")) return;
+    settleEntrances();
+    if (prefersReducedMotion()) return;
+    old.className = "page-skel-leaving";
+    old.setAttribute("aria-hidden", "true");
+    old.setAttribute("inert", "");
+    old.style.top = place.top + "px";
+    old.style.left = place.left + "px";
+    old.style.width = place.width + "px";
+    old.style.height = place.height + "px";
+    // Inside the page, so the page's own styles still apply to it.
+    app.firstElementChild.appendChild(old);
+    window.setTimeout(function () {
+      old.remove();
+    }, SKELETON_FADE_MS);
+  }
+
+  /** The page is already there for the student: its parts must not fade in from nothing again. */
+  function settleEntrances() {
+    app.querySelectorAll(".animate-fade-in-up, .analysis-stage").forEach(function (el) {
+      el.style.animation = "none";
+      el.style.opacity = "1";
+      el.style.transform = "none";
+    });
+  }
+
+  // A redraw between press and release would swallow the tap.
+  var press = { down: false, at: 0 };
+  ["pointerdown", "pointerup", "pointercancel"].forEach(function (type) {
+    document.addEventListener(type, function () { press = { down: type === "pointerdown", at: Date.now() }; }, true);
+  });
+
+  /** Redrawing now would take something away: a tap, typed text, an open window or menu, an upload. */
+  function studentIsBusy() {
+    if (Date.now() - press.at < (press.down ? 5000 : 400)) return true;
+    if (hasPendingQuestionUploadState() || navDrawer.open) return true;
+    if (document.querySelector('[role="dialog"][aria-modal="true"]:not(.mobile-nav-drawer):not([aria-hidden="true"]), #logout-confirm-modal')) return true;
+    return Array.prototype.some.call(app.querySelectorAll("input, textarea, select"), function (field) {
+      if (field === document.activeElement) return true;
+      if (field.type === "checkbox" || field.type === "radio") return field.checked !== field.defaultChecked;
+      if (field.tagName !== "SELECT") return field.type !== "hidden" && field.value !== field.defaultValue;
+      var preset = Array.prototype.findIndex.call(field.options, function (option) { return option.defaultSelected; });
+      return field.selectedIndex !== Math.max(preset, field.options.length ? 0 : -1);
+    });
+  }
+
+  /** Remembers which data the page on screen was drawn from. */
+  function markDrawn(user) {
+    runtime.drawn = { hash: window.location.hash, version: store.getDataVersion(), userId: String(user.id) };
+  }
+
+  var quietRedrawTimer = 0;
+
+  /** Draws the open page again with newer data, without moving it under the student's hands. */
+  function redrawQuietly() {
+    window.clearTimeout(quietRedrawTimer);
+    var hash = window.location.hash;
+    if (isExamLikeRoute(routeParts()[0] || "")) return;
+    if (studentIsBusy()) {
+      quietRedrawTimer = window.setTimeout(function () {
+        if (window.location.hash === hash) redrawQuietly();
+      }, 500);
+      return;
+    }
+    var top = window.scrollY;
+    var focusId = document.activeElement && app.contains(document.activeElement) ? document.activeElement.id : "";
+    renderRoute();
+    settleEntrances();
+    if (window.scrollY !== top) window.scrollTo(0, top);
+    var focusBack = focusId ? document.getElementById(focusId) : null;
+    if (focusBack) focusBack.focus({ preventScroll: true });
+  }
+
+  /** The refresh is over: show what it brought, if the page on screen doesn't show it yet. */
+  function showRefreshedData() {
+    var user = auth.getCurrentUser ? auth.getCurrentUser() : null;
+    var drawn = runtime.drawn;
+    runtime.dataFailed = Boolean(user && !store.hasDataFor(user.id));
+    if (!user || !drawn || drawn.hash !== window.location.hash || drawn.userId !== String(user.id)) {
+      renderRoute();
+      return;
+    }
+    // Resources load their own lists; a redraw would only close what the student has opened.
+    if (drawn.version === store.getDataVersion() || routeParts()[0] === "resources") return;
+    redrawQuietly();
+  }
+
   function syncAndRenderCurrentRoute(options) {
-    var currentView = routeParts()[0] || "";
+    var parts = routeParts();
+    var currentView = parts[0] || "";
     var settings = options || {};
-    var shouldShowOverlay = settings.showOverlay !== undefined ? !!settings.showOverlay : !settings.silent;
     if (isExamLikeRoute(currentView)) {
+      // The first draw already asked for this result.
+      if (currentView === "results" && (settings.boot || (settings.silent && app.querySelector(".page-skel")))) return;
       try {
-        renderRoute();
+        // Back on the tab: the result stays on screen while it is checked for news.
+        if (settings.silent && currentView === "results" && parts[1] && runtime.shownResult && runtime.shownResult.node.isConnected) {
+          loadResults(auth.getCurrentUser(), parts[1]);
+        } else {
+          renderRoute();
+        }
       } catch (renderError) {
         console.error("AceIIIT render error:", renderError);
         renderAppErrorState("We could not open this exam screen cleanly.");
@@ -12615,62 +12819,55 @@
       return;
     }
 
-    // Class recordings load their own data, so they open at once instead of after a full sync.
-    var parts = routeParts();
-    var classPage = currentView === "resources" && parts[1] === "class";
-    if (settings.navigation && classPage && auth.getCurrentUser && auth.getCurrentUser()) {
+    if (settings.navigation) {
+      // The page opens on the click, with what this device has (or as a skeleton).
+      runtime.dataFailed = false;
       try {
         renderRoute();
       } catch (renderError) {
         console.error("AceIIIT render error:", renderError);
         renderAppErrorState("This page could not be opened cleanly.");
+        return;
       }
-      return;
+      if (!auth.getCurrentUser()) return;
+      // Class recordings load their own data.
+      if (currentView === "resources" && parts[1] === "class") return;
     }
-
-    // Page changes keep the current page on screen (no full-screen "Syncing…" blur) with a thin
-    // top progress bar while the new page's data loads, then draw it once with fresh data.
-    var navigation = !!settings.navigation;
-    // The same for a class that's already playing while the portal's data still loads.
-    if (navigation || classPage) shouldShowOverlay = false;
 
     if (syncInFlight) {
       syncQueued = true;
       syncQueuedSettings = Object.assign({}, syncQueuedSettings || {}, settings);
       return;
     }
-    syncInFlight = true;
-    if (shouldShowOverlay) {
-      showOverlayLoader("Syncing...", { delayMs: 420 });
-    }
-    if (navigation) startRouteProgress();
-    Promise.resolve(store.refreshFromRemote ? store.refreshFromRemote() : true).then(function () {
+
+    var show = function () {
       try {
-        renderRoute();
+        showRefreshedData();
       } catch (renderError) {
         console.error("AceIIIT render error:", renderError);
         renderAppErrorState("The latest data arrived, but this page failed to render cleanly.");
       }
-    }).catch(function (error) {
+    };
+    // Opening the portal has just loaded everything: no second round for the same data.
+    if (settings.boot && store.refreshedWithin(10000)) {
+      show();
+      return;
+    }
+
+    syncInFlight = true;
+    if (settings.showOverlay) showOverlayLoader("Syncing...", { delayMs: 420 });
+    if (settings.navigation && !app.querySelector(".page-skel")) startRouteProgress();
+    Promise.resolve(store.refreshFromRemote ? store.refreshFromRemote() : true).catch(function (error) {
       console.error("AceIIIT sync error:", error);
-      try {
-        renderRoute();
-      } catch (renderError) {
-        console.error("AceIIIT fallback render error:", renderError);
-        renderAppErrorState("Sync failed and the fallback render also failed.");
-      }
-    }).finally(function () {
+    }).then(show).finally(function () {
       syncInFlight = false;
-      if (navigation) finishRouteProgress();
-      if (shouldShowOverlay || navigation) {
-        window.requestAnimationFrame(function () {
-          window.setTimeout(hideOverlayLoader, 180);
-        });
-      }
+      finishRouteProgress();
+      if (settings.showOverlay) hideOverlayLoader();
       if (syncQueued) {
         syncQueued = false;
-        var nextSettings = syncQueuedSettings || settings;
+        var nextSettings = Object.assign({}, syncQueuedSettings || settings, { navigation: false });
         syncQueuedSettings = null;
+        if (store.refreshedWithin(3000)) return;
         window.setTimeout(function () {
           syncAndRenderCurrentRoute(nextSettings);
         }, 0);
@@ -12976,6 +13173,7 @@
         runtime.pendingSectionTransition = null;
         runtime.imageLightboxUrl = "";
         if (submittedAttempt && submittedAttempt.id) {
+          runtime.examHandover = true;
           navigate("results/" + submittedAttempt.id);
           return;
         }
@@ -12989,7 +13187,7 @@
         });
       } finally {
         runtime.submittingAttemptId = null;
-        hideOverlayLoader();
+        if (!runtime.examHandover) hideOverlayLoader();
       }
     }
 
@@ -13776,19 +13974,50 @@
     startIntegrityMonitor(user, attempt);
   }
 
+  /**
+   * Fetches a result, then draws it. Straight from the exam, the clipboard that said "Submitting"
+   * stays up until the score is there; otherwise the page opens as a skeleton. Back on the tab with
+   * this result still on screen, nothing moves unless the result changed.
+   */
+  function loadResults(user, attemptId) {
+    var id = String(attemptId);
+    var shown = runtime.shownResult && runtime.shownResult.id === id && runtime.shownResult.node.isConnected ? runtime.shownResult : null;
+    if (!shown) renderSkeletonPage("results", "", user);
+    if (runtime.examHandover) showOverlayLoader("Checking your answers.", { immediate: true });
+    var stillHere = function () {
+      var parts = routeParts();
+      return parts[0] === "results" && decodeURIComponent(String(parts[1] || "")) === decodeURIComponent(id);
+    };
+    var draw = function (attempt) {
+      endExamHandover();
+      if (!stillHere()) return;
+      var text = attempt ? JSON.stringify(attempt, function (key, value) { return key === "savedAt" ? undefined : value; }) : "";
+      if (shown && shown.node.isConnected && (!text || text === shown.text || reviewOpenOn(attemptId))) return;
+      try {
+        replaceSkeleton(function () { renderResults(user, attemptId, true, attempt, null); });
+      } catch (renderError) {
+        console.error("AceIIIT render error:", renderError);
+        renderAppErrorState("This result could not be opened cleanly.");
+        return;
+      }
+      runtime.shownResult = text ? { id: id, text: text, node: app.firstElementChild } : null;
+    };
+    Promise.all([
+      Promise.resolve(store.getAttemptResult(attemptId)),
+      Promise.resolve(store.refreshFromRemote ? store.refreshFromRemote() : null).catch(function () {}),
+    ]).then(function (results) { draw(results[0] || null); }, function () { draw(null); });
+  }
+
+  /** The exam's clipboard has done its job (or the student went somewhere else). */
+  function endExamHandover() {
+    if (!runtime.examHandover) return;
+    runtime.examHandover = false;
+    hideOverlayLoader();
+  }
+
   function renderResults(user, attemptId, skipRefresh, prefetchedAttempt, prefetchedSummary) {
     if (!skipRefresh && store.getAttemptResult) {
-      renderLoadingScreen("Loading your latest evaluated result.");
-      Promise.all([
-        Promise.resolve(store.getAttemptResult(attemptId)),
-        Promise.resolve(store.refreshFromRemote ? store.refreshFromRemote() : null).catch(function () {}),
-      ])
-        .then(function (results) {
-          renderResults(user, attemptId, true, results[0] || null, null);
-        })
-        .catch(function () {
-          renderResults(user, attemptId, true);
-        });
+      loadResults(user, attemptId);
       return;
     }
     var attempt = prefetchedAttempt || store.getAttemptById(attemptId);
@@ -16799,7 +17028,7 @@
 
   // ---- Admin Studio → ACEIIIT Mentor (allowances, programme codes, status and usage) --------
   function buildAdminMentorHtml() {
-    return '<div class="admin-grid mentor-admin" id="mentor-admin-root"><div class="admin-card"><p class="helper-text" aria-busy="true">Loading ACEIIIT Mentor settings…</p></div></div>';
+    return '<div class="admin-grid mentor-admin" id="mentor-admin-root"><div class="admin-card">' + window.AceIIIT.skeletons.rows("Loading ACEIIIT Mentor settings…") + '</div></div>';
   }
 
   function adminMentorStatusText(status) {
@@ -18954,7 +19183,7 @@
       // Bank tab selection for bulk delete (separate from the drawer's "add to paper" picks).
       var bankChecked = runtime.adminBankChecked = runtime.adminBankChecked || [];
       var bankEmptyHtml = !bankShown
-        ? '<div class="empty-state">Loading questions…</div>'
+        ? '' + window.AceIIIT.skeletons.rows("Loading questions…", 6) + ''
         : (bankShown.error ? '<div class="empty-state">' + escapeHtml(bankShown.error) + '</div>' : '<div class="empty-state">No matching questions found.</div>');
       var bankPagerHtml = bankShown && !bankShown.error && bankShown.total
         ? '<div class="button-row admin-bank-pager" style="justify-content: space-between; align-items: center; margin-top: 12px;">' +
@@ -19445,7 +19674,7 @@
           (pendingState.error
             ? '<div class="empty-state" role="alert">Couldn&rsquo;t load pending payments: ' + escapeHtml(pendingState.error) + '</div>'
             : !pendingState.items
-              ? '<div class="empty-state" role="status">Loading…</div>'
+              ? '' + window.AceIIIT.skeletons.rows("Loading…") + ''
               : !pendingItems.length
                 ? '<p class="payments-queue-empty"><span class="payments-ok-dot" aria-hidden="true"></span>All clear. No payments are waiting for verification.</p>'
                 : '<div class="payments-queue-list">' + pendingItems.map(function (pmt) {
@@ -19509,7 +19738,7 @@
           (usersState.error
             ? '<div class="empty-state" role="alert">Couldn&rsquo;t load users: ' + escapeHtml(usersState.error) + ' <button type="button" class="button button-secondary button-compact js-admin-users-reload">Try again</button></div>'
             : '') +
-          (!usersState.users && !usersState.error ? '<div class="empty-state" role="status">Loading users…</div>' : '') +
+          (!usersState.users && !usersState.error ? '' + window.AceIIIT.skeletons.rows("Loading users…", 6) + '' : '') +
           (listUsers.length ? (
             '<div class="table-like users-table table-scroll-card">' +
             '<div class="table-row header"><span>User</span><span>Email</span><span>Role</span><span>Payment Access</span><span>Actions</span></div>' +
@@ -19858,7 +20087,7 @@
             '</div>' +
             '</div>' +
             '<div class="divider"></div>' +
-            '<div id="leaderboard-container"><div class="empty-state">Loading leaderboard…</div></div>';
+            '<div id="leaderboard-container">' + window.AceIIIT.skeletons.rows("Loading leaderboard…") + '</div>';
 
           var overlay = showAdminModal("Leaderboard", html, true);
           if (!overlay) return;
@@ -19888,7 +20117,7 @@
           async function loadLeaderboard(testId) {
             var container = overlay.querySelector("#leaderboard-container");
             if (container) {
-              container.innerHTML = '<div class="empty-state">Loading leaderboard…</div>';
+              container.innerHTML = '' + window.AceIIIT.skeletons.rows("Loading leaderboard…") + '';
             }
             try {
               var payload = await store.getAdminLeaderboard(testId);
@@ -19979,7 +20208,7 @@
             '<div class="field" style="grid-column: 1 / -1;"><label for="analytics-test">Select test</label><select id="analytics-test">' + options + '</select></div>' +
             '</div>' +
             '<div class="divider"></div>' +
-            '<div id="analytics-container"><div class="empty-state">Loading analytics…</div></div>';
+            '<div id="analytics-container">' + window.AceIIIT.skeletons.tiles("Loading analytics…") + '</div>';
 
           var overlay = showAdminModal("Analytics", html, true);
           if (!overlay) return;
@@ -20003,7 +20232,7 @@
           async function loadAnalytics(testId) {
             var container = overlay.querySelector("#analytics-container");
             if (container) {
-              container.innerHTML = '<div class="empty-state">Loading analytics…</div>';
+              container.innerHTML = '' + window.AceIIIT.skeletons.tiles("Loading analytics…") + '';
             }
             try {
               var payload = await store.getAdminTestAnalytics(testId);
@@ -22127,7 +22356,7 @@
       '</div>' +
       '<aside class="report-card">' +
       '<p class="section-label">Recent results</p>' +
-      '<div id="results-table" class="table-like table-scroll-card" style="margin-top: 14px;"><div class="empty-state">Loading…</div></div>' +
+      '<div id="results-table" class="table-like table-scroll-card" style="margin-top: 14px;">' + window.AceIIIT.skeletons.rows("Loading results…") + '</div>' +
       '</aside>' +
       '<div class="report-card">' +
       '<div class="button-row" style="justify-content: space-between; align-items:center;">' +
@@ -22139,7 +22368,7 @@
       (tests.length ? tests.map(function (t) { return '<option value="' + escapeAttribute(t.id) + '"' + (t.id === defaultTestId ? " selected" : "") + '>' + escapeHtml(t.title) + '</option>'; }).join("") : '<option value="">No tests</option>') +
       '</select>' +
       '</div>' +
-      '<div id="leaderboard-table" class="table-like table-scroll-card" style="margin-top: 14px;"><div class="empty-state">Loading…</div></div>' +
+      '<div id="leaderboard-table" class="table-like table-scroll-card" style="margin-top: 14px;">' + window.AceIIIT.skeletons.rows("Loading leaderboard…") + '</div>' +
       '</div>' +
       '<aside class="report-card">' +
       '<p class="section-label">Analytics</p>' +
@@ -22148,7 +22377,7 @@
       (tests.length ? tests.map(function (t) { return '<option value="' + escapeAttribute(t.id) + '"' + (t.id === defaultTestId ? " selected" : "") + '>' + escapeHtml(t.title) + '</option>'; }).join("") : '<option value="">No tests</option>') +
       '</select>' +
       '</div>' +
-      '<div id="analytics-cards" style="margin-top: 14px;"><div class="empty-state">Loading…</div></div>' +
+      '<div id="analytics-cards" style="margin-top: 14px;">' + window.AceIIIT.skeletons.tiles("Loading analytics…") + '</div>' +
       '</aside>' +
       '</div>' +
       '</div>' +
@@ -22499,7 +22728,12 @@
   }
 
   function renderRoute() {
+    replaceSkeleton(drawRoute);
+  }
+
+  function drawRoute() {
     window.requestAnimationFrame(armOpensCountdown);
+    runtime.drawn = null;
     runtime.lastRouteView = routeParts()[0] || "";
     runtime.lastRouteHash = window.location.hash;
     clearActiveRenderModal();
@@ -22546,6 +22780,13 @@
       renderLogin("login", route.params);
       return;
     }
+
+    if (view !== "results") endExamHandover();
+    if (window.AceIIIT.skeletons.has(view) && !store.hasDataFor(user.id)) {
+      renderSkeletonPage(view, parts[1], user);
+      return;
+    }
+    markDrawn(user);
 
     if (view === "dashboard") {
       renderDashboard(user);
@@ -22650,6 +22891,7 @@
     resetNavDrawerState();
     overlayHistory.clear();
     var currentView = routeParts()[0] || "";
+    var previousView = runtime.lastRouteView || "";
     if (isExamLikeRoute(currentView)) {
       try {
         renderRoute();
@@ -22657,9 +22899,11 @@
         console.error("AceIIIT route render error:", error);
         renderAppErrorState("This route could not be opened cleanly.");
       }
+      placeOpenedPage(previousView);
       return;
     }
     syncAndRenderCurrentRoute({ navigation: true });
+    placeOpenedPage(previousView);
   }
   // The name was changed in another tab: show it here too (never mid-exam).
   window.addEventListener("aceiiit:session-user", function () {
@@ -22846,6 +23090,8 @@
     }
     startSyncPolling();
     updateKeepAliveState();
-    syncAndRenderCurrentRoute();
+    syncAndRenderCurrentRoute({ boot: true });
   });
+  // The clipboard is for later: get it once the page itself has what it needs.
+  window.setTimeout(keepLoaderArt, 1200);
 })();

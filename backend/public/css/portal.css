@@ -351,12 +351,6 @@ body[data-theme="dark"] .analysis-bar-track {
   background: rgba(255, 255, 255, 0.08);
 }
 
-body.is-syncing #app {
-  filter: blur(10px) saturate(0.9);
-  transform: scale(0.995);
-  transition: filter 0.18s ease, transform 0.18s ease;
-}
-
 .app-loading-screen {
   min-height: 100vh;
   display: grid;
@@ -468,6 +462,9 @@ body.is-syncing #app {
 }
 
 .sync-overlay {
+  /* The veil blurs the page by itself. A filter on #app as well moved its fixed header and tab
+     bar, and snapped off while the veil was still fading. */
+  animation: fade-in 180ms ease-out;
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -15628,9 +15625,12 @@ body[data-theme="dark"] .upload-row-action {
   display: block;
   height: 14px;
   border-radius: 6px;
-  background: rgba(20, 17, 15, 0.07);
+  background: var(--skel);
+  animation: skel-pulse 1.8s ease-in-out infinite;
 }
 
+.mentor-skeleton span:nth-child(2) { animation-delay: 120ms; }
+.mentor-skeleton span:nth-child(3) { animation-delay: 240ms; }
 .mentor-skeleton span:nth-child(1) { width: 70%; }
 .mentor-skeleton span:nth-child(2) { width: 90%; }
 .mentor-skeleton span:nth-child(3) { width: 50%; }
@@ -15955,10 +15955,6 @@ body[data-theme="dark"] .mentor-input {
 
 body[data-theme="dark"] .mentor-bubble code,
 body[data-theme="dark"] .mentor-bubble .mentor-code,
-body[data-theme="dark"] .mentor-skeleton span {
-  background: rgba(255, 255, 255, 0.08);
-}
-
 @media (hover: hover) and (pointer: fine) {
   body[data-theme="dark"] .mentor-icon-button:hover,
   body[data-theme="dark"] .mentor-history-open:hover {
@@ -16560,8 +16556,13 @@ body[data-theme="dark"] .mentor-skeleton span {
   display: block;
   height: 44px;
   border-radius: 10px;
-  background: rgba(20, 17, 15, 0.06);
+  background: var(--skel);
+  animation: skel-pulse 1.8s ease-in-out infinite;
 }
+
+.drive-skeleton span:nth-child(2) { animation-delay: 120ms; }
+.drive-skeleton span:nth-child(3) { animation-delay: 240ms; }
+.drive-skeleton span:nth-child(4) { animation-delay: 360ms; }
 
 .materials-browser.is-dropping .drive,
 #materials-studio.is-dropping .drive {
@@ -16750,10 +16751,6 @@ body[data-theme="dark"] .drive-notice {
 body[data-theme="dark"] .drive-list-head,
 body[data-theme="dark"] .drive[data-view="list"] .drive-file {
   border-color: rgba(255, 255, 255, 0.08);
-}
-
-body[data-theme="dark"] .drive-skeleton span {
-  background: rgba(255, 255, 255, 0.07);
 }
 
 /* Phones: name, download and actions only; the whole row stays a 44px+ target. */
@@ -22002,13 +21999,13 @@ body[data-theme="dark"] .bmx-date { color-scheme: dark; }
 .bmx-skel-hero,
 .bmx-skel-bar,
 .bmx-skel-pill,
-.bmx-skel-line { background: var(--bmx-soft); animation: bmx-skel 1.4s ease-in-out infinite; }
+.bmx-skel-line { background: var(--skel); animation: skel-pulse 1.8s ease-in-out infinite; }
 .bmx-skel-hero { height: 112px; border-radius: var(--radius-md); }
 .bmx-skel-bar { height: 46px; margin-bottom: 6px; border-radius: 999px; }
 .bmx-skel-row { display: flex; align-items: center; gap: 12px; padding: 14px; border-bottom: 1px solid var(--bmx-line); }
 .bmx-skel-pill { flex: 0 0 auto; width: 44px; height: 22px; border-radius: 999px; }
 .bmx-skel-line { height: 12px; border-radius: 6px; }
-@keyframes bmx-skel { 50% { opacity: 0.45; } }
+
 .bmx-empty.is-error { justify-items: start; }
 
 .bmx-sync { margin: -8px 0 0; }
@@ -23674,4 +23671,126 @@ body:has(.rp) .support-chat-button { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .course-locked.is-stopped :is(.course-lock, .is-duster) { animation: none; }
   .course-locked.is-open .course-lock { opacity: 0; }
+}
+
+/* ==========================================================================
+   Skeletons (js/pageSkeletons.js): grey blocks inside the pages' own layout while data loads
+   ========================================================================== */
+:root { --skel: rgba(20, 17, 15, 0.085); }
+body[data-theme="dark"] { --skel: rgba(244, 237, 226, 0.1); }
+
+.skel {
+  display: block;
+  max-width: 100%;
+  flex: 0 1 auto;
+  border-radius: 7px;
+  background: var(--skel);
+  animation: skel-pulse 1.8s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+
+.skel.is-pill { border-radius: 999px; }
+.skel-icon { flex: 0 0 auto; width: 48px; height: 60px; }
+.skel-icon.is-rail { width: 64px; height: 80px; }
+.skel.is-card { border-radius: var(--radius-sm); }
+
+@keyframes skel-pulse { 50% { opacity: 0.45; } }
+
+.skel-lines,
+.skel-stack { display: grid; gap: 11px; align-content: start; justify-items: start; }
+.skel-lines { width: 100%; }
+
+.skel-row { display: flex; align-items: center; gap: 14px; padding: 14px 4px; border-bottom: 1px solid var(--skel); }
+.skel-row:last-child { border-bottom: 0; }
+.skel-row-text { display: grid; flex: 1 1 auto; min-width: 0; gap: 9px; }
+.skel-row > .skel { flex: 0 0 auto; }
+
+.skel-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.skel-tile { display: grid; gap: 10px; padding: 18px; border: 1px solid var(--skel); border-radius: var(--radius-sm); }
+
+.skel-card { margin-bottom: 18px; padding: 24px; border: 1px solid var(--skel); border-radius: var(--radius-sm); background: var(--surface); }
+.skel-card.skel-stack { gap: 16px; }
+.rs-page .skel-card { margin-bottom: 0; }
+.skel-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px; }
+.page-skel .next-up-info,
+.page-skel .exam-catalog-main,
+.page-skel .exam-catalog-text { flex: 1 1 auto; width: 100%; }
+.page-skel .rs-hero-text { flex: 1 1 280px; }
+.page-skel .hero-progress .skel-lines { width: 240px; max-width: 100%; min-height: 44px; align-content: space-evenly; }
+
+.skel-studio { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; padding-top: 24px; }
+.skel-studio-nav { display: grid; align-content: start; gap: 14px; }
+.skel-studio .skel-stack { justify-items: stretch; }
+
+@media (max-width: 900px) {
+  .skel-studio { grid-template-columns: minmax(0, 1fr); }
+  .skel-studio-nav { display: none; }
+}
+
+@media (max-width: 640px) {
+  .skel-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .skel-card { padding: 18px; }
+  .skel-icon { width: 36px; height: 45px; }
+  .skel-icon.is-rail { width: 54px; height: 68px; }
+  .page-skel .test-filter-tabs { min-height: 44px; align-items: center; }
+  .page-skel .dashboard-notice-card { display: grid; min-height: 84px; align-items: center; }
+  .page-skel .next-up-pills .skel:nth-child(3) { display: none; }
+}
+
+/* A long wait: the clipboard joins the skeleton. */
+.skel-slow {
+  position: fixed;
+  right: 16px;
+  bottom: calc(28px + var(--safe-bottom));
+  left: 16px;
+  z-index: 40;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  animation: skel-slow-in 420ms var(--ease-out) both;
+}
+
+body.has-tabbar .skel-slow { bottom: calc(92px + var(--safe-bottom)); }
+
+.skel-slow-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 24px 10px 10px;
+  border: 1px solid var(--skel);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: 0 14px 34px rgba(20, 17, 15, 0.16);
+}
+
+.skel-slow-clipboard { flex: 0 0 auto; width: 92px; height: 92px; object-fit: contain; }
+.skel-slow-card p { display: grid; gap: 3px; margin: 0; font-family: var(--font-body); font-size: 0.86rem; line-height: 1.4; color: var(--ink-soft); }
+.skel-slow-card strong { font-size: 0.98rem; color: var(--ink); }
+
+@keyframes skel-slow-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+/* Data is in: the real page is already there and the grey blocks fade away over it. The
+   skeleton's own words go at once, or each heading would show twice. */
+.page-skel-leaving {
+  position: fixed;
+  z-index: 1;
+  margin: 0;
+  visibility: hidden;
+  pointer-events: none;
+  animation: skel-leave 240ms ease-out both;
+}
+
+.page-skel-leaving .skel,
+.page-skel-leaving .skel-slow { visibility: visible; animation: none; }
+@keyframes skel-leave { to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .skel,
+  .mentor-skeleton span,
+  .drive-skeleton span,
+  .skel-slow,
+  .sync-overlay { animation: none; }
+  .skel-slow-clipboard { width: 56px; height: 56px; margin: 8px 12px 8px 8px; }
 }

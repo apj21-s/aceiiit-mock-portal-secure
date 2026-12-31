@@ -177,7 +177,8 @@ function fakeMentor() {
       return { cap: Boolean(b.querySelector(".ace-buddy .ace-cap .ace-tassel-arrow")), eyes: b.querySelectorAll(".ace-eye-open .ace-pupil").length, mouth: Boolean(b.querySelector(".ace-smile")), mood: b.getAttribute("data-mood") || "", round: Math.abs(r.width - r.height) < 2 && r.width <= 72, bubbleLeft: bubble.getBoundingClientRect().right <= r.left + 2, title: b.getAttribute("title") || "" };
     });
     check(thumb.cap && thumb.eyes === 2 && thumb.mouth && thumb.mood && thumb.round && thumb.bubbleLeft && !thumb.title, `the launcher is Ace: a round character with a cap, eyes and mouth, speaking in a bubble beside it (${JSON.stringify(thumb)})`);
-    // The eyes follow the mouse.
+    // The eyes follow the mouse (on the real page: the skeleton's Ace is replaced with it).
+    await page.waitForSelector(".editorial-meta-date", { timeout: 15000 });
     await page.mouse.move(10, 10);
     await page.mouse.move(20, 20);
     await new Promise((resolve) => setTimeout(resolve, 150));
