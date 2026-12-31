@@ -52,39 +52,29 @@
   }
 
   // ---- Whole pages ----
-  function testRow() {
-    return '<article class="dashboard-test-row"><div class="test-row-num">' + block("22px,16px") + "</div>" +
-      '<div class="test-row-main skel-stack">' + block("72px,18px", "is-pill") + block("46%,20px") + block("70%,12px") + block("38%,11px") + "</div>" +
-      '<div class="test-row-actions">' + block("128px,42px", "is-pill") + block("128px,42px", "is-pill") + block("92px,38px", "is-pill") + "</div></article>";
-  }
-
-  function railBlock(title, body) {
-    return '<div class="rail-block"><div class="rail-header">' + icon("is-rail") + '<p class="section-label">' + title + "</p></div>" + body + "</div>";
+  function head(title, extra) {
+    return '<div class="db-head">' + icon() + "<h2>" + title + "</h2>" + (extra || "") + "</div>";
   }
 
   /** The greeting and the mascot need no data, so they are the real ones (without the wave). */
   function dashboard(about) {
-    return '<div class="dashboard-layout-shell">' +
-      '<section class="dashboard-greeting-hero"><div class="dashboard-greeting-hero-content">' +
-      '<div class="hero-eyebrow-row"><span class="section-label">DASHBOARD</span>' + block("170px,11px") + "</div>" +
-      '<h1 class="hero-title">' + about.greeting + "<br>" + about.name + "</h1>" +
-      '<p class="hero-subtitle">Your preparation, assessed.</p></div>' +
-      '<section class="hero-progress is-empty"><h2 class="section-label">Your progress</h2>' + lines(2) + "</section>" +
+    return '<div class="dashboard-layout-shell db" data-tab="tests"><section class="db-hello">' +
       '<div class="dashboard-greeting-mascot" aria-hidden="true"><div class="mascot-art"><span class="mascot-shadow"></span><div class="mascot-figure">' +
       '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async"></div></div></div>' +
-      "</section>" +
-      '<div class="dashboard-next-up-hero"><div class="next-up-meta-bar"><div class="next-up-eyebrow-group">' + icon() + '<span class="next-up-eyebrow">NEXT UP</span></div>' + block("78px,20px", "is-pill") + "</div>" +
-      '<div class="next-up-body"><div class="next-up-info skel-stack">' + block("54%,26px") + block("80%,13px") +
-      '<div class="next-up-pills">' + block("128px,26px", "is-pill") + block("104px,26px", "is-pill") + block("96px,26px", "is-pill") + "</div></div>" +
-      '<div class="next-up-cta-stack">' + block("170px,44px", "is-pill") + block("170px,44px", "is-pill") + "</div></div></div>" +
-      // Phones show the notice here instead of in the rail (.dashboard-notice-stacked).
-      '<section class="rail-block dashboard-notice-stacked"><div class="rail-header">' + icon("is-rail") + '<p class="section-label">NOTICE BOARD</p></div><div class="dashboard-notice-card">' + lines(2) + "</div></section>" +
-      '<section class="dashboard-grid-asymmetric"><div class="dashboard-main-col">' +
-      '<div class="available-tests-header"><div class="header-title-group">' + icon() + '<div><p class="section-label" style="margin: 0 0 2px;">EXAMINATION CATALOGUE</p>' +
-      '<h2 class="editorial-section-heading">AVAILABLE TESTS</h2></div></div><div class="test-filter-tabs">' + block("min(250px,70vw),26px", "is-pill") + "</div></div>" +
-      '<div class="dashboard-editorial-list dashboard-tests-list">' + repeat(4, testRow) + "</div></div>" +
-      '<aside class="dashboard-sidebar-rail">' + railBlock("NOTICE BOARD", lines(3)) + '<div class="rail-divider"></div>' +
-      railBlock("RECENT ACTIVITY", lines(4)) + '<div class="rail-divider"></div>' + railBlock("EXAM CALENDAR", block("100%,220px", "is-card")) + "</aside></section></div>";
+      '<div class="db-hello-text"><div class="hero-eyebrow-row"><span class="section-label">Dashboard</span>' + block("170px,11px") + '</div><h1 class="hero-title">' + about.greeting + "<br>" + about.name + "</h1>" +
+      '<p class="hero-subtitle">Your preparation, assessed.</p></div>' +
+      '<section class="hero-progress"><div class="hero-progress-head"><h2 class="section-label">Your progress</h2></div>' + block("100%,78px", "is-card") + '<div class="hero-progress-grid">' + repeat(4, function () { return '<div class="skel-stack">' + block("44px,24px") + block("80%,10px") + "</div>"; }) + "</div></section></section>" +
+      '<section class="db-next"><div class="db-next-text"><p class="db-kicker">' + icon() + "<span>Next up</span></p>" +
+      '<div class="skel-stack">' + block("min(260px,80%),40px") + block("min(300px,90%),14px") + "</div></div>" +
+      '<div class="db-next-actions">' + block("100%,52px", "is-card") + '<span class="db-link">&nbsp;</span></div></section>' +
+      '<section class="db-notice">' + icon() + '<p class="skel-stack">' + block("min(260px,60vw),13px") + block("min(180px,40vw),13px") + "</p></section>" +
+      '<div class="db-tabs">' + ["Tests", "Plan", "Question"].map(function (name, i) { return '<button type="button" aria-pressed="' + !i + '">' + icon() + "<span>" + name + "</span></button>"; }).join("") + "</div>" +
+      '<div class="db-columns"><div class="db-col"><section class="db-mocks">' + head("Available tests", '<div class="test-filter-tabs">' + ["All", "Free", "Paid", "Completed"].map(function (name, i) { return '<button type="button" class="' + (i ? "" : "is-active") + '" aria-pressed="' + !i + '">' + name + "</button>"; }).join("") + "</div>") + '<ul class="db-list">' + repeat(6, function () {
+        return '<li class="db-row dashboard-test-row"><span class="db-mark">' + block("18px,16px") + '</span><div class="db-row-text skel-stack">' + block("min(150px,90%),17px") + block("min(190px,100%),12px") + '</div><div class="db-acts">' + block("70px,16px") + "</div></li>";
+      }) + "</ul></section>" +
+      '<section class="db-question">' + head("Question of the day") + lines(4) + "</section></div>" +
+      '<div class="db-col"><section class="db-plan">' + head("Your plan") + block("100%,520px", "is-card") + "</section>" +
+      '<section class="db-latest">' + head("Recent") + lines(2) + "</section></div></div></div>";
   }
 
   function examRow() {
