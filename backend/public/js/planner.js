@@ -163,7 +163,7 @@
       '<p class="mp-date">' + (nearDay(picked) ? dayText(picked) : picked.toLocaleDateString("en-IN", { day: "numeric", month: "long" })) + "</p>" +
       (examPicked ? '<p class="mp-empty">' + escapeHtml(ctx.examLabel) + " exam day.</p>" : "") +
       (list.length ? "<ul>" + list.map(planHtml).join("") + "</ul>" : examPicked ? "" : '<p class="mp-empty">' + (picked < today ? "Nothing was planned." : "Nothing planned.") + "</p>") +
-      (picked < today || examPicked ? "" : ctx.mocks.length ? '<button type="button" class="mp-main" data-mp-new>Plan a mock</button>' : '<p class="mp-empty">No mock is open for planning yet.</p>') +
+      (picked < today || examPicked ? "" : ctx.mocks.length ? '<button type="button" class="button button-primary mp-main" data-mp-new>Plan a mock</button>' : '<p class="mp-empty">No mock is open for planning yet.</p>') +
       "</section>";
     justPlanned = "";
     turned = false;
@@ -263,7 +263,7 @@
       (draft.withNotes ? "" : '<button type="button" class="mp-link is-quiet" data-mp-note>Add a note</button>') + "</div>" +
       (draft.withNotes ? '<textarea rows="2" maxlength="500" aria-label="Note" placeholder="What do you want to focus on?">' + escapeHtml(draft.notes) + "</textarea>" : "") +
       '<p class="mp-error" role="alert"></p>' +
-      '<button type="button" class="mp-main" data-mp-save>' + (draft.id && !draft.again ? "Save changes" : "Save plan") + "</button></div>";
+      '<button type="button" class="button button-primary mp-main" data-mp-save>' + (draft.id && !draft.again ? "Save changes" : "Save plan") + "</button></div>";
   }
 
   function googleLink(plan) {
@@ -291,7 +291,7 @@
       row(timeText(remind), "Reminder email" + (sameDay(remind, at) ? "" : ", " + (nearDay(remind).toLowerCase() || dayText(remind)))) +
       row("Now", (changed ? "Updated invite" : "Calendar invite") + " on its way to your email") +
       (google ? row("Now", (changed ? "Your Google Calendar is being updated" : "Being added to your Google Calendar")) : "") + "</ul>" +
-      '<button type="button" class="mp-main" data-mp-close>Done</button>' +
+      '<button type="button" class="button button-primary mp-main" data-mp-close>Done</button>' +
       (google ? "" : '<a class="mp-link" href="' + escapeHtml(googleLink(plan)) + '" target="_blank" rel="noopener">Add to Google Calendar</a>') + "</div>";
     sheet().querySelector("[data-mp-close]").focus();
   }

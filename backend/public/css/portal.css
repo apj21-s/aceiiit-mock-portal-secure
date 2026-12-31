@@ -23799,7 +23799,7 @@ body.has-tabbar .skel-slow { bottom: calc(92px + var(--safe-bottom)); }
 /* ===================== Mock planner (js/planner.js) ===================== */
 .mp { --mp-soft: color-mix(in srgb, var(--ink) 7%, transparent); --mp-line: color-mix(in srgb, var(--ink) 14%, transparent); display: grid; gap: 22px; font-family: var(--font-body); font-variant-numeric: tabular-nums; }
 .mp-dialog { --mp-line: color-mix(in srgb, var(--ink) 14%, transparent); --mp-soft: color-mix(in srgb, var(--ink) 7%, transparent); }
-.mp button, .mp-dialog button { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.mp button:where(:not(.button)), .mp-dialog button:where(:not(.button)) { border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .mp h3, .mp-dialog h3 { margin: 0; font-family: var(--font-display); font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
 .mp p, .mp ul, .mp-dialog ul { margin: 0; padding: 0; list-style: none; }
 .mp p, .mp-dialog p { font-family: var(--font-body); }
@@ -23833,7 +23833,7 @@ body.has-tabbar .skel-slow { bottom: calc(92px + var(--safe-bottom)); }
 .mp .mp-link, .mp-dialog .mp-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--ink); }
 .mp .mp-link.is-quiet, .mp-dialog .mp-link.is-quiet { font-weight: 500; color: var(--ink-soft); }
 .mp .mp-link.is-danger { color: var(--red); }
-.mp .mp-main, .mp-dialog .mp-main { width: 100%; min-height: 48px; border-radius: 12px; background: var(--gold); color: #14110f; font-weight: 700; }
+.mp .mp-main, .mp-dialog .mp-main { width: 100%; min-height: 50px; color: #14110f; font-size: 0.92rem; }
 .mp-dialog .mp-main:disabled { opacity: 0.7; cursor: default; }
 .mp-agenda ul + .mp-main { margin-top: 12px; }
 
@@ -23994,7 +23994,6 @@ body[data-theme="dark"] .db .ic-hair { fill: #5b4330; }
 .db .db-quiz .qotd-option.is-correct { color: var(--green); font-weight: 700; }
 .db .db-quiz .qotd-result-message:not(:empty), body[data-theme="dark"] .db .db-quiz .qotd-result-message:not(:empty) { margin: 0; padding: 14px 10px; border: 0; border-top: 1px solid var(--db-line); border-radius: 0; background: none; font-weight: 600; }
 .db .db-quiz .qotd-option.is-wrong { color: var(--red); text-decoration: line-through; }
-.db .mp .mp-main { background: none; border: 2px solid var(--gold); color: var(--ink); }
 .db .mp-month-head h3, .db .mp-agenda h3 { font-size: 1.1rem; }
 .db .mp-month-head h3 { margin-right: auto; }
 
