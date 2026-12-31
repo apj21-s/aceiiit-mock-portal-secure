@@ -148,7 +148,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await press("[data-mp-delete]");
     await sleep(700);
     plans = await Reminder.find().lean();
-    check(!plans.length || plans.every((p) => /cancel|delete/i.test(String(p.status))), "the plan is gone after confirming");
+    check(plans.length === 1 && !!plans[0].cancelledAt && !/Mock B/.test(await text(".mp-agenda")), "the plan is cancelled and off the calendar after confirming");
   } catch (err) {
     failures.push(`exception: ${err.message}`);
     log("EXCEPTION", err.stack);
