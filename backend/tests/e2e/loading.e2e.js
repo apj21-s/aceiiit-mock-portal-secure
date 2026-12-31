@@ -119,9 +119,9 @@ const OVERLAY = "[data-sync-overlay='true']";
   /** Where the parts that both the skeleton and the real page have sit. */
   const layout = (page) => page.evaluate(() => {
     const y = (selector) => { const el = document.querySelector(selector); return el ? Math.round(el.getBoundingClientRect().top + window.scrollY) : null; };
-    return { title: y("h1"), next: y(".dashboard-next-up-hero"), list: y(".available-tests-header"), first: y(".dashboard-test-row"), second: y(".dashboard-test-row:nth-of-type(2)"), overflow: document.documentElement.scrollWidth - window.innerWidth };
+    return { title: y("h1"), next: y(".db-next"), list: y(".db-mocks"), tabs: y(".db-tabs"), first: y(".dashboard-test-row"), second: y(".dashboard-test-row:nth-of-type(2)"), overflow: document.documentElement.scrollWidth - window.innerWidth };
   });
-  const shift = (a, b) => Math.max(...["title", "next", "list", "first", "second"].map((key) => (a[key] === null || b[key] === null ? 0 : Math.abs(a[key] - b[key]))));
+  const shift = (a, b) => Math.max(...["title", "next", "tabs", "list", "first", "second"].map((key) => (a[key] === null || b[key] === null ? 0 : Math.abs(a[key] - b[key]))));
 
   const flows = {
     // The first sign-in on a device, on a desktop and two phones, in both themes.
@@ -142,7 +142,7 @@ const OVERLAY = "[data-sync-overlay='true']";
         const after = await layout(page);
         await shot(page, `dashboard-${name}-3-ready`);
         const s = await seen(page);
-        check(/Pupil/.test(words) && /AVAILABLE TESTS/.test(words) && s.blank === 0 && s.veil === 0, `${name}: signing in opens the dashboard's skeleton, never a blank page or a veil`, s);
+        check(/Pupil/.test(words) && /All\s+Free\s+Paid/i.test(words) && s.blank === 0 && s.veil === 0, `${name}: signing in opens the dashboard's skeleton, never a blank page or a veil`, s);
         check(shift(before, after) <= 32 && before.overflow <= 0, `${name}: the real dashboard lands where its skeleton was`, { before, after });
         if (name === "desktop") {
           const counts = page.net.calls.reduce((acc, p) => { acc[p] = (acc[p] || 0) + 1; return acc; }, {});

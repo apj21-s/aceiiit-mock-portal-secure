@@ -45,7 +45,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const server = spawn(process.execPath, ["server.js"], { cwd: BACKEND, env: serverEnv({ MONGODB_URI: uri, PORT: String(PORT), ADMIN_EMAILS: "admin@test.local" }) });
   let serverLog = "";
   server.stdout.on("data", (d) => (serverLog += d));
-  for (let i = 0; i < 40; i += 1) { try { if ((await fetch(`${BASE}/ready`)).status === 200) break; } catch (_e) {} await sleep(250); }
+  for (let i = 0; i < 160; i += 1) { try { if ((await fetch(`${BASE}/ready`)).status === 200) break; } catch (_e) {} await sleep(250); }
 
   const browser = await puppeteer.launch({ executablePath: CHROME_PATH, headless: true, args: ["--no-sandbox"] });
   const failures = [];
@@ -63,7 +63,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await page.click("#login-submit-btn");
     await page.waitForFunction(() => location.hash.length > 2 && !/login/.test(location.hash), { timeout: 15000 });
     await page.goto(`${BASE}/#/dashboard`, { waitUntil: "networkidle2" });
-    await page.waitForSelector(".dashboard-sidebar-rail", { timeout: 15000 });
+    await page.waitForSelector(".db-columns .mp-agenda", { timeout: 15000 });
     await sleep(700);
     return page;
   };
@@ -113,7 +113,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     check((await admin.$(FIELD)) !== null, "a tap outside the form doesn't throw the text away");
     await press("confirm");
     await closed();
-    check((await visibleText(".dashboard-notice-card")) === "Mock B is live\nGood luck <b>all</b>", "the new notice shows at once, as plain text");
+    check((await visibleText(".db-notice p")) === "Mock B is live\nGood luck <b>all</b>", "the new notice shows at once, as plain text");
     let config = await saved();
     check(config.noticeBody === "Mock B is live\nGood luck <b>all</b>" && String(config.featuredTestId) === String(mockA._id) && config.ugeeExamDate.getTime() === new Date("2026-05-02T00:00:00").getTime(), "saving the notice leaves the exam date and Next Up test alone");
     check((await admin.evaluate(() => document.activeElement.dataset.setting)) === "notice", "focus returns to the notice's Edit button");
@@ -130,13 +130,13 @@ fs.mkdirSync(SHOTS, { recursive: true });
     check((await saved()).noticeBody === "Mock B is live\nGood luck <b>all</b>", "Cancel and Escape save nothing");
 
     // Next Up test.
-    check((await visibleText(".next-up-title")) === "Mock A", "Next Up starts on the chosen test");
+    check((await visibleText(".db-next h2")) === "Mock A", "Next Up starts on the chosen test");
     await open("nextUp");
     await admin.select('[name="featuredTestId"]', String(mockB._id));
     await admin.screenshot({ path: path.join(SHOTS, "next-up-form.png") });
     await press("confirm");
     await closed();
-    check((await visibleText(".next-up-title")) === "Mock B" && String((await saved()).featuredTestId) === String(mockB._id), "Next Up changes to the picked test");
+    check((await visibleText(".db-next h2")) === "Mock B" && String((await saved()).featuredTestId) === String(mockB._id), "Next Up changes to the picked test");
 
     // Exam date.
     const nextYear = new Date().getFullYear() + 1;
@@ -145,7 +145,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await fill("ugeeExamDate", `${nextYear}-04-25`);
     await press("confirm");
     await closed();
-    check((await visibleText(".rail-exam-date")).includes(`25/04/${nextYear}`) && (await visibleText(".editorial-meta-date")).includes(`UGEE ${nextYear} PREPARATION`), "the new exam date and its year show at once");
+    check((await visibleText(".rail-exam-date")).includes(`25/04/${nextYear}`) && (await visibleText(".mp-picture")).includes(`days to UGEE ${nextYear}`) && (await visibleText(".editorial-meta-date")).includes(`UGEE ${nextYear} PREPARATION`), "the new exam date and its year show at once");
     config = await saved();
     check(config.ugeeExamDate.getTime() === new Date(`${nextYear}-04-25T00:00:00`).getTime() && /Mock B is live/.test(config.noticeBody) && String(config.featuredTestId) === String(mockB._id), "saving the date leaves the notice and Next Up test alone");
 
@@ -153,7 +153,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     const pupil = await signIn("pupil@test.local", { width: 1366, height: 900 });
     const student = await pupil.evaluate(() => ({ edits: document.querySelectorAll(".js-dashboard-edit, .rail-exam-date").length, text: document.body.innerText }));
     check(student.edits === 0, "a student has no Edit button");
-    check(/Mock B is live/.test(student.text) && student.text.includes(`UGEE ${nextYear}`) && (await pupil.$eval(".next-up-title", (el) => el.innerText)) === "Mock B", "the student sees the new notice, year and Next Up test");
+    check(/Mock B is live/.test(student.text) && student.text.includes(`UGEE ${nextYear}`) && (await pupil.$eval(".db-next h2", (el) => el.innerText)) === "Mock B", "the student sees the new notice, year and Next Up test");
     const refused = await pupil.evaluate(async () => {
       const token = (await (await fetch("/api/auth/csrf")).json()).csrfToken;
       return (await fetch("/api/admin/config", { method: "PUT", headers: { "Content-Type": "application/json", "X-CSRF-Token": token }, body: JSON.stringify({ noticeBody: "hacked" }) })).status;
@@ -165,7 +165,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
     await fill("noticeBody", "   ");
     await press("confirm");
     await closed();
-    check((await saved()).noticeBody === "" && /No announcements/i.test(await visibleText(".rail-notice-block")) && (await admin.evaluate(() => [...document.querySelectorAll('.js-dashboard-edit[data-setting="notice"]')].some((el) => el.offsetParent))), "an empty notice clears the board and Edit stays");
+    check((await saved()).noticeBody === "" && /No notice is showing/i.test(await visibleText(".db-notice")) && (await admin.evaluate(() => [...document.querySelectorAll('.js-dashboard-edit[data-setting="notice"]')].some((el) => el.offsetParent))), "an empty notice clears the board and Edit stays");
     await open("examDate");
     await fill("ugeeExamDate", "");
     await press("confirm");
@@ -185,6 +185,11 @@ fs.mkdirSync(SHOTS, { recursive: true });
       await admin.waitForSelector(".js-dashboard-edit", { timeout: 15000 });
       await sleep(700);
       const layout = await admin.evaluate(() => ({ shown: [...document.querySelectorAll(".js-dashboard-edit")].filter((el) => el.offsetParent).map((el) => el.dataset.setting).sort().join(), overflow: document.documentElement.scrollWidth > window.innerWidth, off: [...document.querySelectorAll(".js-dashboard-edit")].filter((el) => el.offsetParent && el.getBoundingClientRect().right > window.innerWidth).length }));
+      // A phone keeps the exam date with the calendar, in the Plan tab.
+      if (width < 800) {
+        await admin.click('.db-tabs [data-tab="plan"]');
+        layout.shown = await admin.evaluate(() => [...document.querySelectorAll(".js-dashboard-edit")].filter((el) => el.offsetParent && el.getBoundingClientRect().right <= window.innerWidth).map((el) => el.dataset.setting).sort().join());
+      }
       check(layout.shown === "examDate,nextUp,notice" && !layout.overflow && !layout.off, `at ${width}px every Edit button shows once and fits (${JSON.stringify(layout)})`);
       await admin.screenshot({ path: path.join(SHOTS, `admin-${width}.png`), fullPage: true });
       await open("notice");

@@ -189,7 +189,7 @@ const SHOTS = path.join(SHOTS_DIR, "practice");
 
     // ---- Dashboard mock stats leave practice out ----
     await page.goto(`${BASE}/#/dashboard`, { waitUntil: "networkidle2" });
-    await page.waitForSelector(".hero-progress", { timeout: 15000 });
+    await page.waitForSelector(".hero-progress-link", { timeout: 15000 }); // the skeleton has the card, not the link
     const mocksCompleted = await page.evaluate(() => {
       const stat = Array.from(document.querySelectorAll(".hero-stat")).find((s) => /Mocks completed/i.test(s.innerText));
       return stat ? stat.querySelector("strong").innerText : "";

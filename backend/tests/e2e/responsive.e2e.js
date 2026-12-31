@@ -64,7 +64,7 @@ async function login(page, email) {
 }
 
 // Cards that must contain their own content at every width.
-const CARD_SELECTOR = ".dashboard-test-row, .exam-catalog-row, .dashboard-next-up-hero, .hero-progress, .progress-card, .account-panel, .bookmark-card, .generator-card, .qotd-card";
+const CARD_SELECTOR = ".dashboard-test-row, .exam-catalog-row, .db-next, .db-notice, .db-tabs, .hero-progress, .progress-card, .account-panel, .bookmark-card, .generator-card, .db-question, .mp-month, .mp-agenda";
 
 async function measure(page) {
   return page.evaluate((CARDS) => {
@@ -102,15 +102,15 @@ async function measure(page) {
         nested.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${String(el.className).trim().split(/\s+/).slice(0, 3).join(".")} h=${el.clientHeight}/${window.innerHeight}`);
       }
     });
-    // Layout: below 992px the dashboard rail must stack under the main column, not sit over
+    // Layout: below 992px the dashboard's second column must stack under the first, not sit over
     // it; and no card may hold content wider than itself (squeezed text, wrapped buttons).
     const layout = [];
-    const mainCol = document.querySelector(".dashboard-main-col");
-    const rail = document.querySelector(".dashboard-sidebar-rail");
+    const mainCol = document.querySelector(".db-col");
+    const rail = document.querySelector(".db-col + .db-col");
     if (vw <= 992 && mainCol && rail) {
       const m = mainCol.getBoundingClientRect();
       const r = rail.getBoundingClientRect();
-      if (m.height && r.height && r.top < m.bottom - 1) layout.push(`aside.dashboard-sidebar-rail top=${Math.round(r.top)} overlaps .dashboard-main-col (bottom=${Math.round(m.bottom)}, w=${Math.round(m.width)})`);
+      if (m.height && r.height && r.top < m.bottom - 1) layout.push(`second dashboard column top=${Math.round(r.top)} overlaps the first (bottom=${Math.round(m.bottom)}, w=${Math.round(m.width)})`);
     }
     document.querySelectorAll(CARDS).forEach((el) => {
       if (!el.clientWidth || getComputedStyle(el).display === "none") return;

@@ -733,7 +733,7 @@ fs.mkdirSync(SHOTS, { recursive: true });
       await sleep(900);
       const mascot = await pupil.evaluate(() => {
         const img = document.querySelector(".dashboard-greeting-mascot img").getBoundingClientRect();
-        const title = document.querySelector(".dashboard-greeting-hero .hero-title").getBoundingClientRect();
+        const title = document.querySelector(".db-hello .hero-title").getBoundingClientRect();
         return { height: Math.round(img.height), overlap: img.left < title.right - 1 && img.top < title.bottom, right: Math.round(img.right), vw: window.innerWidth, overflow: document.documentElement.scrollWidth > window.innerWidth };
       });
       check(mascot.height >= 110 && !mascot.overlap && mascot.right <= mascot.vw && !mascot.overflow, `at ${width}px the mascot is ${mascot.height}px tall, beside the title, on screen`);

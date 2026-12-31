@@ -24219,6 +24219,8 @@ body[data-theme="dark"] .db { --marker: #ea6a63; --sheet: #211d19; --rule: rgba(
   .db-row .button { min-width: 100px; min-height: 44px; }
 
   .db[data-tab="plan"] .db-plan { display: grid; grid-template-areas: "month" "day"; gap: 18px; padding-top: 16px; }
+  .db[data-tab="plan"] .db-plan:has(.rail-exam-date) { grid-template-areas: "exam" "month" "day"; }
+  .db-plan .rail-exam-date { grid-area: exam; margin: 0; }
   .db-plan .mp { display: contents; }
   .db-plan .mp-month { grid-area: month; }
   .db-plan .mp-agenda { grid-area: day; font-family: var(--font-body); }
@@ -24228,3 +24230,9 @@ body[data-theme="dark"] .db { --marker: #ea6a63; --sheet: #211d19; --rule: rgba(
   .db-row .db-acts { flex-direction: row; }
   .db-row .button { min-width: 88px; padding: 0 8px; }
 }
+
+/* ---- Buy series and Next up: the login button's pulse of light, on the usual flat button ---- */
+.db :is(.js-buy-series, .db-next .button-primary) { isolation: isolate; }
+.db :is(.js-buy-series, .db-next .button-primary)::before, .db :is(.js-buy-series, .db-next .button-primary):not(:disabled):hover::before { top: 50%; left: 50%; z-index: -1; width: 50%; height: auto; aspect-ratio: 1; border-radius: 50%; background: rgba(255, 255, 255, 0.5); opacity: 0; transform: translate(-50%, -50%) scale(0); transition: none; animation: login-ripple 1.6s linear infinite; }
+.db .db-row:nth-child(even) .js-buy-series::before { animation-delay: 0.8s; }
+@media (prefers-reduced-motion: reduce) { .db :is(.js-buy-series, .db-next .button-primary)::before { animation: none !important; } }

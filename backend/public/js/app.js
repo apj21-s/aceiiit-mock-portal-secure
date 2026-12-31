@@ -11567,8 +11567,7 @@
       '</div></div></div>' +
       '<div class="db-hello-text">' +
       '<div class="hero-eyebrow-row"><span class="section-label">Dashboard</span><span class="aceiiit-signature-dot">&bull;</span>' +
-      '<span class="editorial-meta-date">' + escapeHtml(formatDateOnly(new Date())) + ' &bull; ' + escapeHtml(targetExamLabel()) + ' PREPARATION</span>' +
-      (isAdmin ? dashboardEditButtonHtml(user, "examDate", "exam date") : "") + '</div>' +
+      '<span class="editorial-meta-date">' + escapeHtml(formatDateOnly(new Date())) + ' &bull; ' + escapeHtml(targetExamLabel()) + ' PREPARATION</span></div>' +
       '<h1 class="hero-title">' + escapeHtml(getDashboardGreeting()) + '<br>' + escapeHtml(firstName(user.name)) + '</h1>' +
       '<p class="hero-subtitle">Your preparation, ' +
       '<span class="t-think" role="status" id="t-think-container" data-states="assessed.,evaluated.,tested.,sharpened.,refined.,validated.,challenged.,calibrated.,benchmarked.,quantified.,verified.,perfected.">' +
@@ -11588,7 +11587,9 @@
       '<ul class="db-list dashboard-tests-list" id="available-tests-list">' + cards + '</ul><p class="db-quiet" id="db-no-mocks" hidden>None yet.</p>' +
       '<button type="button" class="db-link" id="db-all-mocks" hidden></button></section>' +
       '<section class="db-question">' + head("quiz", "Question of the day") + qotdHtml + '</section></div>' +
-      '<div class="db-col"><section class="db-plan">' + head("plan", "Your plan", renderGoogleCalendarControl()) + window.AceIIIT.planner.html() + '</section>' +
+      '<div class="db-col"><section class="db-plan">' + head("plan", "Your plan", renderGoogleCalendarControl()) +
+      (isAdmin ? '<div class="rail-exam-date"><span>Exam date: <strong>' + escapeHtml(examDateValue ? formatDateOnly(appConfig.ugeeExamDate) : "not set") + '</strong></span>' + dashboardEditButtonHtml(user, "examDate", "exam date") + '</div>' : "") +
+      window.AceIIIT.planner.html() + '</section>' +
       '<section class="db-latest">' + head("recent", "Recent") + (recentAttempts ? '<ul class="db-list">' + recentAttempts + '</ul>' : '<p class="db-quiet">Your finished mocks will be listed here.</p>') + '</section>' +
       '</div></div></div>',
       { fluid: true, poweredBy: true }

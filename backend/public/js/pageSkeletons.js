@@ -52,8 +52,8 @@
   }
 
   // ---- Whole pages ----
-  function head(title) {
-    return '<div class="db-head">' + icon() + "<h2>" + title + "</h2></div>";
+  function head(title, extra) {
+    return '<div class="db-head">' + icon() + "<h2>" + title + "</h2>" + (extra || "") + "</div>";
   }
 
   /** The greeting and the mascot need no data, so they are the real ones (without the wave). */
@@ -63,13 +63,14 @@
       '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async"></div></div></div>' +
       '<div class="db-hello-text"><div class="hero-eyebrow-row"><span class="section-label">Dashboard</span>' + block("170px,11px") + '</div><h1 class="hero-title">' + about.greeting + "<br>" + about.name + "</h1>" +
       '<p class="hero-subtitle">Your preparation, assessed.</p></div>' +
-      '<section class="hero-progress"><div class="hero-progress-head"><h2 class="section-label">Your progress</h2></div>' + block("100%,56px", "is-card") + '<div class="hero-progress-grid">' + repeat(4, function () { return '<div class="skel-stack">' + block("44px,24px") + block("80%,10px") + "</div>"; }) + "</div></section></section>" +
+      '<section class="hero-progress"><div class="hero-progress-head"><h2 class="section-label">Your progress</h2></div>' + block("100%,78px", "is-card") + '<div class="hero-progress-grid">' + repeat(4, function () { return '<div class="skel-stack">' + block("44px,24px") + block("80%,10px") + "</div>"; }) + "</div></section></section>" +
       '<section class="db-next"><div class="db-next-text"><p class="db-kicker">' + icon() + "<span>Next up</span></p>" +
       '<div class="skel-stack">' + block("min(260px,80%),32px") + block("min(300px,90%),14px") + "</div></div>" +
       '<div class="db-next-actions">' + block("100%,52px", "is-card") + '<span class="db-link">&nbsp;</span></div></section>' +
+      '<section class="db-notice">' + icon() + '<p class="skel-stack">' + block("min(260px,60vw),13px") + block("min(180px,40vw),13px") + "</p></section>" +
       '<div class="db-tabs">' + ["Tests", "Plan", "Question"].map(function (name, i) { return '<button type="button" aria-pressed="' + !i + '">' + icon() + "<span>" + name + "</span></button>"; }).join("") + "</div>" +
-      '<div class="db-columns"><div class="db-col"><section class="db-mocks">' + head("Available tests") + '<ul class="db-list">' + repeat(6, function () {
-        return '<li class="db-row"><span class="db-mark">' + block("18px,16px") + '</span><div class="db-row-text skel-stack">' + block("min(150px,90%),17px") + block("min(190px,100%),12px") + '</div><div class="db-acts">' + block("70px,16px") + "</div></li>";
+      '<div class="db-columns"><div class="db-col"><section class="db-mocks">' + head("Available tests", '<span class="db-filters">' + ["All", "Free", "Paid", "Completed"].map(function (name, i) { return '<button type="button" class="db-link' + (i ? " is-quiet" : "") + '" aria-pressed="' + !i + '">' + name + "</button>"; }).join("") + "</span>") + '<ul class="db-list">' + repeat(6, function () {
+        return '<li class="db-row dashboard-test-row"><span class="db-mark">' + block("18px,16px") + '</span><div class="db-row-text skel-stack">' + block("min(150px,90%),17px") + block("min(190px,100%),12px") + '</div><div class="db-acts">' + block("70px,16px") + "</div></li>";
       }) + "</ul></section>" +
       '<section class="db-question">' + head("Question of the day") + lines(4) + "</section></div>" +
       '<div class="db-col"><section class="db-plan">' + head("Your plan") + block("100%,520px", "is-card") + "</section>" +
