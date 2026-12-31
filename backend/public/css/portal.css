@@ -23996,6 +23996,7 @@ body[data-theme="dark"] .db .ic-hair { fill: #5b4330; }
 .db .test-type-tag, .db .status-indicator { text-transform: uppercase; }
 .db .status-indicator { display: inline-flex; align-items: center; gap: 5px; }
 .db .status-indicator svg { width: 9px; height: 11px; }
+.db-row .db-link svg, .db-tabs { display: none; }
 .db .status-indicator.is-planned { background: color-mix(in srgb, var(--gold) 26%, transparent); color: var(--ink); }
 .db .db-facts { margin-top: 4px; font: 600 0.84rem/1.5 ui-monospace, "Cascadia Mono", "Liberation Mono", Menlo, monospace; color: var(--ink-soft); }
 .db-facts strong { margin-left: 8px; color: var(--gold-strong); }
@@ -24085,7 +24086,7 @@ body[data-theme="dark"] .mp-scene { filter: brightness(0.84); }
 
 /* ---- The dashboard on a phone: greeting, next test, progress, then the lists ---- */
 @media (max-width: 760px) {
-  .db { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding-top: 4px; }
+  .db { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding-top: 4px; }
   .db > * { grid-column: 1 / -1; order: 4; min-width: 0; }
   .db > .db-hello { display: contents; }
   .db-hello .db-hello-text { grid-area: 1 / 1; order: 1; align-self: center; }
@@ -24163,3 +24164,67 @@ body[data-theme="dark"] .db { --marker: #ea6a63; --sheet: #211d19; --rule: rgba(
   .db .hero-progress .hero-progress-grid { gap: 20px 24px; }
 }
 @media (prefers-reduced-motion: reduce) { .db .hero-progress { transition: none; } }
+
+/* ---- Phones: a short page. The top says what is next, three tabs hold the rest. ---- */
+@media (max-width: 760px) {
+  .db-hello .hero-subtitle { margin: 4px 0 0; }
+  .db-hello .dashboard-greeting-mascot { width: 112px; }
+  .db > .db-next { margin-top: 12px; padding: 14px 16px; gap: 10px; border-radius: 16px; }
+  .db-next .editorial-num-tag { width: 30px; height: 30px; }
+  .db .db-next h2 { margin: 4px 0 0; font-size: 1.5rem; }
+  .db-next .db-meta span { display: none; }
+  .db .db-next-actions { display: flex; align-items: center; gap: 16px; }
+  .db-next .button { flex: 1 1 auto; width: auto; min-height: 46px; }
+  .db-next .db-acts { flex: 0 0 auto; gap: 14px; }
+
+  .db .hero-progress, body[data-theme="dark"] .db .hero-progress { margin-top: 26px !important; padding: 12px 16px 14px; }
+  .db .hero-progress .hero-line { height: 56px; margin-bottom: 10px; }
+  .db .hero-progress .hero-progress-grid { gap: 8px 18px; }
+  .db .hero-stat { flex-direction: row-reverse; justify-content: flex-end; align-items: baseline; gap: 6px; }
+  .db .hero-stat strong { font-size: 1.2rem; }
+  .db .hero-stat dt { font-size: 0.66rem; }
+  .db .hero-stat small { display: none; }
+  .db .hero-progress .is-note::before { inset: -3px 0 -3px -8px; }
+
+  .db-notice { gap: 10px; padding-top: 16px; font-size: 0.92rem; line-height: 1.4; }
+  .db-notice .editorial-num-tag { width: 32px; height: 32px; }
+
+  .db-tabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 16px; border-bottom: 1px solid var(--db-line); }
+  .db-tabs button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 52px; padding: 0; border: 0; background: none; color: var(--ink-soft); font: 600 0.98rem/1 var(--font-body); cursor: pointer; }
+  .db-tabs .editorial-num-tag, .db-tabs .skel-icon { width: 28px; height: 28px; }
+  .db-tabs button[aria-pressed="true"] { font-weight: 800; color: var(--ink); }
+  .db-tabs button::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--gold-strong); transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-hover) var(--ease-out); }
+  .db-tabs button[aria-pressed="true"]::after { transform: scaleX(1); }
+
+  .db .db-columns { display: block; padding: 6px 0 0; }
+  .db-col > section { display: none; }
+  .db[data-tab="tests"] .db-mocks, .db[data-tab="question"] :is(.db-question, .db-latest) { display: block; }
+  .db-mocks .db-head { min-height: 0; margin: 0; }
+  :is(.db-mocks, .db-plan, .db-question) .db-head > :is(.editorial-num-tag, .skel-icon, h2) { display: none; }
+  .db-question .db-head { display: none; }
+  .db-question { padding-top: 12px; }
+  .db-latest { padding-top: 18px; }
+
+  .db .db-row { min-height: 78px; padding: 7px 0; }
+  .db .db-tags { margin-bottom: 1px; }
+  .db .status-indicator:is(.is-completed, .is-planned) { display: none; }
+  .db .db-facts { margin-top: 1px; }
+  .db .db-facts:has(strong) { font-size: 0; line-height: 0; }
+  .db .db-facts strong { font-size: 0.78rem; line-height: 1.5; }
+  .db-facts strong + strong { display: none; }
+  .db-row .db-acts { flex-direction: row; align-items: center; gap: 4px; }
+  .db-row .db-acts .db-link { order: -1; justify-content: center; width: 44px; min-height: 44px; margin: 0; }
+  .db-row .db-link svg { display: block; width: 22px; height: 22px; }
+  .db-row .db-link span, .db-row .db-link::after { display: none; }
+  .db-row .button { min-width: 100px; min-height: 44px; }
+
+  .db[data-tab="plan"] .db-plan { display: grid; grid-template-areas: "month" "day"; gap: 18px; padding-top: 16px; }
+  .db-plan .mp { display: contents; }
+  .db-plan .mp-month { grid-area: month; }
+  .db-plan .mp-agenda { grid-area: day; font-family: var(--font-body); }
+  .db-plan .db-head { grid-area: day; justify-self: end; align-self: start; z-index: 2; min-height: 0; margin: 0; }
+}
+@media (max-width: 350px) {
+  .db-row .db-acts { flex-direction: row; }
+  .db-row .button { min-width: 88px; padding: 0 8px; }
+}

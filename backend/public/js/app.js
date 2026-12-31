@@ -4373,6 +4373,7 @@
           });
           notification.onclick = function () {
             window.focus();
+            runtime.dashboardTab = "plan";
             navigate("dashboard");
             window.AceIIIT.planner.showDay(event.plannedAt);
           };
@@ -11469,7 +11470,7 @@
         '<section class="db-next" aria-labelledby="db-next-title">' +
         '<div class="db-next-text"><p class="db-kicker">' + DASHBOARD_ICONS.next + '<span>' + (nextUpInProgress ? "In progress" : nextUpPlan ? "Planned for " + escapeHtml(window.AceIIIT.planner.whenText(nextUpPlan.plannedAt)) : "Next up") + '</span><span class="test-type-tag">' + (nextUpTest.isFree ? "Free mock" : "Paid mock") + '</span>' + dashboardEditButtonHtml(user, "nextUp", "Next Up test") + '</p>' +
         '<h2 id="db-next-title">' + escapeHtml(nextUpTest.title) + '</h2>' +
-        '<p class="db-meta">' + (Number(nextUpTest.questionCount || 0) || nextUpTest.questionIds.length) + " questions" + (nextUpMinutes ? ", " + nextUpMinutes + " minutes" : "") + '. SUPR first, then REAP.</p></div>' +
+        '<p class="db-meta">' + (Number(nextUpTest.questionCount || 0) || nextUpTest.questionIds.length) + " questions" + (nextUpMinutes ? ", " + nextUpMinutes + " minutes" : "") + '. <span>SUPR first, then REAP.</span></p></div>' +
         '<div class="db-next-actions">' + nextUpCta +
         '<div class="db-acts">' + (nextUpSubmitted ? '<button class="db-link js-open-result" data-id="' + nextUpSubmitted.id + '">See report</button>' : "") +
         (isNextUpLocked || nextUpInProgress ? "" : '<button class="db-link is-quiet js-plan-test" data-id="' + nextUpTest.id + '" data-plan="' + escapeAttribute(nextUpPlan ? nextUpPlan.id : "") + '">' + (nextUpPlan ? "Change plan" : "Plan for later") + '</button>') + '</div></div>' +
@@ -11494,7 +11495,11 @@
         return '<button class="button ' + (strong ? "button-primary " : "button-secondary ") + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' + label + '</button>';
       };
       var link = function (name, label, extra) {
-        return '<button class="db-link is-quiet ' + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' + label + '</button>';
+        // Phones show the icon, wider screens the word.
+        return '<button class="db-link is-quiet ' + name + '" data-id="' + test.id + '"' + (extra || "") + ' aria-label="' + escapeAttribute(label + ": " + test.title) + '">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          (name === "js-plan-test" ? '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10h16M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/>' : '<path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/>') +
+          '</svg><span>' + label + '</span></button>';
       };
       var planLink = link("js-plan-test", plan ? "Change plan" : "Plan mock", ' data-plan="' + escapeAttribute(plan ? plan.id : "") + '"');
       var actions = inProgress
@@ -11553,7 +11558,7 @@
 
     app.innerHTML = buildShell(
       renderPrimaryNav("dashboard", user) +
-      '<div class="dashboard-layout-shell db">' +
+      '<div class="dashboard-layout-shell db" data-tab="' + (runtime.dashboardTab || "tests") + '">' +
       '<section class="db-hello">' +
       '<div class="dashboard-greeting-mascot" aria-hidden="true"><div class="mascot-art"><span class="mascot-shadow"></span><div class="mascot-figure">' +
       '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async">' +
@@ -11572,6 +11577,9 @@
       '</span></p>' +
       '</div>' + heroProgressHtml + '</section>' +
       nextUpHtml + noticeHtml + bmxDashboardCardHtml(user) +
+      '<div class="db-tabs" role="group" aria-label="Show">' + [["tests", "mocks", "Tests"], ["plan", "plan", "Plan"], ["question", "quiz", "Question"]].map(function (tab) {
+        return '<button type="button" data-tab="' + tab[0] + '" aria-pressed="' + (tab[0] === (runtime.dashboardTab || "tests")) + '">' + DASHBOARD_ICONS[tab[1]] + '<span>' + tab[2] + '</span></button>';
+      }).join("") + '</div>' +
       '<div class="db-columns">' +
       '<div class="db-col"><section class="db-mocks">' + head("mocks", "Available tests",
         '<div class="test-filter-tabs" role="group" aria-label="Show">' + [["all", "All"], ["free", "Free"], ["paid", "Paid"], ["completed", "Completed"]].map(function (tab, i) {
@@ -11585,6 +11593,15 @@
       '</div></div></div>',
       { fluid: true, poweredBy: true }
     );
+
+    // Phones show one of the lists at a time; wider screens show them all and no tabs.
+    app.querySelectorAll(".db-tabs button").forEach(function (tab, _i, tabs) {
+      tab.addEventListener("click", function () {
+        runtime.dashboardTab = tab.dataset.tab;
+        app.querySelector(".db").dataset.tab = tab.dataset.tab;
+        tabs.forEach(function (other) { other.setAttribute("aria-pressed", String(other === tab)); });
+      });
+    });
 
     // The list stays short: the first six, then the rest on request.
     var mockRows = Array.prototype.slice.call(app.querySelectorAll(".dashboard-test-row"));

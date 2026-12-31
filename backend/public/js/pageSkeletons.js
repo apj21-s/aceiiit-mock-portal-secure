@@ -58,7 +58,7 @@
 
   /** The greeting and the mascot need no data, so they are the real ones (without the wave). */
   function dashboard(about) {
-    return '<div class="dashboard-layout-shell db"><section class="db-hello">' +
+    return '<div class="dashboard-layout-shell db" data-tab="tests"><section class="db-hello">' +
       '<div class="dashboard-greeting-mascot" aria-hidden="true"><div class="mascot-art"><span class="mascot-shadow"></span><div class="mascot-figure">' +
       '<img class="mascot-body" src="assets/mascot/body.webp" width="420" height="394" alt="" fetchpriority="high" decoding="async"></div></div></div>' +
       '<div class="db-hello-text"><div class="hero-eyebrow-row"><span class="section-label">Dashboard</span>' + block("170px,11px") + '</div><h1 class="hero-title">' + about.greeting + "<br>" + about.name + "</h1>" +
@@ -67,6 +67,7 @@
       '<section class="db-next"><div class="db-next-text"><p class="db-kicker">' + icon() + "<span>Next up</span></p>" +
       '<div class="skel-stack">' + block("min(260px,80%),32px") + block("min(300px,90%),14px") + "</div></div>" +
       '<div class="db-next-actions">' + block("100%,52px", "is-card") + '<span class="db-link">&nbsp;</span></div></section>' +
+      '<div class="db-tabs">' + ["Tests", "Plan", "Question"].map(function (name, i) { return '<button type="button" aria-pressed="' + !i + '">' + icon() + "<span>" + name + "</span></button>"; }).join("") + "</div>" +
       '<div class="db-columns"><div class="db-col"><section class="db-mocks">' + head("Available tests") + '<ul class="db-list">' + repeat(6, function () {
         return '<li class="db-row"><span class="db-mark">' + block("18px,16px") + '</span><div class="db-row-text skel-stack">' + block("min(150px,90%),17px") + block("min(190px,100%),12px") + '</div><div class="db-acts">' + block("70px,16px") + "</div></li>";
       }) + "</ul></section>" +
